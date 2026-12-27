@@ -152,10 +152,10 @@
         </div>
         <h2>Lời với cả phòng</h2>
         <div class="action-grid">
-          <button class="btn" data-rpc="temple.announce" data-params='{"kind":"opening"}'>Khai bút</button>
-          <button class="btn" data-rpc="temple.announce" data-params='{"kind":"honors"}'>Xướng danh</button>
-          <button class="btn" data-rpc="temple.announce" data-params='{"kind":"ink"}'>Tặng chữ cả phòng</button>
-          <button class="btn" data-rpc="temple.announce" data-params='{"kind":"closing"}'>Khép buổi</button>
+          <button class="btn" data-rpc="ongdo.announce" data-params='{"kind":"opening"}'>Khai bút</button>
+          <button class="btn" data-rpc="ongdo.announce" data-params='{"kind":"honors"}'>Xướng danh</button>
+          <button class="btn" data-rpc="ongdo.announce" data-params='{"kind":"ink"}'>Tặng chữ cả phòng</button>
+          <button class="btn" data-rpc="ongdo.announce" data-params='{"kind":"closing"}'>Khép buổi</button>
         </div>
         <button class="btn" id="btnNewSession">Bắt đầu buổi mới</button>
         <p style="font-size: 13px; color: var(--muted);">Buổi mới xóa bảng vàng, dây treo chữ và nghiên mực. Lịch sử live đã lưu không bị xóa.</p>
@@ -168,12 +168,12 @@
           <input type="text" id="rpcComment" value="Con xin chữ thi đỗ đại học" aria-label="Bình luận" />
         </div>
         <div class="action-grid">
-          <button class="btn gold" data-rpc="temple.comment">Gửi bình luận</button>
-          <button class="btn" data-rpc="temple.grindInk" data-params='{"count":50}'>Thả 50 tim</button>
-          <button class="btn" data-rpc="temple.beatDrum">Follow hoặc chia sẻ</button>
-          <button class="btn" data-rpc="temple.gift" data-params='{"coins":1,"giftName":"Quà thử"}'>Quà 1 xu</button>
-          <button class="btn" data-rpc="temple.gift" data-params='{"coins":20,"giftName":"Quà thử"}'>Quà 20 xu</button>
-          <button class="btn" data-rpc="temple.gift" data-params='{"coins":100,"giftName":"Quà thử"}'>Quà 100 xu</button>
+          <button class="btn gold" data-rpc="ongdo.comment">Gửi bình luận</button>
+          <button class="btn" data-rpc="ongdo.grindInk" data-params='{"count":50}'>Thả 50 tim</button>
+          <button class="btn" data-rpc="ongdo.beatDrum">Follow hoặc chia sẻ</button>
+          <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":1,"giftName":"Quà thử"}'>Quà 1 xu</button>
+          <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":20,"giftName":"Quà thử"}'>Quà 20 xu</button>
+          <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":100,"giftName":"Quà thử"}'>Quà 100 xu</button>
         </div>
       </section>
 
@@ -215,7 +215,7 @@
         sendRpc(button.dataset.rpc, {
           user,
           // Mỗi bình luận thử là một người khác, để không vướng giới hạn một lượt trong 10 phút.
-          uniqueId: button.dataset.rpc === 'temple.comment' ? `thu.${Date.now()}` : `thu.${user}`,
+          uniqueId: button.dataset.rpc === 'ongdo.comment' ? `thu.${Date.now()}` : `thu.${user}`,
           comment: $('rpcComment').value,
           ...JSON.parse(button.dataset.params || '{}')
         });
@@ -223,9 +223,9 @@
     }
     $('btnConn').onclick = () => sendRpc('live.connect', { username: $('ttUser').value.trim() });
     $('btnDisc').onclick = () => sendRpc('live.disconnect');
-    $('btnNewSession').onclick = () => sendRpc('temple.newSession');
+    $('btnNewSession').onclick = () => sendRpc('ongdo.newSession');
     $('btnSpeak').onclick = async () => {
-      const data = await sendRpc('temple.speak', { text: $('ttsText').value.trim(), voice: $('ttsVoice').value });
+      const data = await sendRpc('ongdo.speak', { text: $('ttsText').value.trim(), voice: $('ttsVoice').value });
       if (!data.result?.url) return;
       $('preview').src = data.result.url;
       $('preview').play().catch(() => {});

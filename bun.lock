@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "tiktok-live-temple-rpc",
+      "name": "tiktok-live-ong-do-xin-chu-rpc",
       "dependencies": {
         "cors": "^2.8.5",
         "express": "^4.19.2",

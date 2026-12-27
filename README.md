@@ -2,6 +2,10 @@
 
 Màn hình live dọc 9:16 (`1080×1920`) cho OBS hoặc TikTok Live Studio. Người xem bình luận điều mình mong, ông đồ chọn một chữ hợp, viết từng nét trên giấy đỏ, đọc lời chúc rồi treo chữ lên dây. Chữ viết là chữ Hán, kèm tên quốc ngữ bên dưới.
 
+| Viết chữ | Bức đại tự | Đông người chờ |
+| :---: | :---: | :---: |
+| ![Ông đồ viết chữ](docs/demo/viet-chu.png) | ![Bức đại tự bốn chữ](docs/demo/dai-tu.png) | ![Nhiều người chờ xin chữ](docs/demo/xep-hang.png) |
+
 ## Cài đặt và chạy
 
 Cần [Bun](https://bun.sh/) từ 1.1. Giọng đọc cần thêm Python 3.10 trở lên và [`uv`](https://github.com/astral-sh/uv).
@@ -26,6 +30,10 @@ bun start
 | Nguồn cho OBS (Browser Source `1080 × 1920`) | http://localhost:3000/?obs=1 |
 | Quản trị và thử lệnh RPC | http://localhost:3000/admin |
 
+### Giọng ông đồ
+
+Giọng mặc định là `huuduc` (Hữu Đức: nam, lớn tuổi, trầm, điềm đạm), đọc chậm lại một chút cho ra dáng ông cụ ngoài bảy mươi. Chỉnh độ chậm bằng biến `ELDER_PACE`, đổi giọng trong bảng điều khiển.
+
 Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang tự xếp hàng và tự phát tiếng.
 
 | Biến môi trường | Tác dụng |
@@ -33,6 +41,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | `TIKTOK_USER` | Tự kết nối kênh này khi khởi động |
 | `DISABLE_TIKTOK_AUTOCONNECT=1` | Không tự kết nối |
 | `DISABLE_ZEROTTS_WORKER=1` | Chạy không có giọng đọc, lời ông đồ vẫn hiện thành chữ |
+| `ELDER_PACE` | Nhịp đọc của giọng ông đồ, mặc định `0.94`; số nhỏ hơn thì chậm và trầm hơn, `1` là giữ nguyên |
 | `PORT` | Cổng, mặc định `3000` |
 | `DATA_DIR` | Nơi lưu dữ liệu, mặc định `data/` |
 
@@ -61,17 +70,17 @@ Muốn đổi chữ, lời chúc hoặc từ khóa, sửa `lib/calligraphy.cjs`.
 ```bash
 curl -X POST http://localhost:3000/rpc \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"temple.comment","params":{"user":"Minh","comment":"xin chữ thi đỗ"}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"ongdo.comment","params":{"user":"Minh","comment":"xin chữ thi đỗ"}}'
 ```
 
-- `temple.getState`: trạng thái sân chữ.
-- `temple.comment`: như một bình luận của người xem (`user`, `uniqueId`, `comment`).
-- `temple.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
-- `temple.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
-- `temple.grindInk` (`user`, `count`), `temple.beatDrum` (`user`).
-- `temple.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`).
-- `temple.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `temple.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`), `temple.speak` (`text`, `voice`), `temple.ttsStatus`.
+- `ongdo.getState`: trạng thái sân chữ.
+- `ongdo.comment`: như một bình luận của người xem (`user`, `uniqueId`, `comment`).
+- `ongdo.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
+- `ongdo.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
+- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`).
+- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`).
+- `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`), `ongdo.speak` (`text`, `voice`), `ongdo.ttsStatus`.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
 
 ## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)
@@ -114,7 +123,5 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── scripts/build-strokes.mjs     # Lấy dữ liệu nét cho các chữ trong kho
 └── data/                         # Lịch sử live, trạng thái buổi, bộ đệm giọng đọc
 ```
-
-Phần ngôi chùa 3D cũ (`temple-3d*.js`, `gift-*.js`, `character-state-machine.js`, `live.css` và ảnh Phật) vẫn còn trong thư mục nhưng màn hình mới không dùng tới.
 
 Dữ liệu nét chữ lấy từ [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data), theo giấy phép Arphic Public License kèm tại `public/assets/han/ARPHICPL.TXT`.

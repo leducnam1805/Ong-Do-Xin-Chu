@@ -26,17 +26,18 @@ const INK_GOAL = 1000;                    // số tim để đầy một nghiên
 const COMMUNAL_WORK_MS = 10 * 60 * 1000;  // bức chữ tặng cả phòng cách nhau ít nhất 10 phút
 const GIFT_IDLE_MS = 5000;                // chuỗi quà ngưng 5 giây thì coi là xong
 const EVERYONE = 'Cả Nhà';
+const DEFAULT_VOICE = 'huuduc';           // Hữu Đức: nam, lớn tuổi, trầm, điềm đạm
 
 // ============================================================================
-// 2. ZEROTTS PYTHON WORKER MANAGER (VOICE: MAI CHI)
+// 2. ZEROTTS PYTHON WORKER MANAGER
 // ============================================================================
 class ZeroTTSManager {
   constructor() {
     this.proc = null;
     this.ready = false;
     this.status = 'starting';
-    this.voice = 'maichi';
-    this.voices = ['maichi'];
+    this.voice = DEFAULT_VOICE;
+    this.voices = [DEFAULT_VOICE];
     this.model = 'zeroweight-ai/ZeroTTS';
     this.pending = new Map();
     this.inflight = new Map();
@@ -61,7 +62,7 @@ class ZeroTTSManager {
   startWorker() {
     const pyBin = this.resolvePythonBin();
     const scriptPath = path.join(__dirname, 'tts_worker.py');
-    console.log(`[ZeroTTS] Khởi chạy worker với ${pyBin} (Giọng mặc định: Mai Chi)...`);
+    console.log(`[ZeroTTS] Khởi chạy worker với ${pyBin} (giọng mặc định: Hữu Đức)...`);
 
     this.status = 'loading';
     this.proc = spawn(pyBin, [scriptPath], {
@@ -113,8 +114,8 @@ class ZeroTTSManager {
       } else if (msg.type === 'ready') {
         this.ready = true;
         this.status = 'ready';
-        this.voice = msg.voice || 'maichi';
-        this.voices = msg.voices || ['maichi'];
+        this.voice = msg.voice || DEFAULT_VOICE;
+        this.voices = msg.voices || [DEFAULT_VOICE];
         this.model = msg.model || this.model;
         console.log(`[ZeroTTS] Sẵn sàng sau ${msg.loadSec}s! Giọng: ${this.voice} (${this.voices.join(', ')})`);
         broadcastNotification('tts.status', this.getStatus());
@@ -140,7 +141,7 @@ class ZeroTTSManager {
       ready: this.ready,
       status: this.status,
       engine: 'ZeroTTS (zeroweight-ai/ZeroTTS)',
-      voice: state.settings.ttsVoice || this.voice || 'maichi',
+      voice: state.settings.ttsVoice || this.voice || DEFAULT_VOICE,
       voices: this.voices,
       model: this.model
     };
@@ -149,7 +150,7 @@ class ZeroTTSManager {
   synthesize(text, voiceOverride) {
     const cleanText = String(text || '').trim();
     if (!cleanText) return Promise.resolve({ ok: false, error: 'Empty text' });
-    const voice = (voiceOverride || state.settings.ttsVoice || 'maichi').toLowerCase();
+    const voice = (voiceOverride || state.settings.ttsVoice || DEFAULT_VOICE).toLowerCase();
     const dedupKey = `${voice}::${cleanText}`;
 
     if (this.inflight.has(dedupKey)) {
@@ -193,7 +194,7 @@ const DEFAULT_STATE = {
   recentEvents: [],
   settings: {
     ttsEnabled: true,
-    ttsVoice: 'maichi',
+    ttsVoice: DEFAULT_VOICE,
     bgMusicEnabled: true,
     sfxEnabled: true,
     autoSim: false,
@@ -365,7 +366,7 @@ function getPublicState() {
     recentEvents: state.recentEvents.slice(0, 15),
     settings: state.settings,
     tiktok: state.tiktok,
-    tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: 'maichi' }
+    tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: DEFAULT_VOICE }
   };
 }
 
@@ -380,7 +381,7 @@ function publish(event) {
   const entry = pushEventLog(event);
   saveState();
   const result = { event: entry, state: getPublicState() };
-  broadcastNotification('temple.event', result);
+  broadcastNotification('ongdo.event', result);
   return result;
 }
 
@@ -421,7 +422,7 @@ const Rituals = {
       blessing,
       ttsText: speech.full,
       ttsShort: speech.short,
-      ttsVoice: state.settings.ttsVoice || 'maichi'
+      ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
     if (params.live) {
       liveHistory.recordCalligraphy({
@@ -491,7 +492,7 @@ const Rituals = {
       blessing: line.text,
       ttsText: line.text,
       ttsShort: line.text,
-      ttsVoice: state.settings.ttsVoice || 'maichi'
+      ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
   },
 
@@ -504,7 +505,7 @@ const Rituals = {
       configureAutoSim(params.autoSim);
     }
     saveState();
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
   },
 
@@ -516,7 +517,7 @@ const Rituals = {
     lastWishes.clear();
     lastCommunalWorkAt = 0;
     saveState();
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
   }
 };
@@ -688,7 +689,7 @@ async function connectTikTokLive(usernameOrUrl) {
     viewerCount: 0,
     lastError: null
   };
-  broadcastNotification('temple.state', getPublicState());
+  broadcastNotification('ongdo.state', getPublicState());
 
   const connection = new TikTokLiveConnection(cleanUser, {
     processInitialData: true,
@@ -713,7 +714,7 @@ async function connectTikTokLive(usernameOrUrl) {
     state.tiktok.roomId = roomState?.roomId || tiktokConn?.roomId || null;
     state.tiktok.lastError = null;
     console.log(`[TikTok Live] Đã kết nối phòng @${cleanUser} (roomId: ${state.tiktok.roomId})`);
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(ControlEvent.DISCONNECTED, () => {
@@ -722,14 +723,14 @@ async function connectTikTokLive(usernameOrUrl) {
     state.tiktok.connected = false;
     state.tiktok.connecting = false;
     console.log(`[TikTok Live] Đã ngắt kết nối @${cleanUser}`);
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(ControlEvent.ERROR, (err) => {
     if (!isCurrentConnection()) return;
     state.tiktok.lastError = err?.message || String(err);
     console.warn('[TikTok Live Warning]', state.tiktok.lastError);
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(WebcastEvent.ROOM_USER, (data) => {
@@ -737,7 +738,7 @@ async function connectTikTokLive(usernameOrUrl) {
     const viewerCount = Number(data?.total ?? data?.viewerCount ?? 0);
     if (viewerCount > 0) {
       state.tiktok.viewerCount = viewerCount;
-      broadcastNotification('temple.viewerCount', { viewerCount });
+      broadcastNotification('ongdo.viewerCount', { viewerCount });
     }
   });
 
@@ -745,7 +746,7 @@ async function connectTikTokLive(usernameOrUrl) {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar } = extractUserFromEvent(data);
     recordScholar(user, uniqueId, avatar, 1);
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
@@ -824,7 +825,7 @@ async function connectTikTokLive(usernameOrUrl) {
     state.tiktok.connected = true;
     state.tiktok.connecting = false;
     state.tiktok.roomId = roomState?.roomId || tiktokConn?.roomId || null;
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
     return state.tiktok;
   } catch (err) {
     const message = err?.message || 'Không thể kết nối phòng Live (kiểm tra tài khoản đang phát Live chưa)';
@@ -833,7 +834,7 @@ async function connectTikTokLive(usernameOrUrl) {
       state.tiktok.connected = false;
       state.tiktok.connecting = false;
       state.tiktok.lastError = message;
-      broadcastNotification('temple.state', getPublicState());
+      broadcastNotification('ongdo.state', getPublicState());
     }
     throw new Error(message);
   }
@@ -851,7 +852,7 @@ function disconnectTikTokLive() {
   state.tiktok.connected = false;
   state.tiktok.connecting = false;
   state.tiktok.viewerCount = 0;
-  broadcastNotification('temple.state', getPublicState());
+  broadcastNotification('ongdo.state', getPublicState());
   return state.tiktok;
 }
 
@@ -902,26 +903,26 @@ function configureAutoSim(enabled) {
 // ============================================================================
 async function handleRpcCall(method, params = {}) {
   switch (method) {
-    case 'temple.getState':
+    case 'ongdo.getState':
       return getPublicState();
-    case 'temple.requestCalligraphy':
+    case 'ongdo.requestCalligraphy':
       return Rituals.requestCalligraphy({ ...params, live: false, wish: undefined });
-    case 'temple.grindInk':
+    case 'ongdo.grindInk':
       return Rituals.grindInk(params);
-    case 'temple.beatDrum':
+    case 'ongdo.beatDrum':
       return Rituals.beatDrum(params);
-    case 'temple.announce':
+    case 'ongdo.announce':
       return Rituals.announce(params);
-    case 'temple.gift':
+    case 'ongdo.gift':
       return giveForGift({ ...params, live: false });
-    case 'temple.updateSettings':
+    case 'ongdo.updateSettings':
       return Rituals.updateSettings(params);
-    case 'temple.newSession':
+    case 'ongdo.newSession':
       return Rituals.newSession(state.tiktok.roomId ? String(state.tiktok.roomId) : null);
-    case 'temple.comment':
+    case 'ongdo.comment':
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
-    case 'temple.speak': {
-      const res = await zeroTts.synthesize(params.text, params.voice || 'maichi');
+    case 'ongdo.speak': {
+      const res = await zeroTts.synthesize(params.text, params.voice || DEFAULT_VOICE);
       if (res.ok && params.broadcast !== false) {
         broadcastNotification('tts.play', {
           text: params.text,
@@ -931,7 +932,7 @@ async function handleRpcCall(method, params = {}) {
       }
       return res;
     }
-    case 'temple.ttsStatus':
+    case 'ongdo.ttsStatus':
       return zeroTts.getStatus();
     case 'live.connect':
       return await connectTikTokLive(params.username);
@@ -940,7 +941,7 @@ async function handleRpcCall(method, params = {}) {
     case 'live.setAutoSim':
       configureAutoSim(Boolean(params.enabled));
       saveState();
-      broadcastNotification('temple.state', getPublicState());
+      broadcastNotification('ongdo.state', getPublicState());
       return getPublicState();
     default:
       throw new Error(`Không tìm thấy phương thức JSON-RPC: ${method}`);
@@ -986,10 +987,10 @@ app.post('/rpc', async (req, res) => {
   }
 });
 
-// ZeroTTS HTTP Endpoint (Mai Chi default)
+// ZeroTTS HTTP Endpoint (giọng mặc định: Hữu Đức)
 app.all('/api/tts', async (req, res) => {
   const text = (req.body?.text || req.query?.text || '').trim();
-  const voice = (req.body?.voice || req.query?.voice || state.settings.ttsVoice || 'maichi').trim();
+  const voice = (req.body?.voice || req.query?.voice || state.settings.ttsVoice || DEFAULT_VOICE).trim();
   if (!text) {
     return res.status(400).json({ ok: false, error: 'Thiếu nội dung text cần đọc' });
   }
@@ -1028,7 +1029,7 @@ wss.on('connection', (ws) => {
   ws.send(
     JSON.stringify({
       jsonrpc: '2.0',
-      method: 'temple.state',
+      method: 'ongdo.state',
       params: getPublicState()
     })
   );

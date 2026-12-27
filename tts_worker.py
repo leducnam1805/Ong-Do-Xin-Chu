@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Persistent ZeroTTS Worker Daemon (voice='maichi' default).
+Persistent ZeroTTS Worker Daemon (voice='huuduc' default: nam, lớn tuổi, trầm).
 - Strict Vietnamese-only text sanitizer: strips all Cuneiform (𒐫), Zalgo, emojis, and foreign scripts
   before passing to ZeroTTS so the model never chokes or glitches.
 - Single-pass continuous synthesis + soft peak normalization (<= 0.90) + cosine fade-in/out.
@@ -23,15 +23,20 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "3")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "3")
 
 import numpy as np
+from scipy.signal import resample_poly
 from zerotts import ZeroTTS, normalize_vi_text
 from zerotts.chunking import normalize_punctuation
 
-CACHE_DIR = Path(__file__).resolve().parent / "data" / "tts-cache"
+DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).resolve().parent / "data")
+CACHE_DIR = DATA_DIR / "tts-cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+ELDER_VOICE = "huuduc"
+# Nhịp đọc của ông đồ: 0.94 là chậm và trầm hơn giọng gốc khoảng 6%, 1 là giữ nguyên.
+ELDER_PACE = min(1.0, max(0.8, float(os.environ.get("ELDER_PACE") or 0.94)))
 
 LOCAL_MODEL_CANDIDATES = [
     os.environ.get("ZEROTTS_MODEL_PATH", ""),
-    "/Users/zens/Work/UIT/Projects/f1-metrics-explainer/models/zerotts",
 ]
 
 # Chỉ giữ lại chữ cái tiếng Việt (Latin + dấu tiếng Việt), chữ số và dấu câu cơ bản
@@ -112,6 +117,15 @@ def polish_waveform(wav: np.ndarray, sample_rate: int) -> np.ndarray:
     return arr.reshape(1, -1)
 
 
+def slow_down(wav: np.ndarray, pace: float) -> np.ndarray:
+    """Kéo dài sóng âm như quay băng chậm: lời chậm hơn và giọng trầm hơn cùng một tỉ lệ."""
+    arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+    percent = round(pace * 100)
+    if percent == 100:
+        return arr
+    return resample_poly(arr, 100, percent).astype(np.float32)
+
+
 def main() -> None:
     t0 = time.time()
     model_src = resolve_model_source()
@@ -120,7 +134,7 @@ def main() -> None:
     try:
         tts = ZeroTTS.from_pretrained(model_src, intra_op_num_threads=3)
         voices = tts.list_voices()
-        default_voice = "maichi" if "maichi" in voices else (voices[0] if voices else None)
+        default_voice = ELDER_VOICE if ELDER_VOICE in voices else (voices[0] if voices else None)
         load_sec = round(time.time() - t0, 2)
         emit({
             "type": "ready",
@@ -148,16 +162,17 @@ def main() -> None:
             req = json.loads(line)
             req_id = req.get("id")
             text = (req.get("text") or "").strip()
-            voice = (req.get("voice") or "maichi").strip().lower()
+            voice = (req.get("voice") or default_voice).strip().lower()
             if voice not in voices:
-                voice = "maichi"
+                voice = default_voice
 
             norm_text = clean_and_normalize_text(text)
             if not norm_text:
                 emit({"type": "result", "id": req_id, "ok": False, "error": "Filtered empty/spam text"})
                 continue
 
-            cache_key = hashlib.sha1(f"v3::{voice}::{norm_text}".encode("utf-8")).hexdigest()[:20]
+            pace = ELDER_PACE if voice == ELDER_VOICE else 1.0
+            cache_key = hashlib.sha1(f"v4::{voice}::{pace}::{norm_text}".encode("utf-8")).hexdigest()[:20]
             out_name = f"{voice}_{cache_key}.wav"
             out_path = CACHE_DIR / out_name
 
@@ -180,7 +195,7 @@ def main() -> None:
                 emit({"type": "result", "id": req_id, "ok": False, "error": "No audio generated"})
                 continue
 
-            clean_audio = polish_waveform(raw_wav, int(tts.sample_rate))
+            clean_audio = polish_waveform(slow_down(raw_wav, pace), int(tts.sample_rate))
             tts.save_audio(clean_audio, str(out_path))
             synth_sec = round(time.time() - t_synth, 2)
             duration_sec = round(clean_audio.shape[-1] / float(tts.sample_rate), 2)

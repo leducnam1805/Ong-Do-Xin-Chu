@@ -53,7 +53,7 @@ beforeAll(async () => {
   socket = new WebSocket(`ws://localhost:${port}/ws`);
   socket.onmessage = ({ data }) => {
     const { method, params } = JSON.parse(data);
-    if (method === 'temple.event') events.push(params.event);
+    if (method === 'ongdo.event') events.push(params.event);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
   await rpc('live.connect', { username: 'kenh_thu' });
@@ -107,11 +107,11 @@ describe('Sân chữ trong một buổi live', () => {
 
   it('không bật người xem giả khi đang live', async () => {
     await rpc('live.setAutoSim', { enabled: true });
-    expect((await rpc('temple.getState')).result.settings.autoSim).toBe(false);
+    expect((await rpc('ongdo.getState')).result.settings.autoSim).toBe(false);
   });
 
   it('ghi chữ đã cho vào lịch sử, nhưng không ghi lượt thử qua RPC', async () => {
-    await rpc('temple.gift', { user: 'Người thử', uniqueId: 'thu', coins: 5, giftName: 'Quà thử' });
+    await rpc('ongdo.gift', { user: 'Người thử', uniqueId: 'thu', coins: 5, giftName: 'Quà thử' });
     const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
     const rows = db.query('SELECT nickname, wish_group, coins FROM calligraphy').all();
     db.close();

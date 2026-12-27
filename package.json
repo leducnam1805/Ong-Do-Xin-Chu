@@ -6,8 +6,7 @@
   "scripts": {
     "start": "bun run server.js",
     "dev": "bun --watch server.js",
-    "test": "bun test",
-    "inspect:glb": "node scripts/inspect-glb.mjs"
+    "test": "bun test"
   },
   "dependencies": {
     "cors": "^2.8.5",

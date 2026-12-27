@@ -20,8 +20,8 @@ function fitStage() {
 window.addEventListener('resize', fitStage);
 fitStage();
 
-const particles = new window.TempleParticleEngine($('petalCanvas'));
-const audio = new window.TempleAudioEngine();
+const particles = new window.InkParticleEngine($('petalCanvas'));
+const audio = new window.InkAudioEngine();
 const strokes = await fetch('/assets/han/strokes.json').then((res) => res.json());
 const writer = new CalligraphyWriter($('ink'), $('brush'), strokes);
 const queue = new TurnQueue();
@@ -268,8 +268,8 @@ async function perform(event) {
     easel.classList.add('named', 'sealed');
     audio.playStamp();
     $('speechText').textContent = event.blessing;
-    if (event.points) particles.spawnFloatingMerit(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
-    if (event.tier >= 3) particles.spawnGrandCeremonyRain();
+    if (event.points) particles.spawnFloatingText(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
+    if (event.tier >= 3) particles.spawnPetalRain();
   }
   await (announced ?? speak(event, spokenText, prepared, plan.hang - plan.give));
 
@@ -326,7 +326,7 @@ function scheduleIdlePractice() {
     const text = `Lão luyện chữ ${work.name}. ${blessing}`;
     enqueue({
       type: 'calligraphy', practice: true, user: 'Ông đồ', tier: 0, work, blessing,
-      ttsText: text, ttsShort: text, ttsVoice: $('selectVoice').value || 'maichi'
+      ttsText: text, ttsShort: text, ttsVoice: $('selectVoice').value || 'huuduc'
     });
   }, IDLE_PRACTICE_MS);
 }
@@ -339,7 +339,7 @@ function handleEvent(event) {
       break;
     case 'grindInk':
       audio.playInkGrind(0.35);
-      particles.spawnFloatingMerit(`${event.user} mài mực +${event.count}`, 760, 1290, '#fdf0d8');
+      particles.spawnFloatingText(`${event.user} mài mực +${event.count}`, 760, 1290, '#fdf0d8');
       if (event.full) {
         courtBow();
         showBanner('Nghiên đã đầy mực');
@@ -348,7 +348,7 @@ function handleEvent(event) {
     case 'beatDrum':
       audio.playDrum(1);
       setTimeout(() => audio.playDrum(0.8), 260);
-      particles.spawnFloatingMerit(`${event.user} gióng trống +10`, 320, 1290, '#ffe3a1');
+      particles.spawnFloatingText(`${event.user} gióng trống +10`, 320, 1290, '#ffe3a1');
       break;
   }
 }
@@ -371,17 +371,17 @@ function connect() {
       return;
     }
     const { method, params } = message;
-    if (method === 'temple.state') {
+    if (method === 'ongdo.state') {
       if (!restored || !params.recentWorks.length) {
         hung.splice(0, hung.length, ...params.recentWorks);
         renderHanging();
         restored = true;
       }
       updateState(params);
-    } else if (method === 'temple.event') {
+    } else if (method === 'ongdo.event') {
       updateState(params.state);
       handleEvent(params.event);
-    } else if (method === 'temple.viewerCount') {
+    } else if (method === 'ongdo.viewerCount') {
       const label = $('liveStatusText');
       label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);
     } else if (method === 'tts.status') {
@@ -431,7 +431,7 @@ for (const kind of ['Music', 'Tts', 'Sfx']) {
   const slider = $(`slider${kind}Vol`);
   slider.addEventListener('input', () => setSlider(kind, slider.value / 100));
   if (kind !== 'Sfx') {
-    slider.addEventListener('change', () => callRpc('temple.updateSettings', { [`${kind.toLowerCase()}Volume`]: slider.value / 100 }));
+    slider.addEventListener('change', () => callRpc('ongdo.updateSettings', { [`${kind.toLowerCase()}Volume`]: slider.value / 100 }));
   }
 }
 
@@ -447,10 +447,10 @@ toggle('btnToggleTts', () => audio.ttsEnabled, (on) => { audio.ttsEnabled = on; 
 toggle('btnToggleSfx', () => audio.sfxEnabled, (on) => audio.setSfxEnabled(on));
 toggle('btnToggleMusic', () => audio.bgMusicEnabled, (on) => {
   audio.bgMusicEnabled = on;
-  if (on) audio.startZenAmbience();
-  else audio.stopZenAmbience();
+  if (on) audio.startMusic();
+  else audio.stopMusic();
 });
-$('selectVoice').addEventListener('change', (event) => callRpc('temple.updateSettings', { ttsVoice: event.target.value }));
+$('selectVoice').addEventListener('change', (event) => callRpc('ongdo.updateSettings', { ttsVoice: event.target.value }));
 
 $('btnConnectTikTok').addEventListener('click', async () => {
   const username = $('inputTikTokUser').value.trim();
@@ -465,20 +465,20 @@ const tester = () => {
 };
 $('btnAsk').addEventListener('click', async () => {
   // Mỗi lần thử là một người khác, để không vướng giới hạn một lượt trong 10 phút.
-  const reply = await callRpc('temple.comment', {
+  const reply = await callRpc('ongdo.comment', {
     user: tester().user, uniqueId: `thu.${Date.now()}`, comment: $('inputComment').value
   });
   $('askHint').textContent = reply.error?.message ||
     (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
 });
-$('btnLike').addEventListener('click', () => callRpc('temple.grindInk', { ...tester(), count: 50 }));
+$('btnLike').addEventListener('click', () => callRpc('ongdo.grindInk', { ...tester(), count: 50 }));
 for (const button of document.querySelectorAll('[data-coins]')) {
-  button.addEventListener('click', () => callRpc('temple.gift', {
+  button.addEventListener('click', () => callRpc('ongdo.gift', {
     ...tester(), comment: $('inputComment').value, coins: Number(button.dataset.coins), giftName: 'Quà thử'
   }));
 }
 for (const button of document.querySelectorAll('[data-announce]')) {
-  button.addEventListener('click', () => callRpc('temple.announce', { kind: button.dataset.announce }));
+  button.addEventListener('click', () => callRpc('ongdo.announce', { kind: button.dataset.announce }));
 }
 $('btnToggleAutoSim').addEventListener('click', (event) => {
   callRpc('live.setAutoSim', { enabled: event.currentTarget.getAttribute('aria-pressed') !== 'true' });
