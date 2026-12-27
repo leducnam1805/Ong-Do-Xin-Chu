@@ -1,952 +1,496 @@
-import { dispatchGiftSfx } from './gift-sfx-dispatcher.js';
 /**
- * Live 9:16 Client Controller — Chánh Điện Đức Phật A Di Đà & Đạo Tràng Phật Tử Quỳ Lễ
- * - Hiển thị 6 Đệm Quỳ VIP (Top 6 Bảng Vàng Công Đức)
- * - Hiển thị 40 Phật Tử mặc áo lam quỳ hai bên thảm đỏ + thẻ tên người xem
- * - Hiệu ứng người xem bước dọc thảm đỏ lên trước Lư Hương Đồng dâng hương
- * - Giọng đọc ZeroTTS (Mai Chi) + Pháp khí Web Audio
+ * Màn hình live 9:16 của sân chữ ông đồ.
+ * Server quyết định cho chữ gì; trang này xếp hàng, diễn từng lượt và phát tiếng.
  */
-(function () {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('obs') === '1') {
-    document.body.classList.add('obs-mode');
-  }
+import { TurnQueue, planTurn } from './calligraphy-queue.js';
+import { CalligraphyWriter, drawStaticGlyph } from './calligraphy-stage.js';
 
-  // 1. Tự động co giãn khung 1080x1920 vừa khít Stage Wrapper (9:16)
-  const stageWrapper = document.getElementById('stageWrapper');
-  const stage9x16 = document.getElementById('stage9x16');
+const $ = (id) => document.getElementById(id);
+const IDLE_PRACTICE_MS = 40000;
+const MAX_SPEECH_WAIT_MS = 9000;
+const INVITE = 'Mời các vị xin chữ. Bình luận điều mình mong, lão viết tặng.';
 
-  function fitStage() {
-    if (!stageWrapper || !stage9x16) return;
-    const rect = stageWrapper.getBoundingClientRect();
-    const scale = rect.width / 1080;
-    stage9x16.style.transform = `scale(${scale})`;
-  }
-  window.addEventListener('resize', fitStage);
-  fitStage();
+if (new URLSearchParams(location.search).get('obs') === '1') document.body.classList.add('obs-mode');
 
-  // 2. Khởi tạo Particle Engine & Audio Engine (ZeroTTS Mai Chi)
-  const canvas = document.getElementById('templeCanvas');
-  const particles = new window.TempleParticleEngine(canvas);
-  const audio = new window.TempleAudioEngine();
+const stage = $('stage9x16');
+const easel = $('easel');
+function fitStage() {
+  stage.style.transform = `scale(${$('stageWrapper').clientWidth / 1080})`;
+}
+window.addEventListener('resize', fitStage);
+fitStage();
 
-  // Gift-specific SFX are routed through the shared audio engine so the
-  // browser's user-gesture unlock and master SFX toggle remain authoritative.
-  window.addEventListener('temple:gift-sfx', (event) => {
-    dispatchGiftSfx(audio, event.detail?.type, event.detail?.effectId);
-  });
+const particles = new window.TempleParticleEngine($('petalCanvas'));
+const audio = new window.TempleAudioEngine();
+const strokes = await fetch('/assets/han/strokes.json').then((res) => res.json());
+const writer = new CalligraphyWriter($('ink'), $('brush'), strokes);
+const queue = new TurnQueue();
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
-  function unlockAudioOnce() {
-    audio.ensureContext();
-    const btnUnlock = document.getElementById('btnUnlockAudio');
-    if (btnUnlock) {
-      btnUnlock.textContent = '✅ Âm Thanh Chùa Đã Sẵn Sàng';
-      btnUnlock.classList.remove('gold');
-      btnUnlock.classList.add('active-toggle');
-    }
-  }
-  window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+// ---------------------------------------------------------------------------
+// 1. NHÂN VẬT
+// ---------------------------------------------------------------------------
+const ROBES = ['#2f5d7c', '#7a3b69', '#3f6b46', '#8a5a1f', '#374a8a', '#9b3f35'];
+function hash(text) {
+  let value = 0;
+  for (const char of String(text)) value = (value * 31 + char.codePointAt(0)) >>> 0;
+  return value;
+}
 
-  // 3. Vẽ các nén nhang đang cháy trong Lư Hương Đỉnh Đồng (x=540, y=895)
-  const incenseHolder = document.getElementById('incenseSticksHolder');
-  let renderedStickCount = 0;
+/** Sĩ tử khăn xếp áo dài. `back` là nhìn từ sau lưng, dành cho người đang đứng trước bàn. */
+function scholarSvg(name, back = false) {
+  const robe = ROBES[hash(name) % ROBES.length];
+  const head = back
+    ? '<ellipse cx="60" cy="42" rx="23" ry="26" fill="#241a18"/><path d="M34 40C32 14 46 4 60 4S88 14 86 40C78 48 42 48 34 40Z" fill="#17151d"/><path d="M36 32Q60 42 84 32M37 24Q60 33 83 24" fill="none" stroke="#3d3948" stroke-width="3"/>'
+    : '<ellipse cx="60" cy="44" rx="22" ry="25" fill="#efc39a"/><path d="M34 34C34 12 46 3 60 3S86 12 86 34C76 27 44 27 34 34Z" fill="#17151d"/><path d="M36 26Q60 16 84 26" fill="none" stroke="#3d3948" stroke-width="3"/><path d="M45 44q5 4 9 0M64 44q5 4 9 0" fill="none" stroke="#3a2418" stroke-width="3" stroke-linecap="round"/><path d="M53 57q6 5 12 0" fill="none" stroke="#a8503a" stroke-width="3" stroke-linecap="round"/>';
+  const front = back
+    ? '<path d="M60 78V236" stroke="#000" stroke-opacity=".22" stroke-width="3"/><path d="M24 104Q14 140 34 158M96 104Q106 140 86 158" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="3"/>'
+    : '<path d="M50 70L60 82L70 70Z" fill="#f6efe2"/><path d="M60 82Q74 92 80 130" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="3"/><path d="M26 98C14 130 30 150 54 146L56 128L42 122ZM94 98C106 130 90 150 66 146L64 128L78 122Z" fill="#000" fill-opacity=".16"/><ellipse cx="60" cy="136" rx="13" ry="10" fill="#efc39a"/>';
+  return `<svg class="figure" viewBox="0 0 120 250" aria-hidden="true">
+    <ellipse cx="60" cy="243" rx="44" ry="7" fill="#2a0f0a" opacity=".35"/>
+    <path d="M44 226H56V242H40ZM64 226H76L80 242H64Z" fill="#17151d"/>
+    <path d="M60 68C40 68 28 78 24 98L10 236Q60 246 110 236L96 98C92 78 80 68 60 68Z" fill="${robe}"/>
+    ${front}${head}</svg>`;
+}
 
-  function renderIncenseSticks(count) {
-    const target = Math.max(3, Math.min(27, Number(count) || 9));
-    if (target === renderedStickCount && incenseHolder.children.length > 0) return;
-    renderedStickCount = target;
-    incenseHolder.innerHTML = '';
+const SPOTS = [
+  { side: 'left', x: 208, y: 1168, scale: 0.84 }, { side: 'right', x: 872, y: 1168, scale: 0.84 },
+  { side: 'left', x: 112, y: 1266, scale: 0.98 }, { side: 'right', x: 968, y: 1266, scale: 0.98 },
+  { side: 'left', x: 232, y: 1372, scale: 1.08 }, { side: 'right', x: 900, y: 1372, scale: 1.08 }
+];
+let renderedQueue = '';
 
-    const tips = [];
-    for (let i = 0; i < target; i++) {
-      const stick = document.createElement('div');
-      stick.className = 'incense-stick';
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
-      const spread = target === 1 ? 0 : (i / (target - 1) - 0.5) * 2;
-      const leftPx = 65 + spread * 28 + Math.sin(i * 2.1) * 2;
-      const angleDeg = spread * 12 + Math.cos(i * 1.5) * 1.5;
-      const heightPx = 76 + (i % 3) * 6;
+/** Sáu chỗ đứng hai bên: người sắp tới lượt có tên, chỗ trống là khách xem không tên. */
+function renderQueue() {
+  $('waitingCount').textContent = String(queue.length);
+  const names = queue.upcoming(SPOTS.length).map((event) => event.user);
+  const signature = names.join('\n');
+  if (signature === renderedQueue && $('queueLayer').childElementCount) return;
+  renderedQueue = signature;
+  $('queueLayer').replaceChildren(...SPOTS.map((spot, index) => {
+    const node = el('div', `waiting ${spot.side}`);
+    node.style.cssText = `left:${spot.x - 62}px;top:${spot.y}px;transform:scale(${spot.scale});z-index:${11 + Math.floor(index / 2)}`;
+    node.innerHTML = scholarSvg(names[index] || `khách ${index}`);
+    if (names[index]) node.append(el('span', 'waiting-name', names[index]));
+    return node;
+  }));
+}
 
-      stick.style.left = `${leftPx}px`;
-      stick.style.height = `${heightPx}px`;
-      stick.style.transform = `rotate(${angleDeg}deg)`;
-
-      const ember = document.createElement('div');
-      ember.className = 'incense-ember';
-      ember.style.animationDelay = `${(i * 0.15) % 1.1}s`;
-      stick.appendChild(ember);
-      incenseHolder.appendChild(stick);
-
-      const rad = (angleDeg * Math.PI) / 180;
-      const tipX = 540 + (leftPx - 65) + Math.sin(rad) * heightPx;
-      const tipY = 895 - Math.cos(rad) * heightPx;
-      tips.push({ x: tipX, y: tipY });
-    }
-    particles.setIncenseTips(tips);
-  }
-
-  // 4. Dựng Hàng 6 Đệm Quỳ VIP (Top 6 Thí Chủ trên bục gỗ y=1188)
-  const VIP_CUSHION_COORDS = [
-    { x: 140, y: 1188, rank: 1 },
-    { x: 268, y: 1188, rank: 2 },
-    { x: 392, y: 1188, rank: 3 },
-    { x: 688, y: 1188, rank: 4 },
-    { x: 812, y: 1188, rank: 5 },
-    { x: 940, y: 1188, rank: 6 }
-  ];
-
-  function renderVipCushions(leaderboard = []) {
-    const layer = document.getElementById('vipCushionsLayer');
-    if (!layer) return;
-
-    layer.innerHTML = VIP_CUSHION_COORDS.map((slot, idx) => {
-      const dev = leaderboard[idx];
-      if (!dev) return '';
-      return `
-        <div class="vip-devotee-slot" style="left: ${slot.x}px; top: ${slot.y}px; z-index: ${12 + idx};">
-          <img src="/assets/devotee.png" alt="VIP Devotee" class="devotee-sprite" />
-          <div class="vip-rank-pill">
-            <span class="vip-rank-num">${slot.rank}</span>
-            <span class="vip-rank-name">${escapeHtml(shortenName(dev.name, 12))}</span>
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
-
-  // 5. Dựng Đạo Tràng 40 Phật Tử Quỳ Lễ Hai Bên Thảm Đỏ (5 Hàng x 4 Cột mỗi bên)
-  const congregationHall = document.getElementById('congregationHall');
-  const HALL_SEAT_COORDS = [];
-
-  (function buildHallGrid() {
-    const rows = 5;
-    const colsPerSide = 4;
-    for (let r = 0; r < rows; r++) {
-      const progress = r / (rows - 1); // 0 (xa) -> 1 (gần)
-      const y = Math.round(1290 + progress * 355); // 1290 -> 1645
-      const scale = +(0.76 + progress * 0.28).toFixed(2);
-
-      // Cánh trái thảm đỏ
-      const leftInnerX = Math.round(335 - progress * 48); // mép thảm mở rộng dần
-      const leftOuterX = 48;
-      for (let c = 0; c < colsPerSide; c++) {
-        const t = c / (colsPerSide - 1);
-        const x = Math.round(leftOuterX + t * (leftInnerX - leftOuterX));
-        HALL_SEAT_COORDS.push({ side: 'L', row: r, col: c, x, y, scale });
-      }
-
-      // Cánh phải thảm đỏ
-      const rightInnerX = Math.round(745 + progress * 48);
-      const rightOuterX = 1032;
-      for (let c = 0; c < colsPerSide; c++) {
-        const t = c / (colsPerSide - 1);
-        const x = Math.round(rightInnerX + t * (rightOuterX - rightInnerX));
-        HALL_SEAT_COORDS.push({ side: 'R', row: r, col: c, x, y, scale });
-      }
-    }
-  })();
-
-  let lastRenderedLeaderboardJson = '';
-
-  function renderCongregationHall(leaderboard = []) {
-    if (!congregationHall) return;
-    // Những người xếp từ hạng 7 trở đi ngồi ở các vị trí đầu tiên cạnh thảm đỏ
-    const hallViewers = leaderboard.slice(6);
-    const sig = JSON.stringify(hallViewers.map((d) => `${d.name}:${d.merit}`));
-    if (sig === lastRenderedLeaderboardJson && congregationHall.children.length > 0) return;
-    lastRenderedLeaderboardJson = sig;
-
-    // Ưu tiên gắn thẻ tên vào các ghế gần thảm đỏ dễ nhìn nhất
-    const labeledSeatIndices = [
-      3, 4, 11, 12, 19, 20, 27, 28, 35, 36, 2, 5, 10, 13, 18, 21, 26, 29
-    ];
-    const seatViewerMap = new Map();
-    hallViewers.forEach((viewer, idx) => {
-      if (idx < labeledSeatIndices.length) {
-        seatViewerMap.set(labeledSeatIndices[idx], viewer);
-      }
-    });
-
-    congregationHall.innerHTML = HALL_SEAT_COORDS.map((seat, idx) => {
-      const viewer = seatViewerMap.get(idx);
-      const badgeHtml = viewer
-        ? `
-          <div class="seat-badge">
-            <span class="seat-avatar">${
-              viewer.avatar
-                ? `<img src="${escapeHtml(viewer.avatar)}" alt="" />`
-                : escapeHtml(String(viewer.name || 'P').charAt(0).toUpperCase())
-            }</span>
-            <span class="seat-username">${escapeHtml(shortenName(viewer.name, 11))}</span>
-          </div>
-        `
-        : '';
-
-      return `
-        <div
-          class="hall-seat"
-          data-seat-idx="${idx}"
-          style="left: ${seat.x}px; top: ${seat.y}px; z-index: ${20 + seat.row * 2}; transform: translate(-50%, -100%) scale(${seat.scale});"
-        >
-          <img
-            src="/assets/devotee.png"
-            alt="Phật tử"
-            class="devotee-sprite"
-            style="animation-delay: ${((idx * 0.27) % 3.5).toFixed(2)}s;"
-          />
-          ${badgeHtml}
-        </div>
-      `;
-    }).join('');
-  }
-
-  // Preload toàn bộ 8 frame nhân vật vào bộ nhớ để chuyển frame mượt 0ms
-  const SPRITE_FRAMES = {
-    walk1: '/assets/devotee_walk.png',
-    walk2: '/assets/devotee_walk_2.png',
-    kneelDown: '/assets/devotee_kneel_down.png',
-    kneel: '/assets/devotee.png',
-    forehead: '/assets/devotee_bow.png',
-    bowMid: '/assets/devotee_bow_mid.png',
-    prostrate: '/assets/devotee_prostrate.png',
-    prostrateDeep: '/assets/devotee_prostrate_deep.png'
-  };
-  Object.values(SPRITE_FRAMES).forEach((url) => {
-    const img = new Image();
+function showAvatar(node, name, url) {
+  node.replaceChildren();
+  if (/^https:\/\//.test(url || '')) {
+    const img = el('img');
+    img.alt = '';
     img.src = url;
-  });
+    img.onerror = () => { node.textContent = name.charAt(0).toUpperCase(); };
+    node.append(img);
+  } else {
+    node.textContent = String(name).charAt(0).toUpperCase();
+  }
+}
 
-  function pulseHallBowing() {
-    if (!congregationHall) return;
-    const seats = congregationHall.querySelectorAll('.hall-seat');
-    seats.forEach((el, i) => {
-      if (i % 4 !== 0) return;
-      const img = el.querySelector('.devotee-sprite');
-      if (!img) return;
-      const delay = (i % 4) * 80;
-      setTimeout(() => { img.src = SPRITE_FRAMES.forehead; }, delay);
-      setTimeout(() => { img.src = SPRITE_FRAMES.bowMid; }, delay + 140);
-      setTimeout(() => { img.src = SPRITE_FRAMES.prostrateDeep; }, delay + 300);
-      setTimeout(() => { img.src = SPRITE_FRAMES.bowMid; }, delay + 620);
-      setTimeout(() => { img.src = SPRITE_FRAMES.kneel; }, delay + 780);
+// ---------------------------------------------------------------------------
+// 2. DÂY TREO CHỮ, BẢNG VÀNG, NGHIÊN MỰC
+// ---------------------------------------------------------------------------
+const hung = [];
+
+function hangWork(event) {
+  hung.unshift({ user: event.user, han: event.work.han, name: event.work.name, tier: event.tier });
+  hung.length = Math.min(hung.length, 5);
+  renderHanging();
+}
+
+function renderHanging() {
+  let room = 5;
+  const shown = hung.filter((item) => (room -= [...item.han].length > 2 ? 2 : 1) >= 0);
+  $('hangingLine').replaceChildren(...shown.map((item) => {
+    const chars = [...item.han];
+    const node = el('div', 'hung');
+    node.dataset.tier = item.tier;
+    const wide = chars.length === 4;
+    const glyphs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    glyphs.setAttribute('viewBox', wide ? '0 0 400 200' : `0 0 ${chars.length * 100} 100`);
+    chars.forEach((char, i) => {
+      const [x, y, size] = wide ? [i * 100, 50, 100] : [i * 100, 0, 100];
+      if (strokes[char]) drawStaticGlyph(glyphs, strokes[char], x, y, size, '#1c0f0b');
     });
-  }
+    node.append(glyphs, el('div', 'hung-name', item.name), el('div', 'hung-user', item.user));
+    return node;
+  }));
+}
 
-  let prostrationTimers = [];
-  function clearProstrationTimers() {
-    while (prostrationTimers.length > 0) {
-      clearTimeout(prostrationTimers.pop());
-    }
-  }
+function updateState(state) {
+  if (!state) return;
+  $('honorList').replaceChildren(...state.leaderboard.slice(0, 3).map((item) => {
+    const row = el('li');
+    row.append(el('span', '', item.title), el('b', '', item.name), el('em', '', item.points.toLocaleString('vi-VN')));
+    return row;
+  }));
+  $('inkFill').style.width = `${Math.min(100, (state.ink / state.inkGoal) * 100)}%`;
 
-  // Chuyển đổi tức thời giữa 8 khung hình đã giải mã sẵn trên GPU (KHÔNG BAO GIỜ BỊ MẤT HÌNH)
-  function setCentralPose(poseKey) {
-    const stack = document.getElementById('centralSpriteStack');
-    if (!stack) return;
-    const frames = stack.querySelectorAll('.pose-frame');
-    frames.forEach((img) => {
-      img.classList.toggle('active', img.getAttribute('data-pose') === poseKey);
+  const { tiktok, settings, tts } = state;
+  $('liveDot').classList.toggle('connected', tiktok.connected);
+  $('liveStatusText').textContent = tiktok.connected
+    ? `@${tiktok.username} · ${tiktok.viewerCount.toLocaleString('vi-VN')} người xem`
+    : tiktok.connecting ? `Đang nối @${tiktok.username}` : 'Xin chữ ông đồ';
+  $('connectHint').textContent = tiktok.lastError
+    ? `Chưa nối được: ${tiktok.lastError}`
+    : tiktok.connected ? `Đang nhận bình luận từ @${tiktok.username}.` : 'Kênh phải đang phát live thì mới kết nối được.';
+  $('btnToggleAutoSim').setAttribute('aria-pressed', String(Boolean(settings.autoSim)));
+  $('btnToggleAutoSim').disabled = tiktok.connected || tiktok.connecting;
+  $('ttsStatus').textContent = tts.ready ? '' : `Giọng đọc chưa sẵn sàng (${tts.status}). Lời ông đồ vẫn hiện thành chữ.`;
+  renderVoices(tts, settings);
+  if (typeof settings.musicVolume === 'number') setSlider('Music', settings.musicVolume);
+  if (typeof settings.ttsVolume === 'number') setSlider('Tts', settings.ttsVolume);
+
+  $('eventFeed').replaceChildren(...state.recentEvents.slice(0, 8).map((event) => el('div', '', describe(event))));
+}
+
+function describe(event) {
+  switch (event.type) {
+    case 'calligraphy':
+      return `${event.user} được chữ ${event.work.name}${event.coins ? ` (${event.giftName || 'quà'}, ${event.coins} xu)` : ''}`;
+    case 'grindInk': return `${event.user} mài mực ${event.count} vòng`;
+    case 'beatDrum': return `${event.user} gióng trống`;
+    case 'announce': return event.title;
+    default: return event.user || '';
+  }
+}
+
+function renderVoices(tts, settings) {
+  const select = $('selectVoice');
+  if (document.activeElement === select) return;
+  const current = settings.ttsVoice || tts.voice;
+  const voices = [...new Set([...(tts.voices || []), current])];
+  select.replaceChildren(...voices.map((voice) => new Option(voice, voice, false, voice === current)));
+}
+
+// ---------------------------------------------------------------------------
+// 3. DIỄN MỘT LƯỢT XIN CHỮ
+// ---------------------------------------------------------------------------
+let performing = false;
+let idleTimer = 0;
+let bannerTimer = 0;
+
+function showBanner(title, ms = 4200) {
+  $('bannerTitle').textContent = title;
+  $('banner').classList.add('visible');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => $('banner').classList.remove('visible'), ms);
+}
+
+function courtBow() {
+  stage.classList.remove('court-bow');
+  void stage.offsetWidth;
+  stage.classList.add('court-bow');
+}
+
+function resetEasel(event) {
+  writer.clear();
+  easel.classList.remove('named', 'sealed', 'hanging', 'busy');
+  easel.dataset.tier = event?.tier ?? 0;
+  easel.dataset.size = event?.work?.size ?? 1;
+  const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500] }[easel.dataset.size];
+  $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
+}
+
+/** Đọc lời tặng. Trả về khi đọc xong, hoặc sau một khoảng vừa đủ để đọc bằng mắt. */
+async function speak(event, text, prepared, readingMs) {
+  if (!audio.ttsEnabled) return wait(readingMs);
+  const voice = await Promise.race([prepared, wait(2500)]);
+  if (!voice?.url) return wait(readingMs);
+  return Promise.race([
+    new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd })),
+    wait(readingMs + MAX_SPEECH_WAIT_MS)
+  ]);
+}
+
+async function perform(event) {
+  const plan = planTurn(event, queue.freeWaiting);
+  const quick = plan.mode === 'quick';
+  const spokenText = quick ? event.ttsShort : event.ttsText;
+  // Tạo sẵn giọng đọc trong lúc viết để lời vang lên ngay khi nét cuối khô.
+  const prepared = audio.ttsEnabled ? audio.fetchZeroTtsAudio(spokenText, event.ttsVoice) : null;
+  const begun = performance.now();
+  const until = (mark) => wait(mark - (performance.now() - begun));
+
+  const visitor = $('visitor');
+  const personal = event.type === 'calligraphy';
+  resetEasel(event);
+  if (event.work) easel.classList.add('busy');
+  if (event.type === 'announce') showBanner(event.title);
+  if (event.tier === 4 && personal) showBanner(`${event.user} xin bức đại tự`);
+
+  if (personal && !event.practice) {
+    $('visitorName').textContent = event.user;
+    showAvatar($('visitorAvatar'), event.user, event.avatar);
+    $('visitorFigure').innerHTML = scholarSvg(event.user, true);
+    $('wishBubble').textContent = event.wish || (event.giftName ? `Tặng ông đồ ${event.giftName}` : '');
+    visitor.className = 'visitor';
+    void visitor.offsetWidth;
+    visitor.className = `visitor here${quick ? ' quick' : ''}`;
+    audio.playDrum(0.5);
+  }
+  $('speechText').textContent = event.practice ? 'Vắng khách, lão luyện một chữ cho ấm tay.'
+    : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
+  // Lời với cả phòng nói ngay; lời tặng riêng thì đợi viết xong chữ.
+  const announced = personal ? null : speak(event, spokenText, prepared, 6000);
+
+  await until(plan.prepare);
+  visitor.classList.add('bowing');
+  $('master').classList.add('nod');
+  if (event.work && !quick) audio.playInkGrind();
+  if (event.tier === 4) courtBow();
+
+  await until(plan.write);
+  $('master').classList.remove('nod');
+  if (event.work) {
+    $('master').classList.add('writing');
+    $('workName').textContent = event.work.name;
+    $('workUser').textContent = event.practice ? '' : `Tặng ${event.user}`;
+    await writer.write(event.work.han, {
+      duration: plan.give - plan.write - 300,
+      onStroke: (ms) => audio.playBrushStroke(ms / 1000)
     });
+    $('master').classList.remove('writing');
   }
 
-  function schedulePose(ms, poseKey) {
-    prostrationTimers.push(
-      setTimeout(() => {
-        setCentralPose(poseKey);
-      }, ms)
-    );
+  await until(plan.give);
+  $('wishBubble').textContent = '';
+  if (event.work) {
+    easel.classList.add('named', 'sealed');
+    audio.playStamp();
+    $('speechText').textContent = event.blessing;
+    if (event.points) particles.spawnFloatingMerit(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
+    if (event.tier >= 3) particles.spawnGrandCeremonyRain();
   }
+  await (announced ?? speak(event, spokenText, prepared, plan.hang - plan.give));
 
-  // Chuỗi 8 khung hình Đảnh lễ Tam Bái mượt mà (Hạ gối -> Chắp tay ngực -> Đưa lên trán -> Nghiêng 45° -> Chống tay -> Lạy sát đất -> Ngẩng lên)
-  function playThreeBowsSequence(startDelayMs = 0) {
-    schedulePose(startDelayMs, 'kneelDown');
-    schedulePose(startDelayMs + 160, 'kneel');
+  await until(plan.hang);
+  if (event.work) {
+    easel.classList.add('hanging');
+    audio.playDrum(0.4);
+  }
+  visitor.classList.add('leaving');
+  await wait(plan.end - plan.hang);
+  if (event.work && !event.practice) hangWork(event);
+  visitor.className = 'visitor';
+  resetEasel(null);
+}
 
-    const bowOffsets = [startDelayMs + 320, startDelayMs + 1820, startDelayMs + 3320];
-    bowOffsets.forEach((t0) => {
-      schedulePose(t0, 'forehead');            // 1. Chắp tay đưa lên trán
-      schedulePose(t0 + 170, 'bowMid');        // 2. Cúi gập lưng 45°
-      schedulePose(t0 + 330, 'prostrate');     // 3. Vươn hai tay chống xuống đệm
-      schedulePose(t0 + 490, 'prostrateDeep'); // 4. Lạy sát đất (Ngũ thể đầu địa)
-      schedulePose(t0 + 860, 'prostrate');     // 5. Bắt đầu nâng đầu lên
-      schedulePose(t0 + 1020, 'bowMid');       // 6. Nâng lưng lên góc 45°
-      schedulePose(t0 + 1180, 'kneel');        // 7. Ngồi quỳ thẳng lưng
+async function runQueue() {
+  if (performing) return;
+  performing = true;
+  clearTimeout(idleTimer);
+  for (let event = queue.next(); event; event = queue.next()) {
+    renderQueue();
+    try {
+      await perform(event);
+    } catch (err) {
+      console.error('[Sân chữ] Lỗi khi diễn một lượt:', err);
+      $('visitor').className = 'visitor';
+      $('master').className = 'master';
+      resetEasel(null);
+    }
+  }
+  performing = false;
+  $('speechText').textContent = INVITE;
+  scheduleIdlePractice();
+}
+
+function enqueue(event) {
+  queue.add(event);
+  renderQueue();
+  runQueue();
+}
+
+// Vắng khách thì ông đồ tự luyện một chữ và giảng nghĩa. Không gắn tên người xem nào.
+let library = [];
+fetch('/api/works').then((res) => res.json()).then(({ works }) => {
+  library = works.filter((work) => work.size === 1);
+}).catch(() => {});
+
+function scheduleIdlePractice() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!library.length || performing) return scheduleIdlePractice();
+    const work = library[Math.floor(Math.random() * library.length)];
+    const blessing = work.blessings[Math.floor(Math.random() * work.blessings.length)];
+    const text = `Lão luyện chữ ${work.name}. ${blessing}`;
+    enqueue({
+      type: 'calligraphy', practice: true, user: 'Ông đồ', tier: 0, work, blessing,
+      ttsText: text, ttsShort: text, ttsVoice: $('selectVoice').value || 'maichi'
     });
+  }, IDLE_PRACTICE_MS);
+}
 
-    schedulePose(startDelayMs + 4800, 'forehead');
-    schedulePose(startDelayMs + 5350, 'kneel');
+function handleEvent(event) {
+  switch (event?.type) {
+    case 'calligraphy':
+    case 'announce':
+      enqueue(event);
+      break;
+    case 'grindInk':
+      audio.playInkGrind(0.35);
+      particles.spawnFloatingMerit(`${event.user} mài mực +${event.count}`, 760, 1290, '#fdf0d8');
+      if (event.full) {
+        courtBow();
+        showBanner('Nghiên đã đầy mực');
+      }
+      break;
+    case 'beatDrum':
+      audio.playDrum(1);
+      setTimeout(() => audio.playDrum(0.8), 260);
+      particles.spawnFloatingMerit(`${event.user} gióng trống +10`, 320, 1290, '#ffe3a1');
+      break;
   }
+}
 
-  // Hiệu ứng thí chủ ĐỨNG ĐI BỘ từng bước dọc thảm đỏ rồi Hạ gối Quỳ Đảnh Lễ (trên cùng 1 nhân vật, không bao giờ mất hình)
-  function animateWalkerOnCarpet(user, avatar, actionLabel, wish) {
-    const centralEl = document.getElementById('centralWorshipper');
-    if (!centralEl) return;
+// ---------------------------------------------------------------------------
+// 4. KẾT NỐI SERVER
+// ---------------------------------------------------------------------------
+let ws = null;
+let rpcId = 0;
+const replies = new Map();
+let restored = false;
 
-    clearProstrationTimers();
-    updateCentralWorshipper(user, avatar, actionLabel, wish, false);
-
-    // Khởi động bước đi từ cuối thảm đỏ lên chính điện
-    centralEl.classList.remove('walking-up');
-    void centralEl.offsetWidth;
-    centralEl.classList.add('walking-up');
-
-    setCentralPose('walk1');
-    for (let step = 1; step <= 10; step++) {
-      schedulePose(step * 185, step % 2 === 0 ? 'walk1' : 'walk2');
-    }
-
-    // Khi bước tới trước Lư Hương (2.05s): dừng bước, hạ gối quỳ xuống đệm và bắt đầu Đảnh lễ 3 lạy
-    prostrationTimers.push(
-      setTimeout(() => {
-        centralEl.classList.remove('walking-up');
-      }, 2100)
-    );
-    playThreeBowsSequence(2050);
-  }
-
-  function updateCentralWorshipper(user, avatar, actionLabel, wish, doThreeBows = true) {
-    const nameEl = document.getElementById('centralName');
-    const actEl = document.getElementById('centralAction');
-    const wishEl = document.getElementById('centralWishBubble');
-    const avatarEl = document.getElementById('centralAvatar');
-    const beam = document.getElementById('sacredLightBeam');
-
-    if (nameEl) nameEl.textContent = user || 'Thí Chủ Hữu Duyên';
-    if (actEl) actEl.textContent = actionLabel || '✨ Dâng hương cầu an';
-    if (wishEl) wishEl.textContent = `“${wish || 'Nam Mô A Di Đà Phật, cầu bình an cát tường'}”`;
-
-    if (avatarEl) {
-      if (avatar) {
-        avatarEl.innerHTML = `<img src="${escapeHtml(avatar)}" alt="" />`;
-      } else {
-        avatarEl.textContent = String(user || '🙏').trim().charAt(0).toUpperCase();
-      }
-    }
-
-    if (doThreeBows) {
-      clearProstrationTimers();
-      const centralEl = document.getElementById('centralWorshipper');
-      if (centralEl) centralEl.classList.remove('walking-up');
-      playThreeBowsSequence(0);
-    }
-    if (beam) {
-      beam.classList.add('intense');
-      setTimeout(() => beam.classList.remove('intense'), 4500);
-    }
-
-    const haloSys = document.getElementById('buddhaHaloSystem');
-    const lotusHand = document.getElementById('lotusHandHalo');
-    if (haloSys) {
-      haloSys.classList.add('flare');
-      setTimeout(() => haloSys.classList.remove('flare'), 3600);
-    }
-    if (lotusHand) {
-      lotusHand.classList.add('flare');
-      setTimeout(() => lotusHand.classList.remove('flare'), 3600);
-    }
-    particles.spawnBellWave(540, 260, 2);
-
-    // Cập nhật dòng thông báo dưới thanh HUD
-    const hudName = document.getElementById('devoteeNameLine');
-    const hudAct = document.getElementById('devoteeActionTag');
-    if (hudName) hudName.textContent = user || 'Thí Chủ';
-    if (hudAct) hudAct.textContent = actionLabel || 'Dâng hương';
-  }
-
-  // 6. Cập nhật toàn bộ giao diện theo State từ Server
-  let hasInitializedRealLeader = false;
-
-  function updateUIState(st) {
-    if (!st) return;
-
-    document.getElementById('statIncense').textContent = Number(st.totalIncense || 0).toLocaleString('vi-VN');
-    document.getElementById('statMerit').textContent = Number(st.totalMerit || 0).toLocaleString('vi-VN');
-    document.getElementById('statWoodenFish').textContent = Number(st.woodenFishHits || 0).toLocaleString('vi-VN');
-
-    renderIncenseSticks(st.activeIncenseSticks || 9);
-
-    const lb = Array.isArray(st.leaderboard) ? st.leaderboard : [];
-    renderVipCushions(lb);
-    renderCongregationHall(lb);
-
-    // Đồng bộ tên Chủ Lễ mặc định theo người dẫn đầu thực tế nếu chưa có sự kiện mới
-    if (!hasInitializedRealLeader && lb.length > 0) {
-      hasInitializedRealLeader = true;
-      const topDev = lb[0];
-      updateCentralWorshipper(
-        topDev.name,
-        topDev.avatar,
-        `✨ Công đức: ${Number(topDev.merit).toLocaleString('vi-VN')} CĐ`,
-        topDev.lastWish || 'Nam Mô A Di Đà Phật, cầu bình an cát tường',
-        false
-      );
-    }
-
-    // Cập nhật Bảng TẤM LÒNG THÀNH ở góc dưới phải (Top 4)
-    const lbList = document.getElementById('leaderboardList');
-    if (lbList) {
-      lbList.innerHTML = lb
-        .slice(0, 4)
-        .map(
-          (item) => `
-          <div class="leader-item">
-            <span class="leader-rank">${item.rank}</span>
-            <span class="leader-name">${escapeHtml(shortenName(item.name, 14))}</span>
-            <span class="leader-merit">${Number(item.merit).toLocaleString('vi-VN')}</span>
-          </div>
-        `
-        )
-        .join('');
-    }
-
-    // Trạng thái kết nối TikTok Live
-    const liveDot = document.getElementById('liveDot');
-    const liveText = document.getElementById('liveStatusText');
-    if (st.tiktok?.connected) {
-      liveDot.classList.add('connected');
-      liveText.textContent = `LIVE @${st.tiktok.username} • ${st.tiktok.viewerCount || 0} mắt`;
-    } else if (st.tiktok?.connecting) {
-      liveDot.classList.remove('connected');
-      liveText.textContent = `Đang kết nối @${st.tiktok.username}...`;
-    } else {
-      liveDot.classList.remove('connected');
-      liveText.textContent = st.settings?.autoSim
-        ? 'CHÙA LINH ỨNG • TỰ ĐỘNG GIẢ LẬP ĐÔNG NGƯỜI'
-        : 'CHÙA LINH ỨNG • ĐỨC PHẬT A DI ĐÀ';
-    }
-
-    const btnAutoSim = document.getElementById('btnToggleAutoSim');
-    if (btnAutoSim && st.settings) {
-      btnAutoSim.textContent = st.settings.autoSim
-        ? '🤖 Tự động Giả lập Người Xem: ĐANG BẬT'
-        : '🤖 Tự động Giả lập Người Xem: TẮT';
-      btnAutoSim.classList.toggle('active-toggle', Boolean(st.settings.autoSim));
-    }
-    if (st.settings) {
-      if (typeof st.settings.musicVolume === 'number') {
-        audio.setMusicVolume(st.settings.musicVolume);
-        const sMus = document.getElementById('sliderMusicVol');
-        const vMus = document.getElementById('valMusicVol');
-        const pct = Math.round(st.settings.musicVolume * 100);
-        if (sMus) sMus.value = String(pct);
-        if (vMus) vMus.textContent = `${pct}%`;
-      }
-      if (typeof st.settings.ttsVolume === 'number') {
-        audio.setTtsVolume(st.settings.ttsVolume);
-        const sTts = document.getElementById('sliderTtsVol');
-        const vTts = document.getElementById('valTtsVol');
-        const pct = Math.round(st.settings.ttsVolume * 100);
-        if (sTts) sTts.value = String(pct);
-        if (vTts) vTts.textContent = `${pct}%`;
-      }
-    }
-
-
-    const feed = document.getElementById('eventFeed');
-    if (feed && Array.isArray(st.recentEvents)) {
-      feed.innerHTML = st.recentEvents
-        .slice(0, 8)
-        .map((ev) => `<div class="event-feed-item">${formatEventSummary(ev)}</div>`)
-        .join('');
-    }
-  }
-
-  function formatEventSummary(ev) {
-    switch (ev.type) {
-      case 'burnIncense':
-        return `🔥 <strong>${escapeHtml(ev.user)}</strong> dâng ${ev.count} nén nhang (+${ev.merit} CĐ)`;
-      case 'strikeWoodenFish':
-        return `🪵 <strong>${escapeHtml(ev.user)}</strong> gõ mõ ${ev.count} nhịp (+${ev.merit} CĐ)`;
-      case 'ringBell':
-        return `🔔 <strong>${escapeHtml(ev.user)}</strong> thỉnh Đại Hồng Chung (+${ev.merit} CĐ)`;
-      case 'sendPrayer':
-        return `🏮 <strong>${escapeHtml(ev.user)}</strong> cầu phúc: “${escapeHtml(ev.wish)}”`;
-      case 'offerGift':
-      case 'grandCeremony':
-        return `🪷 <strong>${escapeHtml(ev.user)}</strong> dâng <em>${escapeHtml(ev.giftName)}</em> (+${ev.merit} CĐ)`;
-      case 'drawFortune':
-        return `🎋 <strong>${escapeHtml(ev.user)}</strong> gieo được Quẻ số ${ev.fortune?.number} (${ev.fortune?.rank})`;
-      default:
-        return `✨ <strong>${escapeHtml(ev.user || 'Thí chủ')}</strong> tương tác`;
-    }
-  }
-
-  // 7. Xử lý hiệu ứng khi có Nghi Thức mới
-
-  function playFortuneSequence(ev) {
-    audio.playFortuneShake();
-    updateCentralWorshipper(
-      ev.user,
-      ev.avatar,
-      '🎋 Đang xin xăm...',
-      `Thí chủ ${ev.user} đang thành tâm xin quẻ...`,
-      false
-    );
-    audio.enqueueTts(ev.ttsText || '', {
-      voice: ev.ttsVoice || 'maichi',
-      onStart: () => {
-        audio.playIncenseChime();
-        showFortuneModal(ev.user, ev.fortune);
-        updateCentralWorshipper(
-          ev.user,
-          ev.avatar,
-          `🎋 Quẻ số ${ev.fortune?.number} (${ev.fortune?.rank})`,
-          ev.fortune?.meaning || '',
-          true
-        );
-      },
-      onEnd: () => {
-        clearTimeout(fortuneTimer);
-        fortuneTimer = setTimeout(() => {
-          document.getElementById('fortuneModal')?.classList.remove('visible');
-        }, 1800);
-      }
-    });
-  }
-
-  let fortuneTimer = null;
-  let grandTimer = null;
-
-  function triggerRitualVisuals(ev) {
-    if (!ev) return;
-    const giftActionResult = window.TempleGiftActionEngine?.handle(ev) || { allowWalker: ['burnIncense', 'sendPrayer', 'offerGift', 'grandCeremony', 'ringBell', 'drawFortune'].includes(ev.type), interruptsRitual: false };
-    // Keep optional 3D effects in sync with the 2D combo coalescer. Each streak
-    // still updates server rewards/merit, but repeated frames do not replay 3D VFX.
-    if (!giftActionResult.coalescedCombo) {
-      window.dispatchEvent(new CustomEvent("temple:ritual", { detail: ev }));
-    }
-    // The character-interrupted event already cancels ritual pose timers and
-    // establishes the neutral kneeling pose. Do not overwrite it here: gift
-    // choreography now owns the central sprite until the effect cooldown ends.
-
-    if (ev.ttsText && ev.type !== 'drawFortune' && !giftActionResult.coalescedCombo) {
-      audio.enqueueTts(ev.ttsText, { voice: ev.ttsVoice || 'maichi' });
-    }
-
-    switch (ev.type) {
-      case 'burnIncense': {
-        audio.playIncenseChime();
-        particles.spawnIncenseBurst(540, 895);
-        particles.spawnFloatingMerit(`+${ev.merit} Công Đức`, 540, 860, '#ffe082');
-        if (giftActionResult.allowWalker) {
-          animateWalkerOnCarpet(ev.user, ev.avatar, `🔥 Dâng ${ev.count} nén hương (+${ev.merit} CĐ)`, ev.wish);
-        }
-        break;
-      }
-
-      case 'strikeWoodenFish': {
-        audio.playWoodenFish();
-        pulseHallBowing();
-        particles.spawnFloatingMerit(`+${ev.merit} Công Đức`, 890, 935, '#ffd54f');
-        break;
-      }
-
-      case 'ringBell': {
-        audio.playTempleBell(1.0);
-        pulseHallBowing();
-        particles.spawnBellWave(540, 510, 4);
-        particles.spawnFloatingMerit(`+${ev.merit} Công Đức`, 190, 935, '#fff3b0');
-        if (giftActionResult.allowWalker) {
-          updateCentralWorshipper(ev.user, ev.avatar, `🔔 Thỉnh Đại Hồng Chung (+${ev.merit} CĐ)`, ev.wish);
-        }
-        break;
-      }
-
-      case 'sendPrayer': {
-        audio.playIncenseChime();
-        spawnSkyLantern(ev.user, ev.wish);
-        particles.spawnFloatingMerit(`+${ev.merit} Công Đức`, 540, 920, '#ffb74d');
-        if (giftActionResult.allowWalker) {
-          animateWalkerOnCarpet(ev.user, ev.avatar, `🏮 Cầu phúc (+${ev.merit} CĐ)`, ev.wish);
-        }
-        break;
-      }
-
-      case 'offerGift': {
-        if (!giftActionResult.coalescedCombo) {
-          if (!giftActionResult.action) {
-            audio.playIncenseChime();
-            audio.playTempleBell(0.85);
-          }
-          particles.spawnIncenseBurst(540, 895);
-        }
-        particles.spawnFloatingMerit(`+${ev.merit} Công Đức`, 540, 840, '#fff3b0');
-        if (giftActionResult.allowWalker) {
-          animateWalkerOnCarpet(ev.user, ev.avatar, `🪷 Dâng ${ev.giftName} (+${ev.merit} CĐ)`, ev.wish);
-        }
-        break;
-      }
-
-      case 'grandCeremony': {
-        if (!giftActionResult.coalescedCombo) {
-          // Special gift actions own their sound design; keep the generic
-          // double-bell cue only for ceremonies without a mapped gift action.
-          if (!giftActionResult.action) {
-            audio.playTempleBell(1.2);
-            setTimeout(() => audio.playTempleBell(1.1), 900);
-          }
-          particles.spawnGrandCeremonyRain();
-          pulseHallBowing();
-          showGrandCeremonyBanner(ev.user, ev.giftName, ev.merit);
-        }
-        if (giftActionResult.allowWalker) {
-          animateWalkerOnCarpet(ev.user, ev.avatar, `🐉 ${ev.giftName} (+${ev.merit} CĐ)`, ev.wish);
-        }
-        break;
-      }
-
-      case 'drawFortune': {
-        if (giftActionResult.allowWalker) playFortuneSequence(ev);
-        break;
-      }
-    }
-  }
-
-
-  // A gift interruption takes ownership of the central sprite immediately.
-  // Cancel the previous devotee's scheduled bow frames so stale timers cannot
-  // change the pose underneath Rocket/Dragon/Donut/Rose choreography.
-  window.addEventListener('temple:character-interrupted', () => {
-    clearProstrationTimers();
-    const centralEl = document.getElementById('centralWorshipper');
-    centralEl?.classList.remove('walking-up');
-    setCentralPose('kneel');
-  });
-
-  // Queued devotees take ownership of the same central character after the
-  // current bow sequence or gift interruption cooldown finishes.
-  window.addEventListener('temple:character-start', (event) => {
-    const ev = event.detail;
-    if (!ev) return;
-    if (ev.type === 'ringBell') {
-      updateCentralWorshipper(ev.user, ev.avatar, `🔔 Thỉnh Đại Hồng Chung (+${ev.merit} CĐ)`, ev.wish);
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id !== undefined) {
+      replies.get(message.id)?.(message);
+      replies.delete(message.id);
       return;
     }
-    if (ev.type === 'drawFortune') {
-      playFortuneSequence(ev);
-      return;
+    const { method, params } = message;
+    if (method === 'temple.state') {
+      if (!restored || !params.recentWorks.length) {
+        hung.splice(0, hung.length, ...params.recentWorks);
+        renderHanging();
+        restored = true;
+      }
+      updateState(params);
+    } else if (method === 'temple.event') {
+      updateState(params.state);
+      handleEvent(params.event);
+    } else if (method === 'temple.viewerCount') {
+      const label = $('liveStatusText');
+      label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);
+    } else if (method === 'tts.status') {
+      $('ttsStatus').textContent = params.ready ? '' : `Giọng đọc: ${params.status}.`;
+      renderVoices(params, { ttsVoice: params.voice });
+    } else if (method === 'tts.play' && params.url) {
+      audio.enqueueTts(params.text, { voice: params.voice, url: params.url });
     }
-    const labels = {
-      burnIncense: `🔥 Dâng ${ev.count} nén hương (+${ev.merit} CĐ)`,
-      sendPrayer: `🏮 Cầu phúc (+${ev.merit} CĐ)`,
-      offerGift: `🪷 Dâng ${ev.giftName} (+${ev.merit} CĐ)`,
-      grandCeremony: `🐉 ${ev.giftName} (+${ev.merit} CĐ)`
-    };
-    animateWalkerOnCarpet(ev.user, ev.avatar, labels[ev.type] || '✨ Tham gia nghi lễ', ev.wish);
-  });
+  };
+  ws.onclose = () => {
+    for (const reply of replies.values()) reply({ error: { message: 'Mất kết nối tới server' } });
+    replies.clear();
+    setTimeout(connect, 2000);
+  };
+}
 
-  function spawnSkyLantern(user, wish) {
-    const layer = document.getElementById('skyLanternsLayer');
-    if (!layer) return;
-    const lantern = document.createElement('div');
-    lantern.className = 'sky-lantern';
-    const leftPos = 80 + Math.floor(Math.random() * 640);
-    lantern.style.left = `${leftPos}px`;
-    lantern.innerHTML = `
-      <div class="sky-lantern-user">🙏 ${escapeHtml(user)}</div>
-      <div class="sky-lantern-wish">“${escapeHtml(wish)}”</div>
-    `;
-    layer.appendChild(lantern);
-    setTimeout(() => {
-      lantern.remove();
-    }, 10600);
+function callRpc(method, params = {}) {
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.resolve({ error: { message: 'Chưa kết nối được server' } });
+  const id = ++rpcId;
+  return new Promise((resolve) => {
+    replies.set(id, resolve);
+    ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 5. BẢNG ĐIỀU KHIỂN
+// ---------------------------------------------------------------------------
+function unlockAudio() {
+  audio.ensureContext();
+  $('btnUnlockAudio').textContent = 'Âm thanh đã bật';
+  $('btnUnlockAudio').classList.remove('primary');
+}
+window.addEventListener('pointerdown', unlockAudio, { once: true });
+if (document.body.classList.contains('obs-mode')) unlockAudio(); // OBS không có thao tác bấm chuột
+
+function setSlider(kind, volume) {
+  const percent = Math.round(volume * 100);
+  if (document.activeElement !== $(`slider${kind}Vol`)) $(`slider${kind}Vol`).value = percent;
+  $(`val${kind}Vol`).textContent = `${percent}%`;
+  audio[`set${kind}Volume`](volume);
+}
+setSlider('Music', audio.bgBaseVolume);
+setSlider('Tts', audio.ttsVolume);
+setSlider('Sfx', audio.sfxVolume);
+for (const kind of ['Music', 'Tts', 'Sfx']) {
+  const slider = $(`slider${kind}Vol`);
+  slider.addEventListener('input', () => setSlider(kind, slider.value / 100));
+  if (kind !== 'Sfx') {
+    slider.addEventListener('change', () => callRpc('temple.updateSettings', { [`${kind.toLowerCase()}Volume`]: slider.value / 100 }));
   }
+}
 
-  function showFortuneModal(user, fortune) {
-    if (!fortune) return;
-    const modal = document.getElementById('fortuneModal');
-    document.getElementById('fortuneRankBadge').textContent = fortune.rank.toUpperCase();
-    document.getElementById('fortuneTitle').textContent = `Quẻ Số ${fortune.number} — ${fortune.title}`;
-    document.getElementById('fortuneDevotee').textContent = `Thí chủ cầu quẻ: ${user}`;
-    document.getElementById('fortunePoem').textContent = fortune.poem;
-    document.getElementById('fortuneMeaning').textContent = `Lời bàn: ${fortune.meaning}`;
-
-    modal.classList.add('visible');
-    clearTimeout(fortuneTimer);
-    fortuneTimer = setTimeout(() => {
-      modal.classList.remove('visible');
-    }, 15000);
-  }
-
-  document.getElementById('fortuneModal')?.addEventListener('click', () => {
-    document.getElementById('fortuneModal').classList.remove('visible');
+function toggle(id, read, write) {
+  const button = $(id);
+  button.setAttribute('aria-pressed', String(read()));
+  button.addEventListener('click', () => {
+    write(!read());
+    button.setAttribute('aria-pressed', String(read()));
   });
+}
+toggle('btnToggleTts', () => audio.ttsEnabled, (on) => { audio.ttsEnabled = on; });
+toggle('btnToggleSfx', () => audio.sfxEnabled, (on) => audio.setSfxEnabled(on));
+toggle('btnToggleMusic', () => audio.bgMusicEnabled, (on) => {
+  audio.bgMusicEnabled = on;
+  if (on) audio.startZenAmbience();
+  else audio.stopZenAmbience();
+});
+$('selectVoice').addEventListener('change', (event) => callRpc('temple.updateSettings', { ttsVoice: event.target.value }));
 
-  function showGrandCeremonyBanner(user, giftName, merit) {
-    const banner = document.getElementById('grandCeremonyBanner');
-    document.getElementById('grandTitle').textContent = `🐉 ${giftName.toUpperCase()} 🐉`;
-    document.getElementById('grandSub').textContent = `Đại Thí Chủ ${user} • Công Đức Vô Lượng (+${merit} CĐ)`;
-    banner.classList.add('visible');
-    clearTimeout(grandTimer);
-    grandTimer = setTimeout(() => {
-      banner.classList.remove('visible');
-    }, 6800);
-  }
+$('btnConnectTikTok').addEventListener('click', async () => {
+  const username = $('inputTikTokUser').value.trim();
+  if (!username) return $('inputTikTokUser').focus();
+  const reply = await callRpc('live.connect', { username });
+  if (reply.error) $('connectHint').textContent = `Chưa nối được: ${reply.error.message}`;
+});
 
-  // 8. Kết nối JSON-RPC 2.0 WebSocket & Gửi Lệnh RPC
-  let ws = null;
-  let rpcId = 1;
-  let lastTikTokConnected = null;
-
-  function connectWebSocket() {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${window.location.host}/ws`);
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.method === 'temple.state') {
-          const connected = msg.params?.tiktok?.connected;
-          if (typeof connected === 'boolean' && connected !== lastTikTokConnected) {
-            window.TempleGiftActionEngine?.resetStreaks?.();
-            lastTikTokConnected = connected;
-          }
-          updateUIState(msg.params);
-        } else if (msg.method === 'temple.gift-streak-end') {
-          window.TempleGiftActionEngine?.clearStreak?.(msg.params?.groupId);
-        } else if (msg.method === 'temple.event') {
-          if (msg.params?.state) updateUIState(msg.params.state);
-          if (msg.params?.event) triggerRitualVisuals(msg.params.event);
-        } else if (msg.method === 'tts.play') {
-          if (msg.params?.url) {
-            audio.enqueueTts(msg.params.text || 'Nam mô A Di Đà Phật', {
-              voice: msg.params.voice || 'maichi',
-              url: msg.params.url
-            });
-          }
-        }
-      } catch (_) {}
-    };
-
-    ws.onclose = () => {
-      setTimeout(connectWebSocket, 2000);
-    };
-  }
-  connectWebSocket();
-
-  async function callRpc(method, params = {}) {
-    audio.ensureContext();
-    const payload = {
-      jsonrpc: '2.0',
-      id: rpcId++,
-      method,
-      params
-    };
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-      return;
-    }
-    const res = await fetch('/rpc', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (data?.result?.state) updateUIState(data.result.state);
-    if (data?.result?.event) triggerRitualVisuals(data.result.event);
-    return data;
-  }
-
-  function getFormInput() {
-    const user = document.getElementById('inputDevoteeName')?.value.trim() || 'Quỳnh_Finn';
-    const wish =
-      document.getElementById('inputDevoteeWish')?.value.trim() ||
-      'Cầu cho gia đình bình an, tài lộc hanh thông';
-    return { user, wish };
-  }
-
-  // Gắn sự kiện tương tác trực tiếp trên màn hình 9:16 & Thanh HUD dưới đáy
-  document.getElementById('incenseBurnerZone')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.burnIncense', { user, count: 3, wish });
+const tester = () => {
+  const user = $('inputName').value.trim() || 'Minh';
+  return { user, uniqueId: `thu.${user}` };
+};
+$('btnAsk').addEventListener('click', async () => {
+  // Mỗi lần thử là một người khác, để không vướng giới hạn một lượt trong 10 phút.
+  const reply = await callRpc('temple.comment', {
+    user: tester().user, uniqueId: `thu.${Date.now()}`, comment: $('inputComment').value
   });
+  $('askHint').textContent = reply.error?.message ||
+    (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
+});
+$('btnLike').addEventListener('click', () => callRpc('temple.grindInk', { ...tester(), count: 50 }));
+for (const button of document.querySelectorAll('[data-coins]')) {
+  button.addEventListener('click', () => callRpc('temple.gift', {
+    ...tester(), comment: $('inputComment').value, coins: Number(button.dataset.coins), giftName: 'Quà thử'
+  }));
+}
+for (const button of document.querySelectorAll('[data-announce]')) {
+  button.addEventListener('click', () => callRpc('temple.announce', { kind: button.dataset.announce }));
+}
+$('btnToggleAutoSim').addEventListener('click', (event) => {
+  callRpc('live.setAutoSim', { enabled: event.currentTarget.getAttribute('aria-pressed') !== 'true' });
+});
 
-  document.getElementById('cardIncense')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.burnIncense', { user, count: 3, wish });
-  });
-
-  document.getElementById('cardBlessing')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.sendPrayer', { user, wish });
-  });
-
-  document.getElementById('cardLotus')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.offerGift', {
-      user,
-      giftType: 'lotus',
-      coins: 20,
-      giftName: 'Đài Hoa Sen Vàng',
-      wish
-    });
-  });
-
-  document.getElementById('woodenFishStation')?.addEventListener('click', () => {
-    const { user } = getFormInput();
-    callRpc('temple.strikeWoodenFish', { user, count: 1 });
-  });
-
-  document.getElementById('bellStation')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.ringBell', { user, count: 1, wish, readTts: true });
-  });
-
-  document.getElementById('fortuneCylinder')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.drawFortune', { user, topic: wish });
-  });
-
-  // Các nút trên Quick RPC Dock bên phải
-  document.getElementById('btnRpcIncense')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.burnIncense', { user, count: 3, wish });
-  });
-
-  document.getElementById('btnRpcLantern')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.sendPrayer', { user, wish });
-  });
-
-  document.getElementById('btnRpcWoodenFish')?.addEventListener('click', () => {
-    const { user } = getFormInput();
-    callRpc('temple.strikeWoodenFish', { user, count: 5 });
-  });
-
-  document.getElementById('btnRpcBell')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.ringBell', { user, count: 1, wish, readTts: true });
-  });
-
-  document.getElementById('btnRpcFortune')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.drawFortune', { user, topic: wish });
-  });
-
-  document.getElementById('btnRpcGiftLotus')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.offerGift', {
-      user,
-      giftType: 'lotus',
-      coins: 20,
-      giftName: 'Đài Hoa Sen Vàng',
-      wish
-    });
-  });
-
-  document.getElementById('btnRpcGrandCeremony')?.addEventListener('click', () => {
-    const { user, wish } = getFormInput();
-    callRpc('temple.grandCeremony', {
-      user,
-      coins: 299,
-      giftName: 'Đại Lễ Kim Long Chầu Phật',
-      wish
-    });
-  });
-
-  document.getElementById('btnConnectTikTok')?.addEventListener('click', () => {
-    const username = document.getElementById('inputTikTokUser')?.value.trim();
-    if (!username) return;
-    callRpc('live.connect', { username });
-  });
-
-  let autoSimState = false;
-  document.getElementById('btnToggleAutoSim')?.addEventListener('click', () => {
-    autoSimState = !autoSimState;
-    callRpc('live.setAutoSim', { enabled: autoSimState });
-  });
-
-  document.getElementById('btnToggleTts')?.addEventListener('click', (e) => {
-    audio.ttsEnabled = !audio.ttsEnabled;
-    const btn = e.currentTarget;
-    btn.textContent = `🎙️ Giọng Đọc: ${audio.ttsEnabled ? 'BẬT' : 'TẮT'}`;
-    btn.classList.toggle('active-toggle', audio.ttsEnabled);
-  });
-
-  document.getElementById('btnToggleSfx')?.addEventListener('click', (e) => {
-    audio.setSfxEnabled(!audio.sfxEnabled);
-    const btn = e.currentTarget;
-    btn.textContent = `✨ Hiệu Ứng: ${audio.sfxEnabled ? 'BẬT' : 'TẮT'}`;
-    btn.classList.toggle('active-toggle', audio.sfxEnabled);
-  });
-
-  document.getElementById('btnToggleMusic')?.addEventListener('click', (e) => {
-    audio.bgMusicEnabled = !audio.bgMusicEnabled;
-    if (audio.bgMusicEnabled) {
-      audio.startZenAmbience();
-    } else {
-      audio.stopZenAmbience();
-    }
-    const btn = e.currentTarget;
-    btn.textContent = `🎵 Nhạc Nền: ${audio.bgMusicEnabled ? 'BẬT' : 'TẮT'}`;
-    btn.classList.toggle('active-toggle', audio.bgMusicEnabled);
-  });
-
-  // Khởi tạo và gắn sự kiện thanh trượt chỉnh âm lượng Nhạc nền & Giọng đọc
-  const sliderMusicVol = document.getElementById('sliderMusicVol');
-  const valMusicVol = document.getElementById('valMusicVol');
-  if (sliderMusicVol && valMusicVol) {
-    const initMusPct = Math.round(audio.bgBaseVolume * 100);
-    sliderMusicVol.value = String(initMusPct);
-    valMusicVol.textContent = `${initMusPct}%`;
-    sliderMusicVol.addEventListener('input', (e) => {
-      const pct = Number(e.target.value);
-      valMusicVol.textContent = `${pct}%`;
-      audio.ensureContext();
-      audio.setMusicVolume(pct / 100);
-    });
-    sliderMusicVol.addEventListener('change', (e) => {
-      const pct = Number(e.target.value);
-      callRpc('temple.updateSettings', { musicVolume: +(pct / 100).toFixed(2) });
-    });
-  }
-
-  const sliderTtsVol = document.getElementById('sliderTtsVol');
-  const valTtsVol = document.getElementById('valTtsVol');
-  if (sliderTtsVol && valTtsVol) {
-    const initTtsPct = Math.round(audio.ttsVolume * 100);
-    sliderTtsVol.value = String(initTtsPct);
-    valTtsVol.textContent = `${initTtsPct}%`;
-    sliderTtsVol.addEventListener('input', (e) => {
-      const pct = Number(e.target.value);
-      valTtsVol.textContent = `${pct}%`;
-      audio.setTtsVolume(pct / 100);
-    });
-    sliderTtsVol.addEventListener('change', (e) => {
-      const pct = Number(e.target.value);
-      callRpc('temple.updateSettings', { ttsVolume: +(pct / 100).toFixed(2) });
-    });
-  }
-
-  const btnToggleSfx = document.getElementById('btnToggleSfx');
-  if (btnToggleSfx) {
-    btnToggleSfx.textContent = `✨ Hiệu Ứng: ${audio.sfxEnabled ? 'BẬT' : 'TẮT'}`;
-    btnToggleSfx.classList.toggle('active-toggle', audio.sfxEnabled);
-  }
-
-  const sliderSfxVol = document.getElementById('sliderSfxVol');
-  const valSfxVol = document.getElementById('valSfxVol');
-  if (sliderSfxVol && valSfxVol) {
-    const initialSfxPct = Math.round(audio.sfxVolume * 100);
-    sliderSfxVol.value = String(initialSfxPct);
-    valSfxVol.textContent = `${initialSfxPct}%`;
-    sliderSfxVol.addEventListener('input', (e) => {
-      const pct = Number(e.target.value);
-      valSfxVol.textContent = `${pct}%`;
-      audio.setSfxVolume(pct / 100);
-    });
-  }
-
-  function shortenName(name, maxLen = 13) {
-    const str = String(name || '');
-    return str.length > maxLen ? str.slice(0, maxLen - 1) + '…' : str;
-  }
-
-  function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-})();
+// ---------------------------------------------------------------------------
+drawStaticGlyph(
+  (() => {
+    $('seal').innerHTML = '<rect x="4" y="4" width="92" height="92" rx="10" fill="#ffe3a1"/><rect x="12" y="12" width="76" height="76" rx="5" fill="none" stroke="#8f1710" stroke-width="4"/>';
+    return $('seal');
+  })(), strokes['吉'], 16, 16, 68, '#8f1710'
+);
+renderQueue();
+scheduleIdlePractice();
+connect();

@@ -1,9 +1,9 @@
 /**
- * Ultra-Low-CPU 2.5D Sacred Temple Canvas Particle Engine
+ * Cánh đào rơi, bụi nắng và dòng điểm bay lên trong sân chữ.
  * Tối ưu hóa tối đa cho OBS / TikTok Live treo máy 24/7:
  * - Giới hạn đúng 30 FPS (tiết kiệm 50–75% CPU/GPU so với 60/120Hz)
  * - Tự động tạm dừng khi tab ẩn (document.hidden)
- * - Pre-render toàn bộ Khói hương, Hạt vàng, Cánh hoa sen ra Offscreen Canvas 1 lần duy nhất
+ * - Pre-render toàn bộ Khói, Hạt vàng, Cánh đào ra Offscreen Canvas 1 lần duy nhất
  *   (KHÔNG gọi createRadialGradient, bezierCurveTo hay shadowBlur trong vòng lặp frame!)
  */
 class TempleParticleEngine {
@@ -63,9 +63,9 @@ class TempleParticleEngine {
     gctx.arc(8, 8, 7, 0, Math.PI * 2);
     gctx.fill();
 
-    // 3. Pre-render Pink & Gold Lotus Petal Sprites (28x28)
+    // 3. Pre-render Pink & Pale Peach Petal Sprites (28x28)
     this.pinkPetalSprite = this.createPetalSprite('rgba(248, 165, 194, 0.82)');
-    this.goldPetalSprite = this.createPetalSprite('rgba(255, 218, 110, 0.82)');
+    this.goldPetalSprite = this.createPetalSprite('rgba(253, 208, 219, 0.9)');
   }
 
   createPetalSprite(fillStyle) {
@@ -169,7 +169,7 @@ class TempleParticleEngine {
     }
   }
 
-  spawnFloatingMerit(text = '+1 Công Đức', x = 540, y = 940, color = '#ffe082') {
+  spawnFloatingMerit(text = '', x = 540, y = 940, color = '#ffe082') {
     if (this.floatingTexts.length > 8) this.floatingTexts.shift();
     this.floatingTexts.push({
       text,
@@ -225,7 +225,7 @@ class TempleParticleEngine {
       ctx.drawImage(this.sparkSprite, sp.x - sp.size * 0.5, sp.y - sp.size * 0.5, sp.size, sp.size);
     }
 
-    // 2. Khói tâm hương (dùng drawImage từ smokeSprite đã pre-render)
+    // 2. Khói (dùng drawImage từ smokeSprite đã pre-render)
     this.spawnSmokeFromTips();
     for (let i = this.smokeParticles.length - 1; i >= 0; i--) {
       const p = this.smokeParticles[i];
@@ -245,7 +245,7 @@ class TempleParticleEngine {
       ctx.drawImage(this.smokeSprite, p.x - r, p.y - r, r * 2, r * 2);
     }
 
-    // 3. Cánh hoa sen rơi (dùng drawImage từ petalSprite đã pre-render)
+    // 3. Cánh đào rơi (dùng drawImage từ petalSprite đã pre-render)
     ctx.globalAlpha = 1;
     for (let i = this.lotusPetals.length - 1; i >= 0; i--) {
       const petal = this.lotusPetals[i];
@@ -276,7 +276,7 @@ class TempleParticleEngine {
       ctx.restore();
     }
 
-    // 4. Sóng âm Đại Hồng Chung
+    // 4. Sóng âm
     for (let i = this.soundWaves.length - 1; i >= 0; i--) {
       const w = this.soundWaves[i];
       w.radius += 10.5;
@@ -293,7 +293,7 @@ class TempleParticleEngine {
       ctx.stroke();
     }
 
-    // 5. Hạt pháo hoa sen
+    // 5. Hạt tung lên từ bức chữ lớn
     for (let i = this.burstParticles.length - 1; i >= 0; i--) {
       const b = this.burstParticles[i];
       b.x += b.vx;
@@ -311,7 +311,7 @@ class TempleParticleEngine {
       ctx.fill();
     }
 
-    // 6. Chữ +Công Đức bay lên (dùng strokeText thay vì shadowBlur tốn CPU)
+    // 6. Dòng điểm bay lên (dùng strokeText thay vì shadowBlur tốn CPU)
     if (this.floatingTexts.length > 0) {
       ctx.font = '800 27px "Be Vietnam Pro", sans-serif';
       ctx.textAlign = 'center';

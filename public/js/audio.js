@@ -1,8 +1,8 @@
 /**
  * TempleAudioEngine
  * - Nhạc nền: Phát ambience tổng hợp lặp vô tận êm dịu (có thể thay bằng bản thu hợp lệ),
- *   tự động hạ nhỏ âm lượng (ducking) khi có giọng đọc lời khấn để không bị đè tiếng hay rè/xước.
- * - Pháp khí: Tổng hợp tiếng Mõ gỗ, Đại Hồng Chung, Ống xăm nhẹ nhàng, không vượt ngưỡng 0dBFS.
+ *   tự động hạ nhỏ âm lượng (ducking) khi có giọng đọc để không bị đè tiếng hay rè/xước.
+ * - Tiếng trong sân chữ: mài mực, ngòi bút, trống, đóng triện, đều tổng hợp bằng Web Audio.
  * - Giọng đọc: Hàng đợi ZeroTTS phát tuần tự mượt mà.
  */
 class TempleAudioEngine {
@@ -17,7 +17,7 @@ class TempleAudioEngine {
     this.ttsEnabled = true;
     this.ttsVoice = 'maichi';
 
-    // Nhạc nền "Nam Mô A Di Đà Phật.m4a" — mặc định 65%, cho phép chỉnh trực tiếp 0% - 100%
+    // Nhạc nền: mặc định 65%, cho phép chỉnh trực tiếp 0% - 100%
     const savedMusicVol = parseFloat(localStorage.getItem('temple_music_vol'));
     const savedTtsVol = parseFloat(localStorage.getItem('temple_tts_vol'));
     this.bgBaseVolume = Number.isFinite(savedMusicVol) ? Math.max(0, Math.min(1, savedMusicVol)) : 0.65;
@@ -71,7 +71,7 @@ class TempleAudioEngine {
   }
 
   // --------------------------------------------------------------------------
-  // 1. NHẠC NỀN "NAM MÔ A DI ĐÀ PHẬT.M4A" (CÓ AUTO-DUCKING KHI ĐỌC LỜI KHẤN)
+  // 1. NHẠC NỀN (TỰ HẠ NHỎ KHI CÓ GIỌNG ĐỌC)
   // --------------------------------------------------------------------------
   getDuckedVolume() {
     return Math.max(0.08, +(this.bgBaseVolume * 0.35).toFixed(2));
@@ -181,9 +181,7 @@ class TempleAudioEngine {
   }
 
   stopZenAmbience() {
-    try {
-      this.bgAudio.pause();
-    } catch (_) {}
+    this.bgAudio?.pause();
     if (this.synthBgTimer) {
       clearInterval(this.synthBgTimer);
       this.synthBgTimer = null;
@@ -200,131 +198,82 @@ class TempleAudioEngine {
   }
 
   // --------------------------------------------------------------------------
-  // 2. TIẾNG MÕ GỖ TỤNG KINH (WOODEN FISH PERCUSSION SYNTH)
+  // 2. TIẾNG TRONG SÂN CHỮ
   // --------------------------------------------------------------------------
-  playWoodenFish(pitchMultiplier = 1.0) {
+  /** Tiếng sột soạt qua một dải tần: nền chung của tiếng mài mực và tiếng bút. */
+  playRustle({ at = 0, duration, frequency, q = 0.8, volume }) {
+    const ctx = this.ensureContext();
+    const start = ctx.currentTime + at;
+    const source = ctx.createBufferSource();
+    source.buffer = (this.rustleBuffer ??= this.createNoiseBuffer(1));
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(frequency, start);
+    filter.frequency.linearRampToValueAtTime(frequency * 0.7, start + duration);
+    filter.Q.setValueAtTime(q, start);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + duration * 0.3);
+    gain.gain.linearRampToValueAtTime(0.0001, start + duration);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain || ctx.destination);
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    source.start(start);
+    source.stop(start + duration + 0.02);
+  }
+
+  playInkGrind(intensity = 1) {
+    if (!this.sfxEnabled) return;
+    try {
+      const turns = intensity >= 1 ? 4 : 1;
+      for (let i = 0; i < turns; i++) {
+        this.playRustle({ at: i * 0.44, duration: 0.38, frequency: 900 + (i % 2) * 220, q: 1.4, volume: 0.09 * intensity });
+      }
+    } catch (_) {}
+  }
+
+  playBrushStroke(duration = 0.4) {
+    if (!this.sfxEnabled) return;
+    try {
+      this.playRustle({ duration: Math.max(0.12, Math.min(1.2, duration)), frequency: 2600, q: 0.6, volume: 0.05 });
+    } catch (_) {}
+  }
+
+  playDrum(intensity = 1) {
+    this.playThump({ from: 150, to: 58, decay: 0.55, volume: 0.42 * Math.min(1, intensity) });
+  }
+
+  playStamp() {
+    this.playThump({ from: 240, to: 90, decay: 0.14, volume: 0.3 });
+  }
+
+  playThump({ from, to, decay, volume }) {
     if (!this.sfxEnabled) return;
     try {
       const ctx = this.ensureContext();
       const now = ctx.currentTime;
-
-      const osc1 = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
+      const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-
-      const baseFreq = 620 * pitchMultiplier * (0.98 + Math.random() * 0.04);
-      osc1.type = 'triangle';
-      osc1.frequency.setValueAtTime(baseFreq * 1.4, now);
-      osc1.frequency.exponentialRampToValueAtTime(baseFreq, now + 0.018);
-      osc1.frequency.exponentialRampToValueAtTime(baseFreq * 0.82, now + 0.14);
-
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(baseFreq * 1.15, now);
-      filter.Q.setValueAtTime(4.0, now);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.28, now + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-
-      osc1.connect(filter);
-      filter.connect(gain);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(from, now);
+      osc.frequency.exponentialRampToValueAtTime(to, now + decay * 0.35);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(volume, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+      osc.connect(gain);
       gain.connect(this.sfxGain || ctx.destination);
-
-      osc1.onended = () => {
-        osc1.disconnect();
-        filter.disconnect();
+      osc.onended = () => {
+        osc.disconnect();
         gain.disconnect();
       };
-
-      osc1.start(now);
-      osc1.stop(now + 0.16);
-    } catch (_) {}
-  }
-
-  // --------------------------------------------------------------------------
-  // 3. TIẾNG ĐẠI HỒNG CHUNG (TEMPLE BRONZE BELL)
-  // --------------------------------------------------------------------------
-  playTempleBell(intensity = 1.0) {
-    if (!this.sfxEnabled) return;
-    try {
-      const ctx = this.ensureContext();
-      const now = ctx.currentTime;
-
-      const base = 174;
-      const partials = [
-        { ratio: 0.5, amp: 0.22, decay: 4.2 },
-        { ratio: 1.0, amp: 0.35, decay: 3.6 },
-        { ratio: 1.506, amp: 0.16, decay: 2.4 },
-        { ratio: 2.0, amp: 0.18, decay: 1.9 }
-      ];
-
-      const master = ctx.createGain();
-      master.gain.setValueAtTime(0.28 * Math.min(1.0, intensity), now);
-      master.connect(this.sfxGain || ctx.destination);
-
-      partials.forEach((p, idx) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(base * p.ratio, now);
-
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(p.amp, now + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
-
-        osc.connect(g);
-        g.connect(master);
-        osc.onended = () => {
-          osc.disconnect();
-          g.disconnect();
-          if (idx === 0) master.disconnect();
-        };
-        osc.start(now);
-        osc.stop(now + p.decay + 0.05);
-      });
-    } catch (_) {}
-  }
-
-  // --------------------------------------------------------------------------
-  // 4. TIẾNG LẮC ỐNG XĂM TRE (FORTUNE STICK SHAKER)
-  // --------------------------------------------------------------------------
-  playFortuneShake() {
-    if (!this.sfxEnabled) return;
-    for (let i = 0; i < 5; i++) {
-      setTimeout(() => {
-        this.playWoodenFish(1.32 + (i % 2) * 0.16);
-      }, i * 120);
-    }
-  }
-
-  // --------------------------------------------------------------------------
-  // 5. TIẾNG CHUÔNG NGỌC DÂNG LỄ / THẮP HƯƠNG (SINGING CHIME)
-  // --------------------------------------------------------------------------
-  playIncenseChime() {
-    if (!this.sfxEnabled) return;
-    try {
-      const ctx = this.ensureContext();
-      const now = ctx.currentTime;
-      const notes = [528, 660];
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.1);
-
-        gain.gain.setValueAtTime(0.0001, now + idx * 0.1);
-        gain.gain.linearRampToValueAtTime(0.10, now + idx * 0.1 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.1 + 1.1);
-
-        osc.connect(gain);
-        gain.connect(this.sfxGain || ctx.destination);
-        osc.onended = () => {
-          osc.disconnect();
-          gain.disconnect();
-        };
-        osc.start(now + idx * 0.1);
-        osc.stop(now + idx * 0.1 + 1.15);
-      });
+      osc.start(now);
+      osc.stop(now + decay + 0.02);
     } catch (_) {}
   }
 

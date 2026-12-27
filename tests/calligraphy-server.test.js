@@ -1,0 +1,122 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const root = path.join(import.meta.dir, '..');
+const port = 20000 + (process.pid % 20000);
+let dir;
+let server;
+let socket;
+let nextId = 0;
+const events = [];
+
+const rpc = async (method, params = {}) => {
+  const res = await fetch(`http://localhost:${port}/rpc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+  });
+  return res.json();
+};
+const person = (name) => ({ id: name, displayId: name, nickname: name });
+const live = (event, name, data) => {
+  server.stdin.write(`${JSON.stringify({ event, data: { common: { msgId: String(++nextId) }, user: person(name), ...data } })}\n`);
+  server.stdin.flush();
+};
+const rose = (name, groupId, repeatCount, repeatEnd = 0) => live('GIFT', name, {
+  giftId: '5655', gift: { name: 'Rose', diamondCount: 1, type: 1 }, groupId, repeatCount, repeatEnd
+});
+async function waitFor(check, ms = 3000) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const found = check();
+    if (found) return found;
+    await Bun.sleep(20);
+  }
+  throw new Error(`Chờ quá lâu. Đã nhận: ${JSON.stringify(events.map((e) => [e.type, e.user, e.coins]))}`);
+}
+const turnsOf = (name) => events.filter((event) => event.type === 'calligraphy' && event.user === name);
+
+beforeAll(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), 'san-chu-'));
+  server = Bun.spawn(['bun', '--preload', './tests/fixtures/fake-tiktok.mjs', 'server.js'], {
+    cwd: root,
+    env: { ...process.env, PORT: String(port), DATA_DIR: dir, DISABLE_ZEROTTS_WORKER: '1', DISABLE_TIKTOK_AUTOCONNECT: '1' },
+    stdin: 'pipe', stdout: 'ignore', stderr: 'inherit'
+  });
+  for (let i = 0; i < 200; i++) {
+    if (await fetch(`http://localhost:${port}/api/state`).then((res) => res.ok, () => false)) break;
+    await Bun.sleep(25);
+  }
+  socket = new WebSocket(`ws://localhost:${port}/ws`);
+  socket.onmessage = ({ data }) => {
+    const { method, params } = JSON.parse(data);
+    if (method === 'temple.event') events.push(params.event);
+  };
+  await new Promise((resolve) => { socket.onopen = resolve; });
+  await rpc('live.connect', { username: 'kenh_thu' });
+});
+
+afterAll(async () => {
+  socket?.close();
+  server.kill();
+  await server.exited;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('Sân chữ trong một buổi live', () => {
+  it('cho một chữ khi người xem bình luận điều mong', async () => {
+    live('CHAT', 'Minh', { content: 'con xin chữ thi đỗ đại học' });
+    const event = await waitFor(() => turnsOf('Minh')[0]);
+    expect(event).toMatchObject({ tier: 0, coins: 0, work: { group: 'exam', size: 1 } });
+  });
+
+  it('chỉ cho mỗi người một lượt miễn phí, và bỏ qua lời chuyện trò', async () => {
+    live('CHAT', 'Lan', { content: 'xin chữ an' });
+    live('CHAT', 'Lan', { content: 'xin chữ lộc' });
+    live('CHAT', 'Tú', { content: 'chào mọi người' });
+    live('CHAT', 'Hà', { content: 'xin chữ tâm' });
+    await waitFor(() => turnsOf('Hà')[0]);
+    expect(turnsOf('Lan')).toHaveLength(1);
+    expect(turnsOf('Tú')).toHaveLength(0);
+  });
+
+  it('gộp một chuỗi quà thành một lượt và dùng điều mong gần nhất', async () => {
+    live('CHAT', 'Sơn', { content: 'cầu sức khỏe cho mẹ' });
+    await waitFor(() => turnsOf('Sơn')[0]);
+    rose('Sơn', '77', 1);
+    rose('Sơn', '77', 2);
+    rose('Sơn', '77', 6, 1);
+    const gift = await waitFor(() => turnsOf('Sơn')[1]);
+    await Bun.sleep(100);
+    expect(turnsOf('Sơn')).toHaveLength(2);
+    expect(gift).toMatchObject({ coins: 6, tier: 2, giftName: '6x Rose' });
+    expect(gift.work.group).toBe(turnsOf('Sơn')[0].work.group);
+  });
+
+  it('không viết lại khi TikTok gửi trùng một tin', async () => {
+    const content = { content: 'xin chữ phúc', common: { msgId: 'trung' } };
+    live('CHAT', 'Vy', content);
+    live('CHAT', 'Vy', content);
+    live('FOLLOW', 'Vy', {});
+    await waitFor(() => events.find((event) => event.type === 'beatDrum' && event.user === 'Vy'));
+    expect(turnsOf('Vy')).toHaveLength(1);
+  });
+
+  it('không bật người xem giả khi đang live', async () => {
+    await rpc('live.setAutoSim', { enabled: true });
+    expect((await rpc('temple.getState')).result.settings.autoSim).toBe(false);
+  });
+
+  it('ghi chữ đã cho vào lịch sử, nhưng không ghi lượt thử qua RPC', async () => {
+    await rpc('temple.gift', { user: 'Người thử', uniqueId: 'thu', coins: 5, giftName: 'Quà thử' });
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query('SELECT nickname, wish_group, coins FROM calligraphy').all();
+    db.close();
+    expect(rows).toContainEqual({ nickname: 'Minh', wish_group: 'exam', coins: 0 });
+    expect(rows.filter((row) => row.nickname === 'Sơn').map((row) => row.coins)).toEqual([0, 6]);
+    expect(rows.some((row) => row.nickname === 'Người thử')).toBe(false);
+  });
+});

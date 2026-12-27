@@ -1,0 +1,65 @@
+/**
+ * Hàng chờ xin chữ và nhịp của từng lượt.
+ * Chỉ là tính toán thuần, không đụng tới DOM, nên kiểm thử được riêng.
+ */
+
+export const QUICK_THRESHOLD = 5;
+
+/** Mốc thời gian (ms) trong một lượt: viết từ `write` đến `give`, treo chữ ở `hang`. */
+const PLANS = Object.freeze({
+  full: { prepare: 3000, write: 5000, give: 12000, hang: 17000, end: 18000 },
+  quick: { prepare: 700, write: 1200, give: 5200, hang: 7400, end: 8000 },
+  pair: { prepare: 3000, write: 5000, give: 14500, hang: 20500, end: 21500 },
+  grand: { prepare: 3000, write: 5000, give: 21000, hang: 28500, end: 30000 },
+  spoken: { prepare: 400, write: 400, give: 800, hang: 8000, end: 9000 }
+});
+
+/** Lượt miễn phí chạy bản nhanh khi hàng miễn phí dài; quà luôn được viết đủ nhịp. */
+export function planTurn(event, freeWaiting = 0) {
+  let mode = 'full';
+  if (!event.work) mode = 'spoken';
+  else if (event.work.size === 4) mode = 'grand';
+  else if (event.work.size === 2) mode = event.tier === 4 ? 'grand' : 'pair';
+  else if (event.tier === 0 && freeWaiting > QUICK_THRESHOLD) mode = 'quick';
+  return { mode, ...PLANS[mode] };
+}
+
+export class TurnQueue {
+  constructor({ maxFree = 40 } = {}) {
+    this.maxFree = maxFree;
+    this.priority = [];
+    this.free = [];
+  }
+
+  /** Lời với cả phòng đi trước, rồi quà theo khổ giấy lớn, cùng khổ thì ai trước được trước. */
+  add(event) {
+    const rank = event.type === 'announce' ? 9 : event.tier || 0;
+    if (rank === 0) {
+      if (this.free.length >= this.maxFree) return false;
+      this.free.push(event);
+      return true;
+    }
+    const at = this.priority.findIndex((item) => item.rank < rank);
+    this.priority.splice(at < 0 ? this.priority.length : at, 0, { rank, event });
+    return true;
+  }
+
+  next() {
+    return this.priority.shift()?.event ?? this.free.shift() ?? null;
+  }
+
+  clear() {
+    this.priority = [];
+    this.free = [];
+  }
+
+  get freeWaiting() { return this.free.length; }
+  get length() { return this.priority.length + this.free.length; }
+
+  /** Những người sắp tới lượt, dùng để gắn tên cho sĩ tử đứng chờ. */
+  upcoming(limit) {
+    return [...this.priority.map((item) => item.event), ...this.free]
+      .filter((event) => event.type !== 'announce')
+      .slice(0, limit);
+  }
+}

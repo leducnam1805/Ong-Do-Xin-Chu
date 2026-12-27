@@ -7,99 +7,25 @@ const cors = require('cors');
 const { WebSocketServer } = require('ws');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
+const { LiveHistory } = require('./lib/live-history.cjs');
+const { WORKS, GROUP_LABELS, BY_ID, readWish, paperTier, pickWork, pickBlessing, composeSpeech, publicWork } = require('./lib/calligraphy.cjs');
 
 const PORT = process.env.PORT || 3000;
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const TTS_CACHE_DIR = path.join(DATA_DIR, 'tts-cache');
-const STATE_FILE = path.join(DATA_DIR, 'merit-state.json');
+const STATE_FILE = path.join(DATA_DIR, 'session-state.json');
+const HISTORY_FILE = path.join(DATA_DIR, 'live-history.sqlite');
 
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
 
 // ============================================================================
-// 1. BỘ 18 QUẺ LINH XĂM CHÙA LINH ỨNG (FORTUNE STICKS DECK)
+// 1. NHỊP CỦA BUỔI CHO CHỮ
 // ============================================================================
-const FORTUNE_DECK = [
-  {
-    number: 1,
-    rank: 'Thượng Thượng Cát',
-    title: 'Nhật Xuất Đông Phương — Mặt Trời Mọc Phương Đông',
-    poem: 'Đông phương nhật xuất chiếu Càn Khôn\nHoa nở đầy cành rạng sắc xuân\nCông danh tài lộc đều viên mãn\nGia đạo bình an phúc lộc tồn.',
-    meaning: 'Mọi sự mưu cầu đều đại cát đại lợi. Công việc hanh thông, quý nhân phù trợ, gia đình hòa thuận ấm êm.',
-    ttsSummary: 'Quẻ số 1, Thượng Thượng Cát, Nhật Xuất Đông Phương. Mọi sự mưu cầu đều đại cát đại lợi, công danh tài lộc viên mãn, quý nhân phù trợ.'
-  },
-  {
-    number: 8,
-    rank: 'Thượng Cát',
-    title: 'Kim Liên Khai Nở — Sen Vàng Tỏa Ngát',
-    poem: 'Sen vàng nở rộ giữa hồ trong\nHương thơm lan tỏa khắp non sông\nLòng thành thắp nén nhang cầu nguyện\nTrời Phật chứng tri thỏa ước mong.',
-    meaning: 'Tâm thiện lành ắt gặp phước báu. Cầu tài đắc tài, cầu bình an đắc bình an, bệnh tật tiêu trừ.',
-    ttsSummary: 'Quẻ số 8, Thượng Cát, Kim Liên Khai Nở. Tâm thiện lành ắt gặp phước báu, cầu tài đắc tài, cầu bình an đắc bình an.'
-  },
-  {
-    number: 12,
-    rank: 'Đại Cát',
-    title: 'Long Vân Tương Hội — Rồng Mây Gặp Gỡ',
-    poem: 'Rồng thiêng gặp hội tầng mây xanh\nVượt Vũ Môn Quan rạng rỡ danh\nThí chủ kiên tâm hành thiện đạo\nPhúc dày lộc vượng khắp gia đình.',
-    meaning: 'Thời vận đang lên mạnh mẽ. Thi cử đỗ đạt, kinh doanh phát đạt, gặp cơ hội lớn đổi đời.',
-    ttsSummary: 'Quẻ số 12, Đại Cát, Long Vân Tương Hội. Thời vận đang lên mạnh mẽ, thi cử đỗ đạt, kinh doanh phát đạt.'
-  },
-  {
-    number: 18,
-    rank: 'Thượng Cát',
-    title: 'Xuân Phong Đắc Ý — Gió Xuân Thuận Buồm',
-    poem: 'Thuận buồm xuôi gió vượt trùng khơi\nBến giác bình yên nắng rạng ngời\nTài lộc dồi dào nhân duyên tốt\nBốn mùa hưng thịnh rộn niềm vui.',
-    meaning: 'Đi xa gặp may, buôn bán thuận lợi, tình duyên êm đẹp, người thân mạnh khỏe.',
-    ttsSummary: 'Quẻ số 18, Thượng Cát, Xuân Phong Đắc Ý. Thuận buồm xuôi gió, tài lộc dồi dào, nhân duyên tốt đẹp.'
-  },
-  {
-    number: 24,
-    rank: 'Trung Cát',
-    title: 'Vũ Quá Thiên Thanh — Mưa Tạnh Trời Trong',
-    poem: 'Mưa qua trời lại sáng trong ngần\nGian khó lùi xa đón phúc phần\nGiữ vững lòng thành đừng nản chí\nHoa thơm trái ngọt đến mười phân.',
-    meaning: 'Khó khăn cũ sắp qua đi, vận may mới đang tới. Hãy kiên nhẫn và giữ tâm bình tĩnh.',
-    ttsSummary: 'Quẻ số 24, Trung Cát, Vũ Quá Thiên Thanh. Mưa qua trời lại sáng trong, gian khó lùi xa để đón phúc phần mới.'
-  },
-  {
-    number: 36,
-    rank: 'Thượng Thượng Cát',
-    title: 'Phúc Tinh Cao Chiếu — Sao Phúc Chiếu Mệnh',
-    poem: 'Phúc tinh rực sáng giữa đêm rằm\nTừ bi Phật độ suốt quanh năm\nTài lộc tự nhiên về gõ cửa\nTrăm điều như ý vạn điều lành.',
-    meaning: 'Sao Phúc chiếu mạng, tai qua nạn khỏi, tiền tài sung túc, gia đạo hưng long.',
-    ttsSummary: 'Quẻ số 36, Thượng Thượng Cát, Phúc Tinh Cao Chiếu. Sao Phúc chiếu mạng, tài lộc tự nhiên gõ cửa, trăm điều như ý.'
-  },
-  {
-    number: 52,
-    rank: 'Thượng Cát',
-    title: 'Ngọc Xuất Côn Sơn — Ngọc Quý Phát Sáng',
-    poem: 'Ngọc quý Côn Sơn tỏa ánh ngời\nBấy lâu rèn giũa nay gặp thời\nTri âm tương ngộ cùng nâng đỡ\nSự nghiệp thăng hoa rạng rỡ đời.',
-    meaning: 'Nỗ lực bấy lâu nay sắp được đền đáp xứng đáng. Có người tốt nâng đỡ trong công việc và cuộc sống.',
-    ttsSummary: 'Quẻ số 52, Thượng Cát, Ngọc Xuất Côn Sơn. Nỗ lực bấy lâu sắp được đền đáp xứng đáng, sự nghiệp thăng hoa.'
-  },
-  {
-    number: 68,
-    rank: 'Đại Cát',
-    title: 'Lộc Mã Đồng Hương — Lộc Tài Cùng Tới',
-    poem: 'Lộc Mã song hành đến tận nhà\nLàm ăn buôn bán nở như hoa\nTâm thành bố thí thêm công đức\nPhú quý vinh hoa khắp một nhà.',
-    meaning: 'Quẻ đại lợi về tài lộc và kinh doanh. Nên làm nhiều việc thiện để phúc đức càng thêm bền vững.',
-    ttsSummary: 'Quẻ số 68, Đại Cát, Lộc Mã Đồng Hương. Đại lợi về tài lộc và buôn bán, phú quý vinh hoa khắp một nhà.'
-  },
-  {
-    number: 81,
-    rank: 'Thượng Cát',
-    title: 'Nguyệt Nhập Trung Thiên — Trăng Rằm Giữa Đỉnh',
-    poem: 'Trăng tròn vằng vặc giữa trời thu\nSoi sáng muôn phương sạch mây mù\nTình duyên viên mãn gia đình thuận\nTâm an vạn sự chẳng ưu tư.',
-    meaning: 'Tình duyên và gia đạo vô cùng tốt đẹp. Người độc thân dễ gặp ý trung nhân, gia đình thêm tin vui.',
-    ttsSummary: 'Quẻ số 81, Thượng Cát, Nguyệt Nhập Trung Thiên. Tình duyên viên mãn, gia đình hòa thuận, tâm an vạn sự lành.'
-  },
-  {
-    number: 99,
-    rank: 'Thượng Thượng Cát',
-    title: 'Vạn Sự Viên Thành — Cửu Cửu Đại Cát',
-    poem: 'Chín tầng mây trắng ánh hào quang\nTừ bi Phật Tổ độ nhân gian\nThí chủ lòng thành dâng lễ bái\nTrọn đời trường thọ hưởng vinh khang.',
-    meaning: 'Quẻ tối thượng cát tường. Sức khỏe trường thọ, công danh hiển đạt, vạn sự viên thành.',
-    ttsSummary: 'Quẻ số 99, Thượng Thượng Cát, Vạn Sự Viên Thành. Quẻ tối thượng cát tường, sức khỏe trường thọ, vạn sự như ý.'
-  }
-];
+const FREE_TURN_MS = 10 * 60 * 1000;      // mỗi người một lượt miễn phí trong 10 phút
+const INK_GOAL = 1000;                    // số tim để đầy một nghiên mực
+const COMMUNAL_WORK_MS = 10 * 60 * 1000;  // bức chữ tặng cả phòng cách nhau ít nhất 10 phút
+const GIFT_IDLE_MS = 5000;                // chuỗi quà ngưng 5 giây thì coi là xong
+const EVERYONE = 'Cả Nhà';
 
 // ============================================================================
 // 2. ZEROTTS PYTHON WORKER MANAGER (VOICE: MAI CHI)
@@ -124,9 +50,12 @@ class ZeroTTSManager {
   }
 
   resolvePythonBin() {
-    const venvPy = path.join(__dirname, '.venv', 'bin', 'python');
+    const onWindows = process.platform === 'win32';
+    const venvPy = onWindows
+      ? path.join(__dirname, '.venv', 'Scripts', 'python.exe')
+      : path.join(__dirname, '.venv', 'bin', 'python');
     if (fs.existsSync(venvPy)) return venvPy;
-    return 'python3';
+    return onWindows ? 'python' : 'python3';
   }
 
   startWorker() {
@@ -137,6 +66,7 @@ class ZeroTTSManager {
     this.status = 'loading';
     this.proc = spawn(pyBin, [scriptPath], {
       cwd: __dirname,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
       stdio: ['pipe', 'pipe', 'pipe']
     });
 
@@ -153,6 +83,12 @@ class ZeroTTSManager {
     this.proc.stderr.on('data', (chunk) => {
       const msg = chunk.toString('utf8').trim();
       if (msg) console.log(`[ZeroTTS stderr] ${msg}`);
+    });
+
+    this.proc.on('error', (err) => {
+      console.warn(`[ZeroTTS] Không chạy được ${pyBin}: ${err.message}. Live vẫn chạy, chỉ không có giọng đọc.`);
+      this.ready = false;
+      this.status = 'stopped';
     });
 
     this.proc.on('exit', (code) => {
@@ -243,38 +179,30 @@ class ZeroTTSManager {
 }
 
 // ============================================================================
-// 3. TRẠNG THÁI CHÙA ONLINE & BẢNG VÀNG CÔNG ĐỨC
+// 3. TRẠNG THÁI BUỔI LIVE & BẢNG VÀNG SĨ TỬ
 // ============================================================================
 const DEFAULT_STATE = {
-  totalIncense: 108,
-  totalMerit: 1080,
-  woodenFishHits: 360,
-  bellRings: 36,
-  lanternCount: 18,
-  fortuneCount: 12,
-  activeIncenseSticks: 9,
-  haloIntensity: 0.45,
-  offerings: {
-    lotus: 3,
-    fruit: 2,
-    lamp: 2,
-    dragon: 1
-  },
-  devotees: {},
+  sessionRoomId: null,
+  totalPoints: 0,
+  worksGiven: 0,
+  ink: 0,
+  inkPots: 0,
+  drumBeats: 0,
+  scholars: {},
+  recentWorks: [],
   recentEvents: [],
   settings: {
     ttsEnabled: true,
     ttsVoice: 'maichi',
     bgMusicEnabled: true,
     sfxEnabled: true,
-    smokeDensity: 1.0,
     autoSim: false,
     autoSimIntervalMs: 9500
   },
   tiktok: {
     connected: false,
     connecting: false,
-    username: 'zenfacts_vn',
+    username: '',
     roomId: null,
     viewerCount: 0,
     lastError: null
@@ -286,18 +214,16 @@ function loadState() {
     if (fs.existsSync(STATE_FILE)) {
       const saved = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
       return {
-        ...DEFAULT_STATE,
+        ...structuredClone(DEFAULT_STATE),
         ...saved,
-        devotees: saved.devotees || {},
-        offerings: { ...DEFAULT_STATE.offerings, ...(saved.offerings || {}) },
         settings: { ...DEFAULT_STATE.settings, ...(saved.settings || {}) },
         tiktok: { ...DEFAULT_STATE.tiktok }
       };
     }
   } catch (e) {
-    console.warn('[State] Không đọc được merit-state.json, dùng mặc định:', e.message);
+    console.warn('[State] Không đọc được session-state.json, dùng mặc định:', e.message);
   }
-  return JSON.parse(JSON.stringify(DEFAULT_STATE));
+  return structuredClone(DEFAULT_STATE);
 }
 
 let state = loadState();
@@ -307,16 +233,15 @@ function saveState() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const toSave = {
-      totalIncense: state.totalIncense,
-      totalMerit: state.totalMerit,
-      woodenFishHits: state.woodenFishHits,
-      bellRings: state.bellRings,
-      lanternCount: state.lanternCount,
-      fortuneCount: state.fortuneCount,
-      activeIncenseSticks: state.activeIncenseSticks,
-      offerings: state.offerings,
-      devotees: state.devotees,
-      settings: state.settings
+      sessionRoomId: state.sessionRoomId,
+      totalPoints: state.totalPoints,
+      worksGiven: state.worksGiven,
+      ink: state.ink,
+      inkPots: state.inkPots,
+      drumBeats: state.drumBeats,
+      scholars: state.scholars,
+      recentWorks: state.recentWorks,
+      settings: { ...state.settings, autoSim: false }
     };
     fs.promises.writeFile(STATE_FILE, JSON.stringify(toSave, null, 2), 'utf8').catch((e) => {
       console.error('[State] Lỗi lưu file:', e.message);
@@ -324,18 +249,19 @@ function saveState() {
   }, 1200);
 }
 
+const HONORS = ['Trạng nguyên', 'Bảng nhãn', 'Thám hoa'];
+
 function getLeaderboard(limit = 6) {
-  return Object.values(state.devotees)
-    .sort((a, b) => b.merit - a.merit)
+  return Object.values(state.scholars)
+    .sort((a, b) => b.points - a.points)
     .slice(0, limit)
-    .map((d, index) => ({
+    .map((s, index) => ({
       rank: index + 1,
-      name: d.name,
-      uniqueId: d.uniqueId,
-      avatar: d.avatar || '',
-      merit: d.merit,
-      incense: d.incense || 0,
-      lastWish: d.lastWish || ''
+      title: HONORS[index] || '',
+      name: s.name,
+      uniqueId: s.uniqueId,
+      avatar: s.avatar || '',
+      points: s.points
     }));
 }
 // Bộ lọc chặn ký tự lạ (Cuneiform 𒐫, Zalgo, Braille, ký tự spam) & từ ngữ phản cảm
@@ -366,11 +292,11 @@ function sanitizeUserName(rawName) {
     .slice(0, 26);
 
   if (!normalized || BAD_WORDS_RE.test(normalized)) {
-    return 'Thí Chủ Hữu Duyên';
+    return 'Sĩ Tử Hữu Duyên';
   }
   const letters = normalized.match(VI_LETTER_RE) || [];
   if (letters.length < 2) {
-    return 'Thí Chủ Hữu Duyên';
+    return 'Sĩ Tử Hữu Duyên';
   }
   return normalized;
 }
@@ -394,32 +320,23 @@ function sanitizeWishText(rawWish) {
   return cleaned;
 }
 
-function recordDevotee(user, uniqueId, avatar, meritDelta, incenseDelta = 0, giftDelta = 0, wish = '') {
-  const displayName = sanitizeUserName(user || uniqueId);
-  const cleanWish = sanitizeWishText(wish);
-  const key = (uniqueId || displayName).slice(0, 40);
-  if (!state.devotees[key]) {
-    state.devotees[key] = {
-      name: displayName,
-      uniqueId: uniqueId || displayName.toLowerCase().replace(/\s+/g, ''),
-      avatar: avatar || '',
-      merit: 0,
-      incense: 0,
-      gifts: 0,
-      lastWish: ''
-    };
-  }
-  const dev = state.devotees[key];
-  dev.name = displayName;
-  if (avatar) dev.avatar = avatar;
-  dev.merit += meritDelta;
-  dev.incense += incenseDelta;
-  dev.gifts += giftDelta;
-  if (cleanWish) dev.lastWish = cleanWish;
+const userKey = (user, uniqueId) => String(uniqueId || user || '').slice(0, 40);
 
-  state.totalMerit += meritDelta;
-  state.haloIntensity = Math.min(1.0, 0.35 + (state.totalMerit % 1000) / 1400);
-  return dev;
+function recordScholar(user, uniqueId, avatar, points) {
+  const displayName = sanitizeUserName(user || uniqueId);
+  const key = userKey(displayName, uniqueId);
+  const scholar = (state.scholars[key] ??= {
+    name: displayName,
+    uniqueId: uniqueId || '',
+    avatar: '',
+    points: 0,
+    works: []
+  });
+  scholar.name = displayName;
+  if (avatar) scholar.avatar = avatar;
+  scholar.points += points;
+  state.totalPoints += points;
+  return scholar;
 }
 
 function pushEventLog(evt) {
@@ -437,16 +354,14 @@ function pushEventLog(evt) {
 
 function getPublicState() {
   return {
-    totalIncense: state.totalIncense,
-    totalMerit: state.totalMerit,
-    woodenFishHits: state.woodenFishHits,
-    bellRings: state.bellRings,
-    lanternCount: state.lanternCount,
-    fortuneCount: state.fortuneCount,
-    activeIncenseSticks: state.activeIncenseSticks,
-    haloIntensity: state.haloIntensity,
-    offerings: state.offerings,
-    leaderboard: getLeaderboard(24),
+    totalPoints: state.totalPoints,
+    worksGiven: state.worksGiven,
+    ink: state.ink,
+    inkGoal: INK_GOAL,
+    inkPots: state.inkPots,
+    drumBeats: state.drumBeats,
+    leaderboard: getLeaderboard(12),
+    recentWorks: state.recentWorks,
     recentEvents: state.recentEvents.slice(0, 15),
     settings: state.settings,
     tiktok: state.tiktok,
@@ -455,222 +370,128 @@ function getPublicState() {
 }
 
 // ============================================================================
-// 4. NGHI THỨC TƯƠNG TÁC (RITUAL HANDLERS)
+// 4. CÁC VIỆC DIỄN RA TRONG SÂN CHỮ
 // ============================================================================
+const freeTurnAt = new Map();   // người xem -> lúc nhận lượt miễn phí gần nhất
+const lastWishes = new Map();   // người xem -> điều mong gần nhất, dùng khi họ tặng quà
+let lastCommunalWorkAt = 0;
+
+function publish(event) {
+  const entry = pushEventLog(event);
+  saveState();
+  const result = { event: entry, state: getPublicState() };
+  broadcastNotification('temple.event', result);
+  return result;
+}
+
+function clampCount(value, max) {
+  return Math.max(1, Math.min(max, Math.floor(Number(value)) || 1));
+}
+
 const Rituals = {
-  burnIncense(params = {}) {
-    const user = sanitizeUserName(params.user);
-    const uniqueId = params.uniqueId || '';
-    const avatar = params.avatar || '';
-    const count = Math.max(1, Math.min(9, Number(params.count) || 3));
-    const wish = sanitizeWishText(params.wish) || 'Thành tâm dâng hương bái Phật, cầu bình an cát tường';
-    const merit = count * 5;
+  /** Ông đồ cho một người một chữ. Bình luận là tier 0; quà đổi khổ giấy và thứ tự chờ. */
+  requestCalligraphy(params = {}) {
+    const coins = Math.max(0, Number(params.coins) || 0);
+    const tier = paperTier(coins);
+    const wish = params.workId && BY_ID.has(params.workId)
+      ? { kind: 'named', group: BY_ID.get(params.workId).group, work: BY_ID.get(params.workId) }
+      : params.wish || readWish(params.comment);
+    const points = tier === 0 ? 10 : Math.max(20, coins * (coins >= 100 ? 50 : coins >= 10 ? 30 : 20));
+    const scholar = recordScholar(params.user, params.uniqueId, params.avatar, points);
 
-    state.totalIncense += count;
-    state.activeIncenseSticks = Math.min(36, state.activeIncenseSticks + count);
-    const devotee = recordDevotee(user, uniqueId, avatar, merit, count, 0, wish);
+    const work = pickWork(wish, tier, scholar.works);
+    scholar.works = [...scholar.works.filter((id) => id !== work.id), work.id].slice(-10);
+    const blessing = pickBlessing(work);
+    const speech = composeSpeech(scholar.name, work, blessing);
 
-    const ttsText = params.readTts === false
-      ? ''
-      : `Nam mô A Di Đà Phật. Cảm tạ thí chủ ${devotee.name} đã thành tâm thắp ${count} nén hương thơm. ${wish}.`;
+    state.worksGiven += 1;
+    state.recentWorks = [{ user: scholar.name, han: work.han, name: work.name, tier }, ...state.recentWorks].slice(0, 5);
 
-    const event = pushEventLog({
-      type: 'burnIncense',
-      user: devotee.name,
-      uniqueId: devotee.uniqueId,
-      avatar: devotee.avatar,
-      count,
-      merit,
-      wish,
-      ttsText,
-      ttsVoice: state.settings.ttsVoice || 'maichi'
-    });
-
-    saveState();
-    broadcastNotification('temple.event', { event, state: getPublicState() });
-    return { event, state: getPublicState() };
-  },
-
-  strikeWoodenFish(params = {}) {
-    const user = sanitizeUserName(params.user);
-    const uniqueId = params.uniqueId || '';
-    const avatar = params.avatar || '';
-    const count = Math.max(1, Math.min(50, Number(params.count) || 1));
-    const merit = count;
-
-    state.woodenFishHits += count;
-    const devotee = recordDevotee(user, uniqueId, avatar, merit, 0, 0);
-
-    const event = pushEventLog({
-      type: 'strikeWoodenFish',
-      user: devotee.name,
-      uniqueId: devotee.uniqueId,
-      avatar: devotee.avatar,
-      count,
-      merit,
-      ttsText: params.ttsText || ''
-    });
-
-    saveState();
-    broadcastNotification('temple.event', { event, state: getPublicState() });
-    return { event, state: getPublicState() };
-  },
-
-  ringBell(params = {}) {
-    const user = sanitizeUserName(params.user);
-    const uniqueId = params.uniqueId || '';
-    const avatar = params.avatar || '';
-    const count = Math.max(1, Math.min(9, Number(params.count) || 1));
-    const wish = sanitizeWishText(params.wish) || 'Thỉnh chuông Bát Nhã, phiền não tiêu tan, trí tuệ sáng ngời';
-    const merit = count * 10;
-
-    state.bellRings += count;
-    const devotee = recordDevotee(user, uniqueId, avatar, merit, 0, 0, wish);
-
-    const ttsText = params.readTts
-      ? `Thí chủ ${devotee.name} thỉnh Đại Hồng Chung cầu nguyện: ${wish}.`
-      : '';
-
-    const event = pushEventLog({
-      type: 'ringBell',
-      user: devotee.name,
-      uniqueId: devotee.uniqueId,
-      avatar: devotee.avatar,
-      count,
-      merit,
-      wish,
-      ttsText,
-      ttsVoice: state.settings.ttsVoice || 'maichi'
-    });
-
-    saveState();
-    broadcastNotification('temple.event', { event, state: getPublicState() });
-    return { event, state: getPublicState() };
-  },
-
-  sendPrayer(params = {}) {
-    const user = sanitizeUserName(params.user);
-    const uniqueId = params.uniqueId || '';
-    const avatar = params.avatar || '';
-    const wish = sanitizeWishText(params.wish) || 'Cầu cho quốc thái dân an, gia đình mạnh khỏe hạnh phúc';
-    const merit = 10;
-
-    state.lanternCount += 1;
-    const devotee = recordDevotee(user, uniqueId, avatar, merit, 1, 0, wish);
-
-    const ttsText = params.readTts === false
-      ? ''
-      : `Lời cầu nguyện của thí chủ ${devotee.name}: ${wish}. Nam mô A Di Đà Phật.`;
-
-    const event = pushEventLog({
-      type: 'sendPrayer',
-      user: devotee.name,
-      uniqueId: devotee.uniqueId,
-      avatar: devotee.avatar,
-      wish,
-      merit,
-      ttsText,
-      ttsVoice: state.settings.ttsVoice || 'maichi'
-    });
-
-    saveState();
-    broadcastNotification('temple.event', { event, state: getPublicState() });
-    return { event, state: getPublicState() };
-  },
-
-  offerGift(params = {}) {
-    const user = sanitizeUserName(params.user);
-    const uniqueId = params.uniqueId || '';
-    const avatar = params.avatar || '';
-    const coins = Math.max(1, Number(params.coins) || 10);
-    const giftType = ['lotus', 'fruit', 'lamp', 'dragon'].includes(params.giftType)
-      ? params.giftType
-      : (coins >= 100 ? 'dragon' : coins >= 20 ? 'fruit' : coins >= 5 ? 'lamp' : 'lotus');
-
-    const giftLabels = {
-      lotus: 'Đài Hoa Sen Vàng',
-      fruit: 'Mâm Ngũ Quả Cát Tường',
-      lamp: 'Đèn Lưu Ly Trí Tuệ',
-      dragon: 'Đại Lễ Kim Long Chầu Phật'
-    };
-    const giftName = params.giftName || giftLabels[giftType];
-    const multiplier = coins >= 100 ? 50 : coins >= 10 ? 30 : 20;
-    const merit = Math.max(20, coins * multiplier);
-
-    state.offerings[giftType] = (state.offerings[giftType] || 0) + 1;
-    state.totalIncense += 3;
-    state.activeIncenseSticks = Math.min(36, state.activeIncenseSticks + 3);
-
-    const wish = params.wish || `Dâng cúng ${giftName} lên Tam Bảo`;
-    const devotee = recordDevotee(user, uniqueId, avatar, merit, 3, 1, wish);
-
-    const ttsText = params.readTts === false
-      ? ''
-      : `Công đức vô lượng! Cảm tạ thí chủ ${devotee.name} đã phát tâm dâng cúng ${giftName}, tích thêm ${merit} điểm công đức. Nguyện cầu chư Phật gia hộ cho thí chủ vạn sự cát tường như ý.`;
-
-    const event = pushEventLog({
-      type: giftType === 'dragon' ? 'grandCeremony' : 'offerGift',
-      user: devotee.name,
-      uniqueId: devotee.uniqueId,
-      avatar: devotee.avatar,
-      giftType,
-      giftId: params.giftId == null ? '' : String(params.giftId).slice(0, 80),
-      giftName,
-      giftGroupId: params.giftGroupId ? String(params.giftGroupId).slice(0, 180) : '',
-      giftComboDelta: Math.max(1, Number(params.giftComboDelta) || 1),
-      giftRepeatCount: Math.max(1, Number(params.giftRepeatCount) || 1),
-      giftRepeatEnd: Boolean(params.giftRepeatEnd),
-      giftStreakable: Boolean(params.giftStreakable),
+    const result = publish({
+      type: 'calligraphy',
+      user: scholar.name,
+      uniqueId: scholar.uniqueId,
+      avatar: scholar.avatar,
+      wish: sanitizeWishText(params.comment),
+      work: publicWork(work),
+      tier,
       coins,
-      merit,
-      wish,
-      ttsText,
+      giftName: params.giftName || '',
+      points,
+      blessing,
+      ttsText: speech.full,
+      ttsShort: speech.short,
       ttsVoice: state.settings.ttsVoice || 'maichi'
     });
-
-    saveState();
-    broadcastNotification('temple.event', { event, state: getPublicState() });
-    return { event, state: getPublicState() };
+    if (params.live) {
+      liveHistory.recordCalligraphy({
+        uniqueId: params.uniqueId, nickname: params.user, comment: params.comment,
+        group: wish?.group, work: work.name, tier, coins
+      });
+    }
+    return result;
   },
 
-  drawFortune(params = {}) {
-    const user = sanitizeUserName(params.user);
-    const uniqueId = params.uniqueId || '';
-    const avatar = params.avatar || '';
-    const topic = sanitizeWishText(params.topic) || 'Gia đạo, Tài lộc và Bình an';
-    const fortune = FORTUNE_DECK[Math.floor(Math.random() * FORTUNE_DECK.length)];
-    const merit = 10;
+  /** Thả tim để mài mực. Đầy nghiên thì cả phòng được tặng chung một bức. */
+  grindInk(params = {}) {
+    const count = clampCount(params.count, 50);
+    const scholar = recordScholar(params.user, params.uniqueId, params.avatar, count);
+    state.ink += count;
+    const full = state.ink >= INK_GOAL;
+    if (full) {
+      state.ink %= INK_GOAL;
+      state.inkPots += 1;
+    }
+    const result = publish({ type: 'grindInk', user: scholar.name, count, points: count, full });
+    if (full && Date.now() - lastCommunalWorkAt >= COMMUNAL_WORK_MS) {
+      this.announce({ kind: 'ink' });
+    }
+    return result;
+  },
 
-    state.fortuneCount += 1;
-    const devotee = recordDevotee(user, uniqueId, avatar, merit, 0, 0, `Xin xăm: Quẻ số ${fortune.number} (${fortune.rank})`);
+  /** Follow hoặc chia sẻ: một hồi trống trường thi. */
+  beatDrum(params = {}) {
+    const scholar = recordScholar(params.user, params.uniqueId, params.avatar, 10);
+    state.drumBeats += 1;
+    return publish({ type: 'beatDrum', user: scholar.name, points: 10 });
+  },
 
-    const ttsText = params.readTts === false
-      ? ''
-      : `Thí chủ ${devotee.name} vừa gieo được ${fortune.ttsSummary}`;
-
-    const event = pushEventLog({
-      type: 'drawFortune',
-      user: devotee.name,
-      uniqueId: devotee.uniqueId,
-      avatar: devotee.avatar,
-      topic,
-      fortune,
-      merit,
-      ttsText,
+  /** Lời ông đồ nói với cả phòng: khai bút, đầy mực, xướng danh, khép buổi. */
+  announce(params = {}) {
+    const top = getLeaderboard(3);
+    const lines = {
+      opening: {
+        title: 'Khai bút', workId: 'an-khang',
+        text: 'Hôm nay lão khai bút. Ai muốn xin chữ thì bình luận điều mình mong.'
+      },
+      ink: {
+        title: 'Nghiên đã đầy mực', workId: 'phong-dieu',
+        text: 'Mực đã đầy nghiên, cảm ơn cả nhà. Lão viết một bức tặng chung mọi người.'
+      },
+      honors: {
+        title: 'Xướng danh bảng vàng',
+        text: top.length
+          ? top.map((s) => `${s.title} ${s.name.replace(/[._-]+/g, ' ')}`).join(', ') + '. Lão chúc mừng các vị.'
+          : 'Bảng vàng còn trống. Mời các vị xin chữ để ghi tên.'
+      },
+      closing: {
+        title: 'Khép buổi', workId: 'phong-dieu',
+        text: 'Lão xin gác bút. Chúc cả nhà mưa thuận gió hòa, hẹn gặp lại buổi sau.'
+      }
+    };
+    const kind = lines[params.kind] ? params.kind : 'opening';
+    const line = lines[kind];
+    const work = line.workId ? BY_ID.get(line.workId) : null;
+    if (work) lastCommunalWorkAt = Date.now();
+    return publish({
+      type: 'announce', kind, user: EVERYONE, title: line.title, text: line.text,
+      honors: kind === 'honors' ? top : [],
+      work: work ? publicWork(work) : null,
+      tier: work ? 4 : 0,
+      blessing: line.text,
+      ttsText: line.text,
+      ttsShort: line.text,
       ttsVoice: state.settings.ttsVoice || 'maichi'
-    });
-
-    saveState();
-    broadcastNotification('temple.event', { event, state: getPublicState() });
-    return { event, state: getPublicState() };
-  },
-
-  grandCeremony(params = {}) {
-    return this.offerGift({
-      ...params,
-      giftType: 'dragon',
-      coins: Math.max(100, Number(params.coins) || 199),
-      giftName: params.giftName || 'Đại Lễ Hào Quang Vạn Trượng'
     });
   },
 
@@ -687,22 +508,28 @@ const Rituals = {
     return getPublicState();
   },
 
-  resetMerit() {
-    state.totalIncense = 9;
-    state.totalMerit = 0;
-    state.woodenFishHits = 0;
-    state.bellRings = 0;
-    state.lanternCount = 0;
-    state.fortuneCount = 0;
-    state.activeIncenseSticks = 3;
-    state.offerings = { lotus: 1, fruit: 1, lamp: 1, dragon: 0 };
-    state.devotees = {};
-    state.recentEvents = [];
+  /** Bắt đầu buổi mới: bảng vàng, dây treo chữ và lượt miễn phí tính lại từ đầu. */
+  newSession(roomId = null) {
+    const { settings, tiktok } = state;
+    state = { ...structuredClone(DEFAULT_STATE), settings, tiktok, sessionRoomId: roomId };
+    freeTurnAt.clear();
+    lastWishes.clear();
+    lastCommunalWorkAt = 0;
     saveState();
     broadcastNotification('temple.state', getPublicState());
     return getPublicState();
   }
 };
+
+/** Nối lại cùng một phòng live thì giữ bảng vàng; phòng khác là buổi mới. */
+function ensureSession(roomId) {
+  const id = roomId ? String(roomId) : null;
+  if (id && id !== state.sessionRoomId) Rituals.newSession(id);
+}
+
+function trimMap(map, max) {
+  while (map.size > max) map.delete(map.keys().next().value);
+}
 
 // ============================================================================
 // 5. TIKTOK LIVE CONNECTOR & COMMENT PARSER
@@ -711,96 +538,90 @@ let tiktokConn = null;
 
 const commentCooldownMap = new Map();
 
-function parseViewerComment(commentText, user, uniqueId, avatar) {
+function parseViewerComment(commentText, user, uniqueId, avatar, { live = false } = {}) {
   const raw = String(commentText || '').trim();
-  if (!raw || isBlockedSpamOrToxic(raw)) {
-    return null;
-  }
+  if (!raw || isBlockedSpamOrToxic(raw)) return null;
 
-  const cleanWish = sanitizeWishText(raw);
-  if (!cleanWish || cleanWish.length < 3) {
-    return null;
-  }
+  const cleanComment = sanitizeWishText(raw);
+  const wish = readWish(cleanComment);
+  if (!wish) return null;
 
-  // Chống 1 người spam bình luận liên tục làm nghẽn hàng đợi TTS (cooldown 3.5 giây/người)
-  const userKey = uniqueId || user || '';
+  const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
-  if (userKey) {
-    const lastTs = commentCooldownMap.get(userKey) || 0;
-    if (now - lastTs < 3500) {
-      return null;
-    }
-    commentCooldownMap.set(userKey, now);
-    if (commentCooldownMap.size > 600) {
-      const oldestKey = commentCooldownMap.keys().next().value;
-      commentCooldownMap.delete(oldestKey);
-    }
-  }
+  if (now - (commentCooldownMap.get(key) || 0) < 3500) return null;
+  commentCooldownMap.delete(key);
+  commentCooldownMap.set(key, now);
+  trimMap(commentCooldownMap, 600);
 
-  const cleanUser = sanitizeUserName(user);
-  const lower = cleanWish.toLowerCase();
+  lastWishes.delete(key);
+  lastWishes.set(key, { wish, comment: cleanComment });
+  trimMap(lastWishes, 2000);
 
-  // 1. Xin xăm / Gieo quẻ
-  if (
-    lower.includes('xin xăm') ||
-    lower.includes('xin xam') ||
-    lower.includes('gieo quẻ') ||
-    lower.includes('gieo que') ||
-    lower.includes('rút quẻ') ||
-    lower.includes('rut que') ||
-    lower.includes('quẻ') ||
-    lower.includes('que')
-  ) {
-    return Rituals.drawFortune({ user: cleanUser, uniqueId, avatar, topic: cleanWish });
-  }
+  if (now - (freeTurnAt.get(key) ?? -Infinity) < FREE_TURN_MS) return null;
+  freeTurnAt.delete(key);
+  freeTurnAt.set(key, now);
+  trimMap(freeTurnAt, 5000);
+  return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment: cleanComment, wish, live });
+}
 
-  // 2. Thỉnh chuông
-  if (lower.includes('chuông') || lower.includes('chuong') || lower.includes('thỉnh chuông')) {
-    return Rituals.ringBell({ user: cleanUser, uniqueId, avatar, count: 1, wish: cleanWish, readTts: true });
-  }
+/** Quà dùng điều mong gần nhất của người tặng; chưa nói thì pickWork cho chữ mặc định. */
+function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = false }) {
+  const spoken = comment && !isBlockedSpamOrToxic(comment) ? sanitizeWishText(comment) : '';
+  const wish = readWish(spoken);
+  const remembered = lastWishes.get(userKey(sanitizeUserName(user), uniqueId));
+  return Rituals.requestCalligraphy({
+    user, uniqueId, avatar, giftName, live,
+    coins: Math.max(1, Number(coins) || 1),
+    wish: wish || remembered?.wish,
+    comment: wish ? spoken : remembered?.comment
+  });
+}
 
-  // 3. Gõ mõ
-  if (lower.includes('gõ mõ') || lower.includes('go mo') || lower.includes('tụng kinh')) {
-    return Rituals.strikeWoodenFish({ user: cleanUser, uniqueId, avatar, count: 3 });
-  }
+/**
+ * TikTok gửi một chuỗi quà thành nhiều tin. Gộp cả chuỗi thành một lượt viết,
+ * nếu không mười bông hồng liên tiếp sẽ chiếm mười lượt.
+ */
+const openGiftStreaks = new Map();
 
-  // 4. Thắp hương / Bái Phật
-  if (
-    lower.includes('thắp hương') ||
-    lower.includes('thap huong') ||
-    lower.includes('dâng hương') ||
-    lower.includes('dang huong') ||
-    lower.includes('bái phật') ||
-    lower.includes('bai phat') ||
-    lower.includes('lạy phật') ||
-    lower.includes('lay phat')
-  ) {
-    return Rituals.burnIncense({ user: cleanUser, uniqueId, avatar, count: 3, wish: cleanWish });
-  }
+function finishGiftStreak(groupId) {
+  const streak = openGiftStreaks.get(groupId);
+  if (!streak) return;
+  clearTimeout(streak.timer);
+  openGiftStreaks.delete(groupId);
+  giveForGift({
+    ...streak.sender,
+    coins: streak.coins,
+    giftName: streak.count > 1 ? `${streak.count}x ${streak.giftName}` : streak.giftName,
+    live: true
+  });
+}
 
-  // 5. Cầu nguyện / Thả đèn hoa đăng
-  if (
-    lower.includes('cầu') ||
-    lower.includes('cau ') ||
-    lower.includes('nguyện') ||
-    lower.includes('nguyen') ||
-    lower.includes('nam mô') ||
-    lower.includes('nam mo') ||
-    lower.includes('mô phật') ||
-    lower.includes('mo phat') ||
-    lower.includes('a di đà') ||
-    lower.includes('a di da') ||
-    lower.includes('bình an') ||
-    lower.includes('tài lộc') ||
-    lower.includes('chúc')
-  ) {
-    return Rituals.sendPrayer({ user: cleanUser, uniqueId, avatar, wish: cleanWish });
-  }
+function addToGiftStreak(groupId, sender, giftName, count, coins) {
+  const streak = openGiftStreaks.get(groupId) || { sender, giftName, count: 0, coins: 0, timer: null };
+  streak.count += count;
+  streak.coins += coins;
+  clearTimeout(streak.timer);
+  streak.timer = setTimeout(() => finishGiftStreak(groupId), GIFT_IDLE_MS);
+  openGiftStreaks.set(groupId, streak);
+}
 
-  return Rituals.burnIncense({ user: cleanUser, uniqueId, avatar, count: 1, wish: cleanWish });
+function finishAllGiftStreaks() {
+  for (const groupId of [...openGiftStreaks.keys()]) finishGiftStreak(groupId);
 }
 
 const giftComboTracker = new Map();
+
+// Khi nối lại, TikTok gửi lại vài tin cũ; một lượt follow cũng có thể tới hai lần.
+const seenMessages = new Set();
+function isNewMessage(data) {
+  const id = String(data?.common?.msgId ?? '');
+  if (!id || id === '0') return true;
+  if (seenMessages.has(id)) return false;
+  seenMessages.add(id);
+  if (seenMessages.size > 5000) seenMessages.delete(seenMessages.values().next().value);
+  return true;
+}
+const liveHistory = new LiveHistory(HISTORY_FILE);
 
 async function resolveTikTokUsername(rawInput) {
   let input = String(rawInput || '').trim();
@@ -830,7 +651,7 @@ async function resolveTikTokUsername(rawInput) {
 function extractUserFromEvent(data) {
   const u = data?.user || data || {};
   const uniqueId = u.uniqueId || u.displayId || data?.uniqueId || '';
-  const user = u.nickname || uniqueId || data?.nickname || 'Thí Chủ';
+  const user = u.nickname || uniqueId || data?.nickname || 'Sĩ Tử';
   const avatar =
     u.profilePictureUrl ||
     u.avatarLarge?.urlList?.[0] ||
@@ -847,6 +668,7 @@ async function connectTikTokLive(usernameOrUrl) {
     throw new Error('Không tìm thấy @username hợp lệ từ dữ liệu nhập vào');
   }
 
+  finishAllGiftStreaks();
   if (tiktokConn) {
     try {
       await tiktokConn.disconnect();
@@ -855,6 +677,7 @@ async function connectTikTokLive(usernameOrUrl) {
   }
   // A reconnect starts a new streak session; never carry cumulative counts
   // across rooms/connections even if TikTok reuses a group ID.
+  configureAutoSim(false); // không trộn người xem giả vào buổi live thật
   giftComboTracker.clear();
 
   state.tiktok = {
@@ -874,7 +697,14 @@ async function connectTikTokLive(usernameOrUrl) {
   });
   tiktokConn = connection;
 
-  const isCurrentConnection = () => tiktokConn === connection;
+  // TikTok phát lại vài tin gần nhất trong lúc nối, trước cả sự kiện CONNECTED,
+  // nên mỗi tin đều phải biết mình thuộc phòng nào.
+  const isCurrentConnection = () => {
+    if (tiktokConn !== connection) return false;
+    ensureSession(connection.roomId);
+    return true;
+  };
+  liveHistory.attach(connection, cleanUser, isCurrentConnection);
 
   connection.on(ControlEvent.CONNECTED, (roomState) => {
     if (!isCurrentConnection()) return;
@@ -912,38 +742,31 @@ async function connectTikTokLive(usernameOrUrl) {
   });
 
   connection.on(WebcastEvent.MEMBER, (data) => {
-    if (!isCurrentConnection()) return;
+    if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar } = extractUserFromEvent(data);
-    recordDevotee(user, uniqueId, avatar, 1, 0, 0, 'Đã vào Chánh Điện lễ Phật');
+    recordScholar(user, uniqueId, avatar, 1);
     broadcastNotification('temple.state', getPublicState());
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
-    if (!isCurrentConnection()) return;
+    if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar } = extractUserFromEvent(data);
     const commentText = data?.content || data?.comment || '';
     console.log(`[TikTok Chat] ${user}: ${commentText}`);
-    parseViewerComment(commentText, user, uniqueId, avatar);
+    parseViewerComment(commentText, user, uniqueId, avatar, { live: true });
   });
 
   connection.on(WebcastEvent.LIKE, (data) => {
-    if (!isCurrentConnection()) return;
+    if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar } = extractUserFromEvent(data);
     const likeCount = Math.min(15, Math.max(1, Number(data?.count ?? data?.likeCount ?? 1)));
-    Rituals.strikeWoodenFish({ user, uniqueId, avatar, count: likeCount });
+    Rituals.grindInk({ user, uniqueId, avatar, count: likeCount });
   });
 
   const handleSocialEvent = (data) => {
-    if (!isCurrentConnection()) return;
+    if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar } = extractUserFromEvent(data);
-    Rituals.ringBell({
-      user,
-      uniqueId,
-      avatar,
-      count: 1,
-      wish: 'Hữu duyên tương ngộ nơi cửa Phật, cầu bình an may mắn',
-      readTts: false
-    });
+    Rituals.beatDrum({ user, uniqueId, avatar });
   };
   connection.on(WebcastEvent.FOLLOW, handleSocialEvent);
   connection.on(WebcastEvent.SHARE, handleSocialEvent);
@@ -957,7 +780,7 @@ async function connectTikTokLive(usernameOrUrl) {
   });
 
   connection.on(WebcastEvent.GIFT, (data) => {
-    if (!isCurrentConnection()) return;
+    if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar } = extractUserFromEvent(data);
     const giftPayload = normalizeGiftPayload(data, uniqueId);
     const {
@@ -966,20 +789,14 @@ async function connectTikTokLive(usernameOrUrl) {
 
     const deltaCount = getGiftComboDelta(giftComboTracker, giftPayload);
     if (deltaCount <= 0) {
-      // A duplicate final frame still closes the browser-side visual streak,
-      // even though it must not create another reward or ritual event.
-      if (repeatEnd && groupId) {
-        broadcastNotification('temple.gift-streak-end', { groupId });
-      }
+      if (repeatEnd) finishGiftStreak(groupId);
       return;
     }
 
     const totalCoins = diamondCount * deltaCount;
-    const displayGiftName = rawGiftName
-      ? (deltaCount > 1 ? `${deltaCount}x ${rawGiftName}` : rawGiftName)
-      : '';
+    const giftName = rawGiftName || 'món quà';
 
-    console.log(`[TikTok Gift] ${user} gửi ${displayGiftName || 'quà chưa rõ tên'} (${totalCoins} xu)`);
+    console.log(`[TikTok Gift] ${user} gửi ${deltaCount}x ${giftName} (${totalCoins} xu)`);
     console.log('[TikTok Gift Payload]', {
       giftId: giftId || null,
       giftName: rawGiftName || null,
@@ -990,20 +807,15 @@ async function connectTikTokLive(usernameOrUrl) {
       groupId
     });
 
-    Rituals.offerGift({
-      user,
-      uniqueId,
-      avatar,
-      giftId,
-      coins: totalCoins,
-      giftName: displayGiftName,
-      giftGroupId: groupId,
-      giftComboDelta: deltaCount,
-      giftRepeatCount: repeatCount,
-      giftRepeatEnd: repeatEnd,
-      giftStreakable: giftPayload.streakable,
-      wish: `Thành tâm dâng ${displayGiftName || 'lễ vật'} kính lễ Đức Phật A Di Đà`
-    });
+    if (giftPayload.streakable) {
+      addToGiftStreak(groupId, { user, uniqueId, avatar }, giftName, deltaCount, totalCoins);
+      if (repeatEnd) finishGiftStreak(groupId);
+    } else {
+      giveForGift({
+        user, uniqueId, avatar, coins: totalCoins, live: true,
+        giftName: deltaCount > 1 ? `${deltaCount}x ${giftName}` : giftName
+      });
+    }
   });
 
   try {
@@ -1028,6 +840,7 @@ async function connectTikTokLive(usernameOrUrl) {
 }
 
 function disconnectTikTokLive() {
+  finishAllGiftStreaks();
   if (tiktokConn) {
     try {
       tiktokConn.disconnect();
@@ -1046,33 +859,34 @@ function disconnectTikTokLive() {
 // 6. AUTO-SIMULATION ENGINE (CHẾ ĐỘ TỰ ĐỘNG GIẢ LẬP ĐÔNG NGƯỜI XEM)
 // ============================================================================
 let autoSimTimer = null;
-const SIM_DEVOTEES = [
-  { user: 'Ngọc Anh Nguyễn', uniqueId: 'ngocanh.98', wish: 'Con thành tâm cầu cho bố mẹ luôn mạnh khỏe, bình an' },
-  { user: 'Trần Minh Quân', uniqueId: 'minhquan_bds', wish: 'Cầu tháng mới công việc thuận buồm xuôi gió, tài lộc hanh thông' },
-  { user: 'Diệu Thảo Tâm An', uniqueId: 'tam_an_99', wish: 'Nam Mô A Di Đà Phật, nguyện cầu thế giới hòa bình chúng sinh an lạc' },
-  { user: 'Lê Hoàng Nam', uniqueId: 'hoangnam.dev', wish: 'Cầu thi cử đỗ đạt điểm cao, sự nghiệp rộng mở' },
-  { user: 'Phạm Thanh Hà', uniqueId: 'thanhha.lotus', wish: 'Cầu gia đạo êm ấm, con cái ngoan ngoãn học giỏi' },
-  { user: 'Vũ Đức Thịnh', uniqueId: 'ducthinh88', wish: 'Con xin gieo một quẻ cầu tài lộc đầu năm' }
+const SIM_VIEWERS = [
+  { user: 'Ngọc Anh', uniqueId: 'sim.ngocanh', wish: 'Cầu cho bố mẹ luôn mạnh khỏe' },
+  { user: 'Minh Quân', uniqueId: 'sim.minhquan', wish: 'Mong công việc thuận lợi, buôn bán đông khách' },
+  { user: 'Thảo Vy', uniqueId: 'sim.thaovy', wish: 'Con xin chữ thi đỗ đại học' },
+  { user: 'Hoàng Nam', uniqueId: 'sim.hoangnam', wish: 'Xin chữ Nhẫn ạ' },
+  { user: 'Thanh Hà', uniqueId: 'sim.thanhha', wish: 'Mong gia đình bình an, mưa thuận gió hòa' },
+  { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', wish: 'Cầu tình duyên năm mới' }
 ];
 
 function runSingleSimulationStep() {
-  const pick = SIM_DEVOTEES[Math.floor(Math.random() * SIM_DEVOTEES.length)];
+  const viewer = SIM_VIEWERS[Math.floor(Math.random() * SIM_VIEWERS.length)];
   const roll = Math.random();
-  if (roll < 0.30) {
-    Rituals.burnIncense({ user: pick.user, uniqueId: pick.uniqueId, count: 3, wish: pick.wish });
-  } else if (roll < 0.55) {
-    Rituals.sendPrayer({ user: pick.user, uniqueId: pick.uniqueId, wish: pick.wish });
+  if (roll < 0.6) {
+    // Bỏ qua giới hạn 10 phút để màn hình thử luôn có việc.
+    Rituals.requestCalligraphy({ ...viewer, comment: viewer.wish });
   } else if (roll < 0.75) {
-    Rituals.drawFortune({ user: pick.user, uniqueId: pick.uniqueId, topic: pick.wish });
-  } else if (roll < 0.90) {
-    Rituals.offerGift({ user: pick.user, uniqueId: pick.uniqueId, giftType: 'lotus', coins: 15, giftName: 'Hoa Sen Vàng Tinh Khiết' });
+    Rituals.grindInk({ ...viewer, count: 15 });
+  } else if (roll < 0.85) {
+    Rituals.beatDrum(viewer);
   } else {
-    Rituals.ringBell({ user: pick.user, uniqueId: pick.uniqueId, count: 1, wish: pick.wish, readTts: true });
+    const coins = [1, 5, 30, 100][Math.floor(Math.random() * 4)];
+    giveForGift({ ...viewer, comment: viewer.wish, coins, giftName: 'Quà thử' });
   }
 }
 
 function configureAutoSim(enabled) {
-  state.settings.autoSim = Boolean(enabled);
+  const live = state.tiktok.connected || state.tiktok.connecting;
+  state.settings.autoSim = Boolean(enabled) && !live;
   if (autoSimTimer) {
     clearInterval(autoSimTimer);
     autoSimTimer = null;
@@ -1090,24 +904,20 @@ async function handleRpcCall(method, params = {}) {
   switch (method) {
     case 'temple.getState':
       return getPublicState();
-    case 'temple.burnIncense':
-      return Rituals.burnIncense(params);
-    case 'temple.strikeWoodenFish':
-      return Rituals.strikeWoodenFish(params);
-    case 'temple.ringBell':
-      return Rituals.ringBell(params);
-    case 'temple.sendPrayer':
-      return Rituals.sendPrayer(params);
-    case 'temple.offerGift':
-      return Rituals.offerGift(params);
-    case 'temple.drawFortune':
-      return Rituals.drawFortune(params);
-    case 'temple.grandCeremony':
-      return Rituals.grandCeremony(params);
+    case 'temple.requestCalligraphy':
+      return Rituals.requestCalligraphy({ ...params, live: false, wish: undefined });
+    case 'temple.grindInk':
+      return Rituals.grindInk(params);
+    case 'temple.beatDrum':
+      return Rituals.beatDrum(params);
+    case 'temple.announce':
+      return Rituals.announce(params);
+    case 'temple.gift':
+      return giveForGift({ ...params, live: false });
     case 'temple.updateSettings':
       return Rituals.updateSettings(params);
-    case 'temple.resetMerit':
-      return Rituals.resetMerit();
+    case 'temple.newSession':
+      return Rituals.newSession(state.tiktok.roomId ? String(state.tiktok.roomId) : null);
     case 'temple.comment':
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
     case 'temple.speak': {
@@ -1187,6 +997,13 @@ app.all('/api/tts', async (req, res) => {
   res.json(result);
 });
 
+app.get('/api/works', (_req, res) => {
+  res.json({
+    groups: GROUP_LABELS,
+    works: WORKS.map((work) => ({ ...publicWork(work), blessings: work.blessings }))
+  });
+});
+
 app.get('/api/state', (_req, res) => {
   res.json(getPublicState());
 });
@@ -1253,7 +1070,7 @@ const zeroTts = new ZeroTTSManager();
 
 server.listen(PORT, () => {
   console.log(`============================================================`);
-  console.log(`🪷 CHÙA ONLINE TIKTOK LIVE RPC ĐÃ KHỞI ĐỘNG`);
+  console.log(`🖌️ SÂN CHỮ ÔNG ĐỒ ĐÃ KHỞI ĐỘNG`);
   console.log(`📺 Màn hình Live (9:16 OBS): http://localhost:${PORT}`);
   console.log(`🎛️ Bảng điều khiển RPC Admin: http://localhost:${PORT}/admin`);
   console.log(`🔌 JSON-RPC 2.0 Endpoint   : http://localhost:${PORT}/rpc (ws://localhost:${PORT}/ws)`);
@@ -1261,8 +1078,8 @@ server.listen(PORT, () => {
 
   // Visual/browser audits can opt out of external live connections.
   if (process.env.DISABLE_TIKTOK_AUTOCONNECT !== '1') {
-    // Tự động kết nối tới @zenfacts_vn ngay khi khởi động server
-    const defaultChannel = process.env.TIKTOK_USER || state.tiktok?.username || 'zenfacts_vn';
+    // Chỉ tự kết nối khi đặt biến TIKTOK_USER; nếu không, nhập kênh trên trang điều khiển.
+    const defaultChannel = process.env.TIKTOK_USER || state.tiktok?.username || '';
     if (defaultChannel) {
       connectTikTokLive(defaultChannel).catch((err) => {
         console.warn(`[Auto-Connect @${defaultChannel}] Chưa kết nối được ngay:`, err.message);

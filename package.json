@@ -1,7 +1,7 @@
 {
-  "name": "tiktok-live-temple-rpc",
+  "name": "tiktok-live-ong-do-xin-chu-rpc",
   "version": "1.0.0",
-  "description": "TikTok Live RPC Interactive Buddhist Temple (Bun.js + ZeroTTS giọng Mai Chi)",
+  "description": "Sân chữ ông đồ cho TikTok Live: bình luận điều mong, ông đồ viết chữ tặng (Bun.js + ZeroTTS)",
   "main": "server.js",
   "scripts": {
     "start": "bun run server.js",

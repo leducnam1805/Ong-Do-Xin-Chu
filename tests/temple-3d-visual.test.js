@@ -243,11 +243,6 @@ describe('3D sanctuary visual treatment', () => {
     expect(css).toContain('background: transparent;');
   });
 
-  it('cache-busts the live stylesheet so the 3D HUD redesign reaches browsers', () => {
-    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-    expect(html).toContain('/css/live.css?v=3d-ritual-console-20261101-7');
-  });
-
   it('replaces the compact legacy cards with a sculpted 3D broadcast console', () => {
     expect(css).toContain('3D BROADCAST INTERFACE');
     expect(css).toContain('.stage-9x16.temple-3d-mode .bottom-hud-bar');
@@ -259,10 +254,7 @@ describe('3D sanctuary visual treatment', () => {
     expect(css).toContain('height: 188px;');
   });
 
-  it('builds a distinct ceremonial 3D interaction console without changing 2D markup behavior', () => {
-    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-    expect(html).toContain('hud-panel-kicker');
-    expect(html).toContain('NGHI LỄ • CÚNG DƯỜNG');
+  it('builds a distinct ceremonial 3D interaction console', () => {
     expect(css).toContain('.stage-9x16.temple-3d-mode .hud-panel-kicker');
     expect(css).toContain('.stage-9x16.temple-3d-mode .hud-gift-card:nth-child(3)::before');
     expect(css).toContain('.stage-9x16.temple-3d-mode .leader-item:first-child .leader-rank');
