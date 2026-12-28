@@ -1,6 +1,8 @@
+const TET_MUSIC_URL = '/assets/nhac/nhac-tet.mp3';
+
 /**
  * InkAudioEngine
- * - Nhạc nền: Phát ambience tổng hợp lặp vô tận êm dịu (có thể thay bằng bản thu hợp lệ),
+ * - Nhạc nền: Phát lặp bản nhạc Tết trong public/assets/nhac (dự án tự soạn, không vướng bản quyền),
  *   tự động hạ nhỏ âm lượng (ducking) khi có giọng đọc để không bị đè tiếng hay rè/xước.
  * - Tiếng trong sân chữ: mài mực, ngòi bút, trống, đóng triện, đều tổng hợp bằng Web Audio.
  * - Giọng đọc: Hàng đợi ZeroTTS phát tuần tự mượt mà.
@@ -22,10 +24,10 @@ class InkAudioEngine {
     this.bgBaseVolume = Number.isFinite(savedMusicVol) ? Math.max(0, Math.min(1, savedMusicVol)) : 0.65;
     this.ttsVolume = Number.isFinite(savedTtsVol) ? Math.max(0, Math.min(1, savedTtsVol)) : 0.95;
 
-    // Chưa có bản nhạc nào trong public/assets nên dùng giai điệu ngũ cung tự tổng hợp.
-    this.useSynthMusicFallback = true;
-    this.synthBgTimer = null;
-    this.bgAudio = null;
+    this.musicGain = null;
+    this.musicSource = null;
+    this.musicLoading = null;
+    this.musicDucked = false;
     this.ttsQueue = [];
     this.ttsPlaying = false;
     this.currentAudio = null;
@@ -72,7 +74,7 @@ class InkAudioEngine {
   // 1. NHẠC NỀN (TỰ HẠ NHỎ KHI CÓ GIỌNG ĐỌC)
   // --------------------------------------------------------------------------
   getDuckedVolume() {
-    return Math.max(0.08, +(this.bgBaseVolume * 0.35).toFixed(2));
+    return this.bgBaseVolume * 0.35;
   }
 
   setMusicVolume(vol) {
@@ -82,9 +84,7 @@ class InkAudioEngine {
     try {
       localStorage.setItem('ongdo_music_vol', String(v));
     } catch (_) {}
-    if (this.bgAudio && !this.useSynthMusicFallback) {
-      this.bgAudio.volume = this.ttsPlaying ? this.getDuckedVolume() : this.bgBaseVolume;
-    }
+    this.applyMusicVolume();
   }
 
   setSfxEnabled(enabled) {
@@ -117,82 +117,53 @@ class InkAudioEngine {
     }
   }
 
-  startMusic() {
-    if (!this.bgMusicEnabled) return;
-    if (this.useSynthMusicFallback) {
-      this.startSynthMusic();
-      return;
+  /** Gọi lại nhiều lần cũng chỉ có một bản nhạc chạy; chưa bật âm thanh thì chờ ensureContext gọi. */
+  async startMusic() {
+    if (!this.bgMusicEnabled || !this.ctx || this.musicSource) return;
+    this.musicLoading ??= this.loadMusic();
+    const buffer = await this.musicLoading;
+    // Trong lúc tải, người trực có thể đã tắt nhạc hoặc một lời gọi khác đã phát rồi.
+    if (!buffer || !this.bgMusicEnabled || this.musicSource) return;
+    if (!this.musicGain) {
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = 0;
+      this.musicGain.connect(this.ctx.destination);
     }
+    this.musicSource = this.ctx.createBufferSource();
+    this.musicSource.buffer = buffer;
+    this.musicSource.loop = true;
+    this.musicSource.connect(this.musicGain);
+    this.musicSource.start();
+    this.applyMusicVolume();
+  }
+
+  async loadMusic() {
     try {
-      this.bgAudio.volume = this.ttsPlaying ? this.getDuckedVolume() : this.bgBaseVolume;
-      if (this.bgAudio.paused) {
-        const p = this.bgAudio.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => {
-            if (this.bgAudio.error) {
-              this.useSynthMusicFallback = true;
-              this.startSynthMusic();
-            }
-          });
-        }
-      }
-    } catch (_) {
-      this.useSynthMusicFallback = true;
-      this.startSynthMusic();
+      const response = await fetch(TET_MUSIC_URL);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await this.ctx.decodeAudioData(await response.arrayBuffer());
+    } catch (err) {
+      console.warn('[Nhạc nền] Không tải được nhạc Tết:', err);
+      return null;
     }
   }
 
-  startSynthMusic() {
-    if (!this.bgMusicEnabled || this.synthBgTimer) return;
-    const PENTATONIC = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];
-    let step = 0;
-    const playNote = () => {
-      if (!this.bgMusicEnabled || !this.ctx) return;
-      try {
-        const now = this.ctx.currentTime;
-        const freq = PENTATONIC[step % PENTATONIC.length];
-        step++;
-        const vol = (this.ttsPlaying ? this.getDuckedVolume() : this.bgBaseVolume) * 0.18;
-        if (vol <= 0.002) return;
-
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(vol, now + 0.6);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 4.2);
-
-        osc.connect(gain);
-        gain.connect(this.ctx.destination);
-        osc.onended = () => {
-          osc.disconnect();
-          gain.disconnect();
-        };
-        osc.start(now);
-        osc.stop(now + 4.25);
-      } catch (_) {}
-    };
-    playNote();
-    this.synthBgTimer = setInterval(playNote, 3600);
+  applyMusicVolume() {
+    if (!this.musicGain) return;
+    const volume = this.musicDucked ? this.getDuckedVolume() : this.bgBaseVolume;
+    this.musicGain.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.15);
   }
 
   stopMusic() {
-    this.bgAudio?.pause();
-    if (this.synthBgTimer) {
-      clearInterval(this.synthBgTimer);
-      this.synthBgTimer = null;
-    }
+    if (!this.musicSource) return;
+    this.musicSource.stop();
+    this.musicSource.disconnect();
+    this.musicSource = null;
   }
 
   setBgDucking(ducked) {
-    if (!this.bgMusicEnabled) return;
-    try {
-      if (!this.useSynthMusicFallback && this.bgAudio) {
-        this.bgAudio.volume = ducked ? this.getDuckedVolume() : this.bgBaseVolume;
-      }
-    } catch (_) {}
+    this.musicDucked = ducked;
+    this.applyMusicVolume();
   }
 
   // --------------------------------------------------------------------------
