@@ -75,6 +75,27 @@
           </div>
         </footer>
 
+        <!-- Hũ lộc, hiện khi có quà từ 100 xu -->
+        <div class="luck-jar" id="luckJar" aria-hidden="true">
+          <svg class="jar" viewBox="0 0 400 420">
+            <defs>
+              <linearGradient id="jarGold" x1="0" x2="1">
+                <stop offset="0" stop-color="#b86f12"/><stop offset=".3" stop-color="#ffd766"/><stop offset=".62" stop-color="#f0a92b"/><stop offset="1" stop-color="#99570c"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="200" cy="402" rx="130" ry="14" fill="#2a0f0a" opacity=".35"/>
+            <path d="M126 92C40 128 22 218 52 300C72 356 112 394 140 398H260C288 394 328 356 348 300C378 218 360 128 274 92Z" fill="url(#jarGold)" stroke="#7a3f08" stroke-width="7"/>
+            <path d="M78 176C62 226 74 290 102 328" fill="none" stroke="#fff1b8" stroke-width="14" stroke-linecap="round" opacity=".75"/>
+            <path d="M44 268H356M52 300H348" stroke="#a8610f" stroke-width="5" opacity=".6"/>
+            <path d="M112 62H288L280 100H120Z" fill="url(#jarGold)" stroke="#7a3f08" stroke-width="7" stroke-linejoin="round"/>
+            <path d="M108 70C104 30 140 14 200 14S296 30 292 70Q200 92 108 70Z" fill="#c22a1c" stroke="#7a1209" stroke-width="6"/>
+            <path d="M116 100Q200 122 284 100" fill="none" stroke="#c22a1c" stroke-width="13"/>
+            <path d="M200 132L302 234L200 336L98 234Z" fill="#c22a1c" stroke="#ffe08a" stroke-width="7"/>
+            <g id="jarGlyph"></g>
+          </svg>
+          <div class="jar-title"><b>Nổ hũ lộc</b><span id="jarGiver"></span></div>
+        </div>
+
         <div class="cards" id="cards" aria-live="polite"></div>
         <div class="banner" id="banner"><span id="bannerTitle"></span></div>
       </main>

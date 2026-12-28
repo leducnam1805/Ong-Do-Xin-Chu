@@ -4,6 +4,7 @@
  */
 import { TurnQueue, planTurn } from './calligraphy-queue.js';
 import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraphy-stage.js';
+import { LuckJar } from './luck-jar.js';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_PRACTICE_MS = 40000;
@@ -401,15 +402,15 @@ function showLikes({ user, count }) {
   particles.spawnHearts(Math.min(24, 4 + Math.round(count / 3)));
 }
 
+drawStaticGlyph($('jarGlyph'), han['祿'], 145, 179, 110, '#ffe08a');
+const luckJar = new LuckJar({ node: $('luckJar'), giver: $('jarGiver'), particles, audio, onBurst: courtBow });
+
 function showGift({ key, user, avatar, gift, coins, tier }) {
   showCard(`gift.${key}`, { user, avatar, text: `tặng ông đồ ${gift}`, note: `${coins} xu`, tier, ms: 4000 + tier * 1500 });
+  if (tier >= 4) return luckJar.add(key, user);
   if (tier >= 2) audio.playDrum(0.6 + tier * 0.1);
   else audio.playStamp();
-  if (tier >= 3) particles.spawnPetalRain();
-  if (tier >= 4) {
-    courtBow();
-    setTimeout(() => particles.spawnPetalRain(), 900);
-  }
+  if (tier === 3) particles.spawnPetalRain();
 }
 
 function handleEvent(event) {

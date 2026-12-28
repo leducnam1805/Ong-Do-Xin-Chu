@@ -17,6 +17,7 @@ describe('lời cảm ơn', () => {
     const lines = [1, 2, 3, 4].map((tier) => composeGiftThanks('N'.repeat(26), '999x Finger Heart', tier));
     expect(new Set(lines).size).toBe(4);
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(160);
+    expect(composeGiftThanks('Minh', 'Rose', 4)).toBe('Nổ hũ lộc rồi! Lão xin vái tạ Minh đã tặng bông hồng. Chúc Minh quanh năm lộc đầy nhà.');
     expect(composeGiftThanks('Minh', 'Rose', 1)).toBe('Lão cảm ơn Minh đã tặng bông hồng.');
   });
 

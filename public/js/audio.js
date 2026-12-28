@@ -222,11 +222,33 @@ class InkAudioEngine {
     this.playThump({ from: 240, to: 90, decay: 0.14, volume: 0.3 });
   }
 
-  playThump({ from, to, decay, volume }) {
+  playClink(at, volume = 0.05) {
+    const pitch = 2300 + Math.random() * 1900;
+    this.playThump({ at, from: pitch, to: pitch * 0.97, decay: 0.16, volume });
+  }
+
+  /** Tiền đồng lắc trong hũ, càng về cuối càng dồn. */
+  playJarShake(seconds) {
+    if (!this.sfxEnabled) return;
+    for (let i = 0; i < 16; i++) this.playClink(seconds * Math.sqrt(i / 16), 0.04);
+    for (let i = 0; i < 4; i++) this.playThump({ at: seconds * (0.5 + i * 0.12), from: 130, to: 70, decay: 0.2, volume: 0.12 + i * 0.05 });
+  }
+
+  /** Hũ vỡ: một tiếng nổ trầm, rồi tiền rơi lanh canh thưa dần. */
+  playJarBurst() {
+    if (!this.sfxEnabled) return;
+    try {
+      this.playThump({ from: 170, to: 42, decay: 1.1, volume: 0.6 });
+      this.playRustle({ duration: 0.5, frequency: 700, q: 0.3, volume: 0.4 });
+      for (let i = 0; i < 26; i++) this.playClink(0.12 + 2.4 * (i / 26) ** 1.5, 0.06 * (1 - i / 34));
+    } catch (_) {}
+  }
+
+  playThump({ at = 0, from, to, decay, volume }) {
     if (!this.sfxEnabled) return;
     try {
       const ctx = this.ensureContext();
-      const now = ctx.currentTime;
+      const now = ctx.currentTime + at;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';

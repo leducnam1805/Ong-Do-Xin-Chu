@@ -21,6 +21,7 @@ class InkParticleEngine {
     this.floatingTexts = [];
     this.burstParticles = [];
     this.hearts = [];
+    this.luck = [];
 
     this.time = 0;
     this.lastFrameTime = 0;
@@ -65,6 +66,50 @@ class InkParticleEngine {
     hctx.lineWidth = 3;
     hctx.strokeStyle = '#ffe3e6';
     hctx.stroke();
+
+    // 4. Tiền đồng lỗ vuông và bao lì xì tung ra từ hũ lộc
+    this.coinSprite = this.createSprite(80, 80, (c) => {
+      c.fillStyle = '#9a5b0c';
+      c.beginPath();
+      c.arc(40, 40, 38, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffcf4a';
+      c.beginPath();
+      c.arc(40, 40, 33, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = '#d18f1c';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.arc(40, 40, 26, 0, Math.PI * 2);
+      c.stroke();
+      c.clearRect(31, 31, 18, 18);
+      c.strokeStyle = '#9a5b0c';
+      c.strokeRect(31, 31, 18, 18);
+    });
+    this.envelopeSprite = this.createSprite(70, 100, (c) => {
+      c.fillStyle = '#d3271b';
+      c.fillRect(2, 2, 66, 96);
+      c.strokeStyle = '#ffd766';
+      c.lineWidth = 4;
+      c.strokeRect(4, 4, 62, 92);
+      c.beginPath();
+      c.moveTo(4, 6);
+      c.lineTo(35, 36);
+      c.lineTo(66, 6);
+      c.stroke();
+      c.fillStyle = '#ffd766';
+      c.beginPath();
+      c.arc(35, 58, 13, 0, Math.PI * 2);
+      c.fill();
+    });
+  }
+
+  createSprite(width, height, draw) {
+    const sprite = document.createElement('canvas');
+    sprite.width = width;
+    sprite.height = height;
+    draw(sprite.getContext('2d'));
+    return sprite;
   }
 
   createPetalSprite(fillStyle) {
@@ -138,6 +183,27 @@ class InkParticleEngine {
         phase: Math.random() * Math.PI * 2,
         wait: Math.floor(Math.random() * 18),
         life: 1
+      });
+    }
+  }
+
+  /** Hũ lộc vỡ: tiền và lì xì bắn lên từ giữa sân rồi rơi khắp màn hình. */
+  spawnLuckBurst(count = 110) {
+    for (let i = 0; i < count && this.luck.length < 240; i++) {
+      const envelope = i % 5 === 0;
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5;
+      const speed = 10 + Math.random() * 30;
+      this.luck.push({
+        sprite: envelope ? this.envelopeSprite : this.coinSprite,
+        x: 540 + (Math.random() - 0.5) * 160,
+        y: 760 + (Math.random() - 0.5) * 120,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        scale: 0.6 + Math.random() * 0.6,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.24,
+        flip: Math.random() * Math.PI * 2,
+        vflip: envelope ? 0.08 : 0.2 + Math.random() * 0.2
       });
     }
   }
@@ -233,6 +299,28 @@ class InkParticleEngine {
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    for (let i = this.luck.length - 1; i >= 0; i--) {
+      const piece = this.luck[i];
+      piece.vy = Math.min(24, piece.vy + 0.75);
+      piece.vx *= 0.985;
+      piece.x += piece.vx;
+      piece.y += piece.vy;
+      piece.rot += piece.vrot;
+      piece.flip += piece.vflip;
+      if (piece.y > this.height + 80) {
+        this.luck.splice(i, 1);
+        continue;
+      }
+      const { width, height } = piece.sprite;
+      ctx.globalAlpha = 1;
+      ctx.save();
+      ctx.translate(piece.x, piece.y);
+      ctx.rotate(piece.rot);
+      ctx.scale(piece.scale * Math.max(0.12, Math.abs(Math.cos(piece.flip))), piece.scale);
+      ctx.drawImage(piece.sprite, -width / 2, -height / 2);
+      ctx.restore();
     }
 
     for (let i = this.hearts.length - 1; i >= 0; i--) {
