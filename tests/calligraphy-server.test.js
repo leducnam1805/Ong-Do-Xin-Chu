@@ -258,4 +258,82 @@ describe('Sân chữ trong một buổi live', () => {
     expect(text).toMatch(/"xin chữ Nhẫn"[,;]"Hiểu rõ"[,;]"Tình duyên, tu thân"[,;]""[,;]"Nhẫn"/);
     expect(text).not.toContain('Người Thử');
   }, 8000);
+
+  it('khóa người nhập lời tục cho tới khi được mở khóa', async () => {
+    const blocked = async () => (await rpc('ongdo.blockedUsers')).result;
+    const ids = async () => (await blocked()).map((user) => user.uniqueId);
+    const settled = async (name) => { // tin gửi sau đã xử lý xong thì tin gửi trước cũng vậy
+      live('CHAT', name, { content: 'xin chữ an' });
+      await waitFor(() => turnsOf(name)[0]);
+    };
+    live('CHAT', 'tuc.tiu', { content: 'địt mẹ ông đồ, xin chữ phúc' });
+    live('CHAT', 'tuc.tiu', { content: 'xin chữ phúc' });
+    live('FOLLOW', 'tuc.tiu', {});
+    live('LIKE', 'tuc.tiu', { count: 5 });
+    live('CHAT', 'quang.cao', { content: 'nhà cái uy tín' });
+    live('CHAT', 'kenh_thu', { content: 'đm thử lọc' });
+    live('CHAT', 'dang.buon', { content: 'đm em không muốn sống nữa' });
+    await settled('Chờ Một');
+    expect(await ids()).toEqual(['tuc.tiu']);
+    expect((await blocked())[0]).toMatchObject({ reason: 'Lời tục, tình dục', comment: 'địt mẹ ông đồ, xin chữ phúc' });
+    expect(events.filter((event) => event.user === 'tuc.tiu')).toEqual([]);
+    expect(alerts.some((alert) => alert.uniqueId === 'dang.buon')).toBe(true);
+
+    rose('tuc.tiu', '991', 1, 1);
+    const gift = await waitFor(() => turnsOf('tuc.tiu')[0]);
+    expect(gift).toMatchObject({ coins: 1, wish: '' });
+    expect((await rpc('ongdo.getState')).result.leaderboard.map((row) => row.uniqueId)).not.toContain('tuc.tiu');
+
+    await rpc('ongdo.unlockUser', { uniqueId: 'tuc.tiu' });
+    live('CHAT', 'tuc.tiu', { content: 'xin chữ phúc' });
+    await waitFor(() => turnsOf('tuc.tiu')[1]);
+
+    await rpc('ongdo.lockUser', { uniqueId: '@Khoa.Tay' });
+    expect(await ids()).toEqual(['khoa.tay']);
+    expect((await rpc('ongdo.lockUser', { uniqueId: 'tên có dấu' })).error.message).toContain('Tên tài khoản');
+    await rpc('ongdo.unlockUser', { uniqueId: 'khoa.tay' });
+  }, 10000);
+
+  it('lời thử ở trang quản trị chỉ báo kết quả, không khóa ai', async () => {
+    const { result } = await rpc('ongdo.comment', { user: 'Thử', uniqueId: 'thu.tuc', comment: 'xin chữ lồn' });
+    expect(result.refused).toContain('khóa nick');
+    expect((await rpc('ongdo.blockedUsers')).result).toEqual([]);
+  });
+
+  describe('rớt kết nối TikTok', () => {
+    const drop = (data = {}) => live('DROP', '', data);
+    const tiktok = async () => (await rpc('ongdo.getState')).result.tiktok;
+    const settle = async (wanted, ms) => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        if ((await tiktok()).connected === wanted) return;
+        await Bun.sleep(50);
+      }
+      throw new Error(`Chờ quá lâu: ${JSON.stringify(await tiktok())}`);
+    };
+
+    it('thì tự nối lại, kể cả khi lần đầu chưa được, rồi nhận bình luận tiếp', async () => {
+      drop({ failures: 1 });
+      await settle(false, 1000);
+      expect(await tiktok()).toMatchObject({ connecting: true, username: 'kenh_thu', droppedAt: expect.any(Number) });
+      await settle(true, 10000);
+      expect(await tiktok()).toMatchObject({ droppedAt: null, lastError: null, connectedAt: expect.any(Number) });
+      live('CHAT', 'Sau Khi Rớt', { content: 'con xin học giỏi' });
+      expect((await waitFor(() => turnsOf('Sau Khi Rớt')[0])).work.group).toBe('exam');
+    }, 15000);
+
+    it('nhưng không nối lại khi buổi live kết thúc hay khi người trực bấm Ngắt', async () => {
+      drop({ ended: true });
+      await settle(false, 1000);
+      await Bun.sleep(2500);
+      expect(await tiktok()).toMatchObject({ connected: false, connecting: false, droppedAt: null, endedAt: expect.any(Number) });
+
+      await rpc('live.connect', { username: 'kenh_thu' });
+      drop();
+      await settle(false, 1000);
+      await rpc('live.disconnect');
+      await Bun.sleep(2500);
+      expect(await tiktok()).toMatchObject({ connected: false, connecting: false });
+    }, 10000);
+  });
 });

@@ -50,6 +50,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | Sự kiện | Kết quả | Điểm bút |
 | :--- | :--- | :---: |
 | Bình luận điều mong, ví dụ "xin chữ thi đỗ", "cầu bình an", "xin chữ Nhẫn" | Một chữ trên giấy đỏ trơn. Mỗi người một lượt miễn phí trong 10 phút | `+10` |
+| Bình luận xin đích danh một chữ, ví dụ "xin chữ Tú", "xin chữ Bình An", "xin chữ Nguyễn", "xin nisa", hoặc chỉ gõ "Tú ạ" | Đúng chữ đó: chữ Hán nếu có trong kho (`lib/name-words.cjs`), không thì chữ quốc ngữ. Từ tục và từ xúc phạm không được viết | `+10` |
 | Bình luận xin chữ lập trình, ví dụ "Em code Java, xin chữ final", "Dev Python xin chữ khai báo hàm", "xin chữ vòng lặp for", "xin chữ if else" | Chữ lập trình của ngôn ngữ đó, tính như một lượt miễn phí | `+10` |
 | Quà từ 1 xu | Chữ trên giấy viền vàng, được viết trước lượt miễn phí | `+20` / xu |
 | Quà từ 5 xu | Giấy rắc vàng | `+20` / xu, từ 10 xu là `+30` / xu |
@@ -93,6 +94,22 @@ Nhạc nền là `public/assets/nhac/nhac-tet.mp3`, bản nhạc Tết không l�
 
 Muốn dùng bài khác thì chép file mp3 đè lên file đó rồi tải lại trang. Chỉ dùng bài mà bạn có quyền phát trên live, vì TikTok có thể tắt tiếng buổi live dùng nhạc có bản quyền.
 
+## Lọc bình luận và khóa nick
+
+Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](https://www.tiktok.com/community-guidelines), vì người phát live chịu trách nhiệm cả về những gì công cụ hiện và đọc lên. Danh sách từ nằm trong `lib/moderation.cjs`.
+
+| Loại | Xử lý |
+| :--- | :--- |
+| Lời tục, tình dục; chửi bới, xúc phạm; thù ghét, kỳ thị; đe dọa | Không viết, không đọc, và khóa nick ngay từ lần đầu |
+| Quảng cáo cờ bạc, hàng cấm, lừa đảo; từ có nhiều nghĩa như "vl" | Bỏ qua bình luận, không khóa. "Xin chữ cho chồng bỏ lô đề" vẫn được chữ |
+| Link, số điện thoại | Vẫn cho chữ nhưng không hiện, không đọc bình luận |
+| Lời tuyệt vọng, kể cả khi kèm lời tục | Không khóa, báo người trực live |
+
+- Nick bị khóa thì bình luận, tim, follow không còn tác dụng và tên không lên bảng vàng. Quà của họ vẫn được cảm ơn và viết một chữ chung, vì họ đã trả tiền.
+- Xem, khóa tay và mở khóa ở trang quản trị, mục **Nick bị khóa**. Danh sách lưu trong `data/nick-bi-khoa.json`, giữ qua các buổi live.
+- Chủ kênh không bị khóa. Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
+- Phần mềm chỉ đọc được phòng live, không đuổi được người khỏi phòng. Việc đó làm trong ứng dụng TikTok: bấm vào bình luận hoặc tên người đó rồi chọn **Chặn**, hoặc thêm từ khóa trong **Cài đặt bình luận** của phòng live.
+
 ## JSON-RPC 2.0 (`POST /rpc`, `ws://localhost:3000/ws`)
 
 ```bash
@@ -109,6 +126,7 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
 - `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
 
 ## File bình luận theo buổi (`data/binh-luan/`)
@@ -127,6 +145,8 @@ Muốn cải thiện live thì lọc cột **Live hiểu** lấy `Không rõ xin
 Đang live mà mở file bằng Excel thì file bị khóa; đóng Excel lại, server tự ghi bù những dòng còn thiếu. File có tên người xem nên nằm trong `data/`, không lên git.
 
 ## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)
+
+Đang live mà rớt kết nối TikTok thì server tự nối lại sau 2 giây, rồi thưa dần tới mỗi phút, trong 30 phút. Buổi live kết thúc hoặc bấm **Ngắt** thì không nối lại.
 
 Khi đã kết nối một phòng live, server tự ghi mọi sự kiện vào SQLite để phân tích sau. Dữ liệu giả lập và lệnh gọi qua RPC không được ghi.
 
@@ -155,6 +175,8 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
 │   ├── read-aloud.cjs            # Đọc bình luận: phiên âm và lọc trước khi đọc to
+│   ├── moderation.cjs            # Lời nào bị lọc, lời nào khóa nick
+│   ├── block-list.cjs            # Danh sách nick bị khóa
 │   ├── viewer-voice.cjs          # Chọn giọng nữ, nam theo tên người xem
 │   ├── thanks.cjs                # Lời cảm ơn quà và tim, tên quà tiếng Việt
 │   ├── announcements.cjs         # Lời với cả phòng: chữ tặng chung và thơ lục bát

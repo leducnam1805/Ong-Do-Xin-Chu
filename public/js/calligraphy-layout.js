@@ -56,6 +56,13 @@ function layoutLatin(text, glyphs, width, height) {
   });
 }
 
+/** Chữ quốc ngữ có dấu chồng trên chữ hoa và dấu nặng dưới chân, nên thu nhỏ một chút để dấu không ra ngoài giấy. */
+function layoutVietnamese(text, glyphs, width, height) {
+  return layoutLatin(text, glyphs, width * 0.94, height * 0.84).map((glyph) => (
+    { ...glyph, x: glyph.x + width * 0.03, y: glyph.y + height * 0.13 }));
+}
+
 export function layoutWork(work, { han, latin }, width, height) {
+  if (work.kind === 'latin') return layoutVietnamese(work.name, latin, width, height);
   return work.kind === 'code' ? layoutLatin(work.name, latin, width, height) : layoutHan(work.han, han, width, height);
 }

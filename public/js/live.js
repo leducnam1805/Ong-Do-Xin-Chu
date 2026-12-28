@@ -112,7 +112,7 @@ function hangWork(event) {
 }
 
 /** Bức bốn chữ và chữ lập trình dài chiếm hai chỗ trên dây. */
-const isWide = (work) => (work.kind === 'code' ? work.name.length > 4 : [...work.han].length === 4);
+const isWide = (work) => (work.kind ? work.name.length > 4 : [...work.han].length === 4);
 
 function renderHanging() {
   let room = 5;
@@ -121,7 +121,7 @@ function renderHanging() {
     const node = el('div', 'hung');
     node.dataset.tier = item.tier;
     const code = item.kind === 'code';
-    const [w, h] = isWide(item) ? [400, 200] : code ? [120, 100] : [item.han.length * 100, 100];
+    const [w, h] = isWide(item) ? [400, 200] : item.kind ? [120, 100] : [item.han.length * 100, 100];
     const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     drawing.setAttribute('viewBox', `0 0 ${w} ${h}`);
     drawStaticWork(drawing, item, glyphs, w, h, '#1c0f0b');
@@ -201,7 +201,7 @@ function resetEasel(event) {
   writer.clear();
   easel.classList.remove('named', 'sealed', 'hanging', 'busy');
   easel.dataset.tier = event?.tier ?? 0;
-  easel.dataset.size = event?.work?.kind === 'code' ? 'code' : event?.work?.size ?? 1;
+  easel.dataset.size = event?.work?.kind ? 'code' : event?.work?.size ?? 1;
   const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500], code: [2000, 760] }[easel.dataset.size];
   $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
 }
@@ -277,7 +277,8 @@ async function perform(event) {
   $('master').classList.remove('nod');
   if (event.work) {
     $('master').classList.add('writing');
-    $('workName').textContent = event.work.kind === 'code' ? event.work.lang : event.work.name;
+    // Chữ quốc ngữ đã tự đọc được, không cần chú tên bên dưới.
+    $('workName').textContent = { code: event.work.lang, latin: '' }[event.work.kind] ?? event.work.name;
     // Quà từ 20 xu: chữ lập trình có thêm một dòng ví dụ, thay cho bức hai hay bốn chữ.
     $('workExample').textContent = event.tier >= 3 ? event.work.example ?? '' : '';
     $('workUser').textContent = event.practice ? '' : `Tặng ${event.user}`;
@@ -567,7 +568,7 @@ $('btnAsk').addEventListener('click', async () => {
     user: tester().user, uniqueId: `thu.${Date.now()}`, comment: $('inputComment').value
   });
   $('askHint').textContent = reply.error?.message ||
-    (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
+    reply.result?.refused || (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
 });
 $('btnClearAttention').addEventListener('click', () => {
   $('attentionList').replaceChildren();

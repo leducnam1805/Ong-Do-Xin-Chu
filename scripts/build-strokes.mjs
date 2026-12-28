@@ -1,6 +1,6 @@
 /**
  * Tạo public/assets/han/strokes.json từ gói hanzi-writer-data cho các chữ có trong kho.
- * Chạy lại sau khi thêm chữ vào lib/calligraphy.cjs:
+ * Chạy lại sau khi thêm chữ vào lib/calligraphy.cjs hoặc lib/name-words.cjs:
  *   bun install --no-save hanzi-writer-data@2.0.1 && node scripts/build-strokes.mjs
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { WORKS } = require('../lib/calligraphy.cjs');
+const { NAME_WORDS, COMPOUND_WORDS } = require('../lib/name-words.cjs');
 const SEAL = '吉'; // chữ trên con dấu
 const load = (char) => JSON.parse(readFileSync(require.resolve(`hanzi-writer-data/${char}.json`), 'utf8'));
 
@@ -24,7 +25,7 @@ function doubleHappiness() {
 }
 
 const out = {};
-for (const char of new Set([...WORKS.flatMap((work) => [...work.han]), SEAL])) {
+for (const char of new Set([...[...WORKS, ...NAME_WORDS, ...COMPOUND_WORDS].flatMap((work) => [...work.han]), SEAL])) {
   const { strokes, medians } = char === '囍' ? doubleHappiness() : load(char);
   out[char] = { strokes, medians };
 }

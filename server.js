@@ -5,11 +5,13 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const cors = require('cors');
 const { WebSocketServer } = require('ws');
-const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
+const { TikTokLiveConnection, WebcastEvent, ControlEvent, ControlAction } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
-const { LiveHistory } = require('./lib/live-history.cjs');
+const { LiveHistory, eventTime } = require('./lib/live-history.cjs');
 const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
-const { composeAsk, composeReading } = require('./lib/read-aloud.cjs');
+const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs');
+const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
+const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { CommentFiles } = require('./lib/comment-files.cjs');
@@ -21,6 +23,7 @@ const TTS_CACHE_DIR = path.join(DATA_DIR, 'tts-cache');
 const STATE_FILE = path.join(DATA_DIR, 'session-state.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'live-history.sqlite');
 const COMMENT_DIR = path.join(DATA_DIR, 'binh-luan');
+const BLOCKED_FILE = path.join(DATA_DIR, 'nick-bi-khoa.json');
 
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
 
@@ -223,7 +226,10 @@ const DEFAULT_STATE = {
     username: '',
     roomId: null,
     viewerCount: 0,
-    lastError: null
+    lastError: null,
+    connectedAt: null, // lúc nối được gần nhất
+    droppedAt: null,   // lúc rớt giữa buổi; còn giá trị nghĩa là chưa nối lại được
+    endedAt: null      // lúc TikTok báo buổi live kết thúc
   }
 };
 
@@ -267,10 +273,13 @@ function saveState() {
   }, 1200);
 }
 
+const blockList = new BlockList(BLOCKED_FILE);
+
 const HONORS = ['Trạng nguyên', 'Bảng nhãn', 'Thám hoa'];
 
 function getLeaderboard(limit = 6) {
   return Object.values(state.scholars)
+    .filter((s) => !blockList.has(s))
     .sort((a, b) => b.points - a.points)
     .slice(0, limit)
     .map((s, index) => ({
@@ -282,7 +291,7 @@ function getLeaderboard(limit = 6) {
       points: s.points
     }));
 }
-// Bộ lọc chặn ký tự lạ (Cuneiform 𒐫, Zalgo, Braille, ký tự spam) & từ ngữ phản cảm
+// Ký tự lạ (Cuneiform 𒐫, Zalgo, Braille, ký tự spam). Từ ngữ phản cảm nằm trong lib/moderation.cjs.
 const WEIRD_SPAM_RE = /[\u{12000}-\u{1254F}\uFDFD\u2800-\u28FF\u2580-\u259F]|[\u0300-\u036F]{3,}/u;
 const BRACKET_EMOTE_RE = /\[[^\]]{1,24}\]/g;
 const ALLOWED_VI_TEXT_RE = /[^0-9a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ\s.,!?]/g;
@@ -290,14 +299,12 @@ const ALLOWED_VI_NAME_RE = /[^0-9a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâã�
 // Lời xin chữ lập trình giữ thêm ký hiệu như "=>", "C++". Trang live chỉ hiện nó bằng textContent.
 const ALLOWED_CODE_TEXT_RE = /[^\x20-\x7EÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]/g;
 const VI_LETTER_RE = /[a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]/g;
-const BAD_WORDS_RE = /(đá dái|địt|lồn|cặc|đm|vcl|vl|yamate|i cư|lừa đảo|lừa à|te-le gram|telegram|bố là trùm)/i;
 
 function isBlockedSpamOrToxic(raw) {
   if (!raw) return true;
   const s = String(raw);
   if (WEIRD_SPAM_RE.test(s)) return true;
-  if (BAD_WORDS_RE.test(s)) return true;
-  return false;
+  return Boolean(moderate(s));
 }
 
 function sanitizeUserName(rawName) {
@@ -311,7 +318,7 @@ function sanitizeUserName(rawName) {
     .trim()
     .slice(0, 26);
 
-  if (!normalized || BAD_WORDS_RE.test(normalized)) {
+  if (!normalized || moderate(rawName)) {
     return 'Sĩ Tử Hữu Duyên';
   }
   const letters = normalized.match(VI_LETTER_RE) || [];
@@ -334,7 +341,7 @@ function sanitizeWishText(rawWish) {
     .replace(/^[.,!?\s-]+|[.,!?\s-]+$/g, '')
     .slice(0, 120);
 
-  if (!cleaned || BAD_WORDS_RE.test(cleaned)) return '';
+  if (!cleaned || moderate(cleaned)) return '';
   const letters = cleaned.match(VI_LETTER_RE) || [];
   if (letters.length < 2) return '';
   return cleaned;
@@ -342,6 +349,7 @@ function sanitizeWishText(rawWish) {
 
 /** Lời mong để hiện trong bong bóng của người xin và lưu lại cho lượt quà sau. */
 function presentWish(raw, wish) {
+  if (hasContact(raw)) return ''; // không phơi link, số điện thoại lên màn hình
   if (wish?.group !== 'code') return sanitizeWishText(raw);
   const cleaned = String(raw || '').normalize('NFC').replace(ALLOWED_CODE_TEXT_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
   return isBlockedSpamOrToxic(cleaned) ? '' : cleaned;
@@ -626,18 +634,38 @@ const commentCooldownMap = new Map();
 
 /** Ông đồ hiểu một bình luận thế nào. File bình luận cũng dùng hàm này, nên ghi đúng điều live đã hiểu. */
 function understandComment(raw) {
-  if (isBlockedSpamOrToxic(raw)) return { blocked: true, wish: null };
+  // Người đang tuyệt vọng có thể văng tục. Họ cần được hỏi han, không bị khóa.
+  const distress = isInDistress(raw);
+  if (isBlockedSpamOrToxic(raw)) return { blocked: true, distress, moderation: distress ? null : moderate(raw), wish: null };
   const clean = sanitizeWishText(raw);
   const wish = readWish(clean, raw);
-  return { clean, distress: isInDistress(clean), wish, shown: wish ? presentWish(raw, wish) : '' };
+  return { clean, distress, wish, shown: wish ? presentWish(raw, wish) : '' };
 }
 
-function parseViewerComment(commentText, user, uniqueId, avatar, { live = false } = {}) {
+/** Khóa người vừa nhập lời vi phạm. Chủ kênh thì không, để khỏi tự khóa mình khi thử. */
+function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
+  if (uniqueId && uniqueId.toLowerCase() === state.tiktok.username.toLowerCase()) return;
+  if (blockList.has({ uniqueId, userId })) return;
+  const locked = blockList.lock({ uniqueId, userId, name: user, reason, comment, at });
+  if (!locked) return;
+  lastWishes.delete(userKey(sanitizeUserName(user), uniqueId));
+  console.log(`[Khóa nick] @${locked.uniqueId}: ${reason}`);
+  broadcastNotification('ongdo.state', getPublicState());
+}
+
+function parseViewerComment(commentText, user, uniqueId, avatar, { live = false, userId = '', at } = {}) {
   const raw = String(commentText || '').trim();
-  const { clean, distress, wish, shown: comment } = understandComment(raw);
+  const { distress, moderation, wish, shown: comment } = understandComment(raw);
   if (distress) {
-    broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: clean });
+    broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: raw.slice(0, 200) });
   }
+  if (moderation) {
+    const lock = moderation.action === 'lock';
+    if (live && lock) lockViewer({ user, uniqueId, userId, comment: raw, reason: moderation.label, at });
+    // Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
+    return live ? null : { refused: `${moderation.label}: ${lock ? 'người xem thật sẽ bị khóa nick' : 'chỉ bỏ qua bình luận, không khóa nick'}.` };
+  }
+  if (blockList.has({ uniqueId, userId })) return null;
   if (!wish) return null;
 
   const key = userKey(sanitizeUserName(user), uniqueId);
@@ -721,7 +749,7 @@ function isNewMessage(data) {
   if (seenMessages.size > 5000) seenMessages.delete(seenMessages.values().next().value);
   return true;
 }
-const commentFiles = new CommentFiles(COMMENT_DIR, understandComment);
+const commentFiles = new CommentFiles(COMMENT_DIR, understandComment, { isLocked: (uniqueId) => blockList.has({ uniqueId }) });
 const liveHistory = new LiveHistory(HISTORY_FILE, { onComment: () => commentFiles.schedule() });
 commentFiles.start(liveHistory);
 
@@ -761,10 +789,57 @@ function extractUserFromEvent(data) {
     u.avatarMedium?.urlList?.[0] ||
     data?.profilePictureUrl ||
     '';
-  return { user, uniqueId, avatar };
+  const userId = u.id && String(u.id) !== '0' ? String(u.id) : '';
+  return { user, uniqueId, avatar, userId };
 }
 
-async function connectTikTokLive(usernameOrUrl) {
+// Rớt kết nối giữa buổi thì tự nối lại, thưa dần; quá 30 phút vẫn không được thì thôi.
+const RECONNECT_DELAYS_MS = [2000, 5000, 10000, 20000, 30000, 60000];
+const RECONNECT_LIMIT_MS = 30 * 60 * 1000;
+let reconnectTimer = null;
+let reconnectTurn = 0; // đổi mỗi khi người trực live bấm Kết nối hoặc Ngắt, để lượt tự nối cũ dừng lại
+
+function cancelReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  return ++reconnectTurn;
+}
+
+function scheduleReconnect(channel, attempt = 0, since = Date.now()) {
+  cancelReconnect();
+  if (Date.now() - since > RECONNECT_LIMIT_MS) {
+    console.warn(`[TikTok Live] Đã thôi tự nối lại @${channel}, hãy bấm Kết nối.`);
+    return;
+  }
+  const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)];
+  state.tiktok.connecting = true;
+  console.log(`[TikTok Live] Tự nối lại @${channel} sau ${delay / 1000} giây`);
+  broadcastNotification('ongdo.state', getPublicState());
+  reconnectTimer = setTimeout(async () => {
+    const connecting = connectTikTokLive(channel, state.tiktok.droppedAt);
+    const turn = reconnectTurn;
+    try {
+      await connecting;
+    } catch (err) {
+      console.warn(`[TikTok Live] Chưa nối lại được @${channel}:`, err.message);
+      if (turn === reconnectTurn) scheduleReconnect(channel, attempt + 1, since);
+    }
+  }, delay);
+}
+
+/** Lý do không nối được, nói cho người trực live hiểu. Câu gốc nằm ở cửa sổ server. */
+function connectErrorText(err) {
+  const text = `${err?.name || ''} ${err?.message || err || ''}`;
+  if (/offline|isn't online/i.test(text)) return 'Kênh này chưa phát live.';
+  if (/RateLimit|too many connections/i.test(text)) return 'Đã nối quá nhiều lần, hãy chờ vài phút rồi thử lại.';
+  if (/Room ?ID|SIGI_STATE|LiveRoom/i.test(text)) return 'Không tìm thấy phòng live. Hãy kiểm tra tên kênh và xem kênh có đang phát live không.';
+  if (/timed? ?out|ENOTFOUND|ECONN|EAI_AGAIN|Failed to connect|Unable to connect|fetch failed/i.test(text)) return 'Không tới được TikTok. Hãy kiểm tra mạng rồi thử lại.';
+  return err?.message || 'Không thể kết nối phòng Live (kiểm tra tài khoản đang phát Live chưa)';
+}
+
+/** @param {number|null} droppedAt lúc rớt, khi đây là lượt tự nối lại */
+async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
+  cancelReconnect();
   const cleanUser = await resolveTikTokUsername(usernameOrUrl);
   if (!cleanUser) {
     throw new Error('Không tìm thấy @username hợp lệ từ dữ liệu nhập vào');
@@ -772,10 +847,11 @@ async function connectTikTokLive(usernameOrUrl) {
 
   finishAllGiftStreaks();
   if (tiktokConn) {
+    const previous = tiktokConn;
+    tiktokConn = null; // bỏ trước khi đóng, để việc đóng này không bị coi là rớt kết nối
     try {
-      await tiktokConn.disconnect();
+      await previous.disconnect();
     } catch (_) {}
-    tiktokConn = null;
   }
   // A reconnect starts a new streak session; never carry cumulative counts
   // across rooms/connections even if TikTok reuses a group ID.
@@ -788,7 +864,10 @@ async function connectTikTokLive(usernameOrUrl) {
     username: cleanUser,
     roomId: null,
     viewerCount: 0,
-    lastError: null
+    lastError: null,
+    connectedAt: null,
+    droppedAt,
+    endedAt: null
   };
   broadcastNotification('ongdo.state', getPublicState());
 
@@ -814,17 +893,28 @@ async function connectTikTokLive(usernameOrUrl) {
     state.tiktok.connecting = false;
     state.tiktok.roomId = roomState?.roomId || tiktokConn?.roomId || null;
     state.tiktok.lastError = null;
+    state.tiktok.connectedAt = Date.now();
+    state.tiktok.droppedAt = null;
     console.log(`[TikTok Live] Đã kết nối phòng @${cleanUser} (roomId: ${state.tiktok.roomId})`);
     broadcastNotification('ongdo.state', getPublicState());
   });
 
-  connection.on(ControlEvent.DISCONNECTED, () => {
+  let ended = false;
+  connection.on(WebcastEvent.STREAM_END, ({ action } = {}) => {
+    ended = action === ControlAction.CONTROL_ACTION_STREAM_ENDED;
+  });
+
+  connection.on(ControlEvent.DISCONNECTED, ({ code, reason } = {}) => {
     if (!isCurrentConnection()) return;
+    const dropped = state.tiktok.connected && !ended;
     giftComboTracker.clear();
     state.tiktok.connected = false;
     state.tiktok.connecting = false;
-    console.log(`[TikTok Live] Đã ngắt kết nối @${cleanUser}`);
-    broadcastNotification('ongdo.state', getPublicState());
+    console.log(`[TikTok Live] ${ended ? 'Buổi live đã kết thúc' : 'Mất kết nối'} @${cleanUser} (mã ${code ?? 'không rõ'}${reason ? `, ${reason}` : ''})`);
+    if (ended) state.tiktok.endedAt = Date.now();
+    if (dropped) state.tiktok.droppedAt = Date.now();
+    if (dropped) scheduleReconnect(cleanUser);
+    else broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(ControlEvent.ERROR, (err) => {
@@ -845,29 +935,32 @@ async function connectTikTokLive(usernameOrUrl) {
 
   connection.on(WebcastEvent.MEMBER, (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
+    if (blockList.has({ uniqueId, userId })) return;
     recordScholar(user, uniqueId, avatar, 1);
     broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
     const commentText = data?.content || data?.comment || '';
     console.log(`[TikTok Chat] ${user}: ${commentText}`);
-    parseViewerComment(commentText, user, uniqueId, avatar, { live: true });
+    parseViewerComment(commentText, user, uniqueId, avatar, { live: true, userId, at: eventTime(data, Date.now()) });
   });
 
   connection.on(WebcastEvent.LIKE, (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
+    if (blockList.has({ uniqueId, userId })) return;
     const likeCount = Math.min(15, Math.max(1, Number(data?.count ?? data?.likeCount ?? 1)));
     Rituals.grindInk({ user, uniqueId, avatar, count: likeCount });
   });
 
   const handleSocialEvent = (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
+    if (blockList.has({ uniqueId, userId })) return;
     Rituals.beatDrum({ user, uniqueId, avatar });
   };
   connection.on(WebcastEvent.FOLLOW, handleSocialEvent);
@@ -929,7 +1022,8 @@ async function connectTikTokLive(usernameOrUrl) {
     broadcastNotification('ongdo.state', getPublicState());
     return state.tiktok;
   } catch (err) {
-    const message = err?.message || 'Không thể kết nối phòng Live (kiểm tra tài khoản đang phát Live chưa)';
+    console.warn(`[TikTok Live] Không nối được @${cleanUser}:`, err?.message || err);
+    const message = connectErrorText(err);
     if (isCurrentConnection()) {
       giftComboTracker.clear();
       state.tiktok.connected = false;
@@ -942,17 +1036,19 @@ async function connectTikTokLive(usernameOrUrl) {
 }
 
 function disconnectTikTokLive() {
+  cancelReconnect();
   finishAllGiftStreaks();
   if (tiktokConn) {
-    try {
-      tiktokConn.disconnect();
-    } catch (_) {}
+    const previous = tiktokConn;
     tiktokConn = null;
+    previous.disconnect().catch(() => {});
   }
   giftComboTracker.clear();
   state.tiktok.connected = false;
   state.tiktok.connecting = false;
   state.tiktok.viewerCount = 0;
+  state.tiktok.lastError = null;
+  state.tiktok.droppedAt = null;
   broadcastNotification('ongdo.state', getPublicState());
   return state.tiktok;
 }
@@ -1026,6 +1122,18 @@ async function handleRpcCall(method, params = {}) {
       return Rituals.newSession(state.tiktok.roomId ? String(state.tiktok.roomId) : null);
     case 'ongdo.comment':
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
+    case 'ongdo.blockedUsers':
+      return blockList.users;
+    case 'ongdo.lockUser': {
+      const uniqueId = await resolveTikTokUsername(params.uniqueId);
+      if (!/^[\w.]+$/.test(uniqueId)) throw new Error('Tên tài khoản chỉ gồm chữ không dấu, số, dấu chấm và gạch dưới');
+      lockViewer({ user: '', uniqueId, reason: CATEGORIES.manual });
+      return blockList.users;
+    }
+    case 'ongdo.unlockUser':
+      blockList.unlock(params.uniqueId);
+      broadcastNotification('ongdo.state', getPublicState());
+      return blockList.users;
     case 'ongdo.speak': {
       const res = await zeroTts.synthesize(params.text, params.voice, params.pace);
       if (res.ok && params.broadcast !== false) {
