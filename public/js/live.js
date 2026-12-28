@@ -220,17 +220,21 @@ async function speak(event, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_W
 async function perform(event) {
   const plan = planTurn(event, queue.freeWaiting);
   const quick = plan.mode === 'quick';
-  // Mỗi lượt có thể có hai câu: câu mở (đọc bình luận, lời với cả phòng) nói trong lúc viết,
-  // và lời tặng nói khi nét cuối khô. Máy tạo giọng lần lượt, theo đúng thứ tự sẽ đọc.
+  // Trong lúc viết có câu mở của ông đồ (cảm ơn quà, đọc hộ bình luận, lời với cả phòng) và lời người xem tự nói;
+  // nét cuối khô thì ông đồ nói lời tặng. Máy tạo giọng lần lượt, theo đúng thứ tự sẽ đọc.
   // Dùng giọng đang chọn, không dùng giọng lúc người đó vào hàng: đổi giọng thì lượt kế tiếp đổi ngay.
   const prepareVoice = (item, text) => (audio.ttsEnabled && text ? audio.fetchZeroTtsAudio(text, $('selectVoice').value || item.ttsVoice) : null);
+  // Nhịp chậm là của ông đồ, người xem nói bình thường.
+  const prepareAsk = (item) => (audio.ttsEnabled && item.ttsAsk ? audio.fetchZeroTtsAudio(item.ttsAsk, item.ttsAskVoice, 1) : null);
   const introReady = prepareVoice(event, event.ttsIntro);
-  const giftReady = Promise.resolve(introReady).then(() => prepareVoice(event, event.ttsText));
+  const askReady = Promise.resolve(introReady).then(() => prepareAsk(event));
+  const giftReady = askReady.then(() => prepareVoice(event, event.ttsText));
   // Xong thì tạo luôn hai câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
   giftReady.then(async () => {
     const [next] = queue.upcoming(1);
     if (!next) return;
     await prepareVoice(next, next.ttsIntro);
+    await prepareAsk(next);
     await prepareVoice(next, next.ttsText);
   });
   const begun = performance.now();
@@ -257,9 +261,11 @@ async function perform(event) {
     : event.coins ? `Cảm ơn ${event.user} đã tặng ${event.giftLabel}. Để lão mài mực.`
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
   // Lời với cả phòng có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
-  const introduced = event.ttsIntro
-    ? speak(event, event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000)
-    : null;
+  const sayOpening = async () => {
+    if (event.ttsIntro) await speak(event, event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000);
+    if (event.ttsAsk) await speak(event, event.ttsAsk, askReady, 3000);
+  };
+  const introduced = event.ttsIntro || event.ttsAsk ? sayOpening() : null;
 
   await until(plan.prepare);
   visitor.classList.add('bowing');

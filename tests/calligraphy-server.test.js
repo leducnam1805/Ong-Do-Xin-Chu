@@ -184,6 +184,30 @@ describe('Sân chữ trong một buổi live', () => {
     expect(Number(said[0].ttsText.match(/(\d+) tim/)[1])).toBeGreaterThanOrEqual(150);
   });
 
+  it('tên rõ nam nữ thì người xem tự nói bình luận, không thì ông đồ đọc hộ', async () => {
+    const ask = async (user, params = {}) => {
+      await rpc('ongdo.gift', { user, uniqueId: `giong.${user}`, comment: 'Mong gia đình bình an', giftName: 'Rose', coins: 1, ...params });
+      return waitFor(() => turnsOf(user).at(-1));
+    };
+    const woman = await ask('Ngọc Lan');
+    expect(woman).toMatchObject({ ttsAsk: 'Mong gia đình bình an.', ttsVoice: 'huuduc' });
+    expect(['baotrang', 'hamy', 'kimoanh', 'maichi']).toContain(woman.ttsAskVoice);
+    expect(woman.ttsIntro).toBe('Lão cảm ơn Ngọc Lan đã tặng bông hồng.');
+    for (let i = 0; i < 5; i++) {
+      const seen = turnsOf('Ngọc Lan').length;
+      await ask('Ngọc Lan');
+      expect((await waitFor(() => turnsOf('Ngọc Lan')[seen])).ttsAskVoice).toBe(woman.ttsAskVoice); // giữ giọng cả buổi
+    }
+    await rpc('ongdo.updateSettings', { viewerVoicesOff: ['giahuy', 'nhatphong', 'quangminh'] });
+    expect((await ask('Văn Hùng')).ttsAskVoice).toBe('tiendat');
+    const unclear = await ask('Minh Anh');
+    expect(unclear.ttsAsk).toBe('');
+    expect(unclear.ttsIntro).toContain('Minh Anh nhắn lão');
+    await rpc('ongdo.updateSettings', { viewerVoiceOn: false });
+    expect((await ask('Thu Hương')).ttsAsk).toBe('');
+    await rpc('ongdo.updateSettings', { viewerVoiceOn: true, viewerVoicesOff: [] });
+  });
+
   it('đổi giọng và nhịp đọc khi server đang chạy, xóa nhịp thì về mặc định', async () => {
     const save = async (params) => (await rpc('ongdo.updateSettings', params)).result.tts;
     expect(await save({ ttsVoice: 'giong_khac', ttsPace: 0.87 })).toMatchObject({ voice: 'giong_khac', pace: 0.87 });

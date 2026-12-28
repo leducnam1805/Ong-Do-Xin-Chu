@@ -320,12 +320,12 @@ class InkAudioEngine {
     this.processTtsQueue();
   }
 
-  async fetchZeroTtsAudio(text, voice = 'huuduc') {
+  async fetchZeroTtsAudio(text, voice = 'huuduc', pace) {
     try {
       const res = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, voice })
+        body: JSON.stringify({ text, voice, pace })
       });
       const data = await res.json();
       if (data && data.ok && data.url) {

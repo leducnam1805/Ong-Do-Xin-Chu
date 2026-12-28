@@ -116,6 +116,11 @@
     .field output { color: var(--gold-light); }
     input[type="range"] { padding: 0; accent-color: var(--gold); }
     .ends { display: flex; justify-content: space-between; font-size: 13px; font-weight: 400; color: var(--muted); }
+    .check { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+    .check input { width: 18px; height: 18px; accent-color: var(--gold); }
+    .voice-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; font-size: 14px; }
+    .voice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; }
+    .voice-row .btn { padding: 7px 14px; }
     .note { min-height: 20px; font-size: 13px; color: var(--muted); }
     .action-grid {
       display: grid;
@@ -170,7 +175,7 @@
       <section class="card">
         <h2>Thử như người xem</h2>
         <div class="row">
-          <input type="text" id="rpcUser" value="Minh" aria-label="Tên người xem" />
+          <input type="text" id="rpcUser" value="Ngọc Lan" aria-label="Tên người xem" />
           <input type="text" id="rpcComment" value="Con xin chữ thi đỗ đại học" aria-label="Bình luận" />
         </div>
         <div class="action-grid">
@@ -210,6 +215,14 @@
       </section>
 
       <section class="card">
+        <h2>Giọng người xem</h2>
+        <p class="note">Tên rõ là nữ hay nam thì mỗi người được chọn ngẫu nhiên một giọng trong nhóm và giữ giọng đó cả buổi. Tên không rõ, như "Minh" hay tên shop, thì ông đồ đọc hộ.</p>
+        <label class="check"><input type="checkbox" id="viewerVoiceOn" /> Đọc bình luận bằng giọng theo tên</label>
+        <div class="voice-groups">
+          <div><b>Nữ</b><div id="voicesFemale"></div></div>
+          <div><b>Nam</b><div id="voicesMale"></div></div>
+        </div>
+        <p class="note" id="viewerVoiceNote" role="status"></p>
         <h2>Phản hồi JSON-RPC</h2>
         <pre id="rpcOutput">Chưa gửi lệnh nào.</pre>
       </section>
@@ -302,6 +315,54 @@
     $('btnPreview').onclick = () => speak(false);
     $('btnSpeak').onclick = () => speak(true);
 
+    // Giọng người xem: đổi là lưu ngay. Giọng ông đồ đang dùng không nằm trong danh sách.
+    let viewerVoicesShown = '';
+    function renderViewerVoices({ tts, settings }) {
+      $('viewerVoiceOn').checked = settings.viewerVoiceOn;
+      const signature = JSON.stringify([tts.voices, tts.voice, settings.viewerVoicesOff]);
+      if (signature === viewerVoicesShown) return;
+      viewerVoicesShown = signature;
+      for (const [id, group] of [['voicesFemale', tts.groups.female], ['voicesMale', tts.groups.male]]) {
+        const voices = group.filter((voice) => tts.voices.includes(voice) && voice !== tts.voice && voice !== tts.defaultVoice);
+        $(id).replaceChildren(...voices.map((voice) => {
+          const row = document.createElement('div');
+          row.className = 'voice-row';
+          const label = document.createElement('label');
+          label.className = 'check';
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.checked = !settings.viewerVoicesOff.includes(voice);
+          box.onchange = () => saveViewerVoice({
+            viewerVoicesOff: box.checked ? settings.viewerVoicesOff.filter((item) => item !== voice) : [...settings.viewerVoicesOff, voice]
+          });
+          label.append(box, voice);
+          const listen = document.createElement('button');
+          listen.className = 'btn';
+          listen.textContent = 'Nghe';
+          listen.setAttribute('aria-label', `Nghe thử giọng ${voice}`);
+          listen.onclick = () => listenTo(voice);
+          row.append(label, listen);
+          return row;
+        }));
+        if (!voices.length) $(id).textContent = 'Chưa có giọng nào.';
+      }
+    }
+    async function saveViewerVoice(settings) {
+      const data = await sendRpc('ongdo.updateSettings', settings).catch((err) => ({ error: err }));
+      if (data.result) renderViewerVoices(data.result);
+      $('viewerVoiceNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : 'Đã lưu, dùng cho người xin chữ kế tiếp.';
+    }
+    $('viewerVoiceOn').onchange = () => saveViewerVoice({ viewerVoiceOn: $('viewerVoiceOn').checked });
+    async function listenTo(voice) {
+      $('viewerVoiceNote').textContent = 'Đang tạo tiếng, câu mới mất vài giây.';
+      const { result } = await sendRpc('ongdo.speak', { text: $('rpcComment').value, voice, pace: 1, broadcast: false })
+        .catch((err) => ({ result: { error: err.message } }));
+      $('viewerVoiceNote').textContent = result?.url ? 'Đang phát ở trang này.' : `Chưa đọc được: ${result?.error || 'server không trả lời'}`;
+      if (!result?.url) return;
+      $('preview').src = result.url;
+      $('preview').play().catch(() => {});
+    }
+
     async function refreshStatus() {
       const st = await fetch('/api/state').then((res) => res.json());
       $('statusBanner').textContent = [
@@ -312,6 +373,7 @@
       ].join(' · ');
       voiceState = st;
       renderVoice();
+      renderViewerVoices(st);
     }
     refreshStatus();
     setInterval(refreshStatus, 4000);

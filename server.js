@@ -9,7 +9,8 @@ const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-liv
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
 const { LiveHistory } = require('./lib/live-history.cjs');
 const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
-const { composeReading } = require('./lib/read-aloud.cjs');
+const { composeAsk, composeReading } = require('./lib/read-aloud.cjs');
+const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 
@@ -152,6 +153,7 @@ class ZeroTTSManager {
       voices: this.voices,
       pace: currentPace(),
       defaultVoice: DEFAULT_VOICE,
+      groups: VOICE_GROUPS,
       defaultPace: DEFAULT_PACE,
       model: this.model
     };
@@ -206,6 +208,8 @@ const DEFAULT_STATE = {
   settings: {
     ttsEnabled: true,
     ttsVoice: DEFAULT_VOICE,
+    viewerVoiceOn: true,        // tên rõ nữ, nam thì người xem tự nói bình luận
+    viewerVoicesOff: [],        // giọng không dùng cho người xem
     bgMusicEnabled: true,
     sfxEnabled: true,
     autoSim: false,
@@ -442,6 +446,25 @@ function showGift({ key, user, uniqueId, avatar, giftName, coins }) {
   });
 }
 
+let lastViewerVoice = '';
+
+/**
+ * Giọng của người xem theo tên, giữ nguyên trong cả buổi. Không bao giờ trùng giọng ông đồ.
+ * Rỗng khi tên không rõ, đang tắt, hoặc không còn giọng nào: ông đồ đọc hộ.
+ */
+function viewerVoice(scholar) {
+  const { viewerVoiceOn, viewerVoicesOff, ttsVoice } = state.settings;
+  if (!viewerVoiceOn) return '';
+  scholar.voice = pickVoice(scholar.name, {
+    voices: zeroTts.ready ? zeroTts.voices : undefined,
+    except: [DEFAULT_VOICE, ttsVoice, ...viewerVoicesOff],
+    current: scholar.voice,
+    previous: lastViewerVoice
+  });
+  lastViewerVoice = scholar.voice || lastViewerVoice;
+  return scholar.voice;
+}
+
 const Rituals = {
   /** Ông đồ cho một người một chữ. Bình luận là tier 0; quà đổi khổ giấy và thứ tự chờ. */
   requestCalligraphy(params = {}) {
@@ -458,9 +481,13 @@ const Rituals = {
     const blessing = pickBlessing(work, wish);
     const shownWish = wish?.distress ? '' : presentWish(params.comment, wish);
 
+    // Quà dùng lại điều mong đã nói từ trước thì không đọc lại bình luận cũ.
+    const comment = params.remembered ? '' : shownWish;
+    const askVoice = viewerVoice(scholar);
+    const ask = askVoice ? composeAsk(comment, { wish, work }) : '';
+
     const composeIntro = () => {
-      // Quà dùng lại điều mong đã nói từ trước thì không đọc lại bình luận cũ.
-      const reading = params.remembered ? '' : composeReading(scholar.name, shownWish, { wish, work });
+      const reading = ask ? '' : composeReading(scholar.name, comment, { wish, work });
       if (!coins) return reading;
       const thanks = composeGiftThanks(scholar.name, params.giftName, tier);
       return reading && `${thanks} ${reading}`.length <= 160 ? `${thanks} ${reading}` : thanks;
@@ -483,8 +510,11 @@ const Rituals = {
       points,
       blessing,
       meaning: explainWork(work, blessing),
-      // Cảm ơn quà và đọc bình luận trong lúc viết, rồi đọc lời tặng khi viết xong.
+      // Trong lúc viết: ông đồ cảm ơn quà, rồi người xem nói điều mình xin (hoặc ông đồ đọc hộ).
+      // Viết xong thì ông đồ đọc lời tặng.
       ttsIntro: composeIntro(),
+      ttsAsk: ask,
+      ttsAskVoice: ask ? askVoice : '',
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
@@ -1061,7 +1091,7 @@ app.all('/api/tts', async (req, res) => {
   if (!text) {
     return res.status(400).json({ ok: false, error: 'Thiếu nội dung text cần đọc' });
   }
-  const result = await zeroTts.synthesize(text, voice);
+  const result = await zeroTts.synthesize(text, voice, req.body?.pace || req.query?.pace);
   res.json(result);
 });
 

@@ -66,6 +66,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 - Khi có hơn 5 người chờ lượt miễn phí, ông đồ viết nhanh hơn nhưng vẫn đọc đủ ý nghĩa của chữ, mỗi lượt khoảng 12 đến 17 giây.
 - Chữ được chọn theo đúng điều người xem xin, và lời đọc luôn nói chữ đó nghĩa là gì. Với chữ lập trình, lời đọc nói từ khóa dùng để làm gì và của ngôn ngữ nào, ví dụ "để khai báo hàm trong Python".
 - Quà, tim và lượt theo dõi hiện thẻ báo ngay khi tới, không đợi tới lượt viết. Quà càng lớn thẻ càng nổi, từ 20 xu có mưa hoa, từ 100 xu thì hũ lộc rung lên rồi vỡ, tiền đồng và lì xì bay khắp màn hình (`public/js/luck-jar.js`, chỉ là hình và tiếng, không quay thưởng). Một chuỗi quà chỉ nổ một hũ. Ông đồ cảm ơn từng người tặng quà; tim thì gộp lại, cảm ơn nhiều nhất 90 giây một lần và bỏ qua khi hơn 5 người chờ. Tên quà tiếng Việt nằm trong `lib/thanks.cjs`.
+- Bình luận được đọc bằng giọng của người xem: tên nữ được chọn ngẫu nhiên một giọng nữ, tên nam một giọng nam, giữ nguyên cả buổi và không trùng giọng ông đồ. Tắt, bỏ bớt giọng hoặc nghe thử ở trang quản trị, mục **Giọng người xem**. Đoán theo tên bằng danh sách trong `lib/viewer-voice.cjs`; tên dùng cho cả hai giới, biệt danh, tên shop thì ông đồ đọc hộ.
 - Tới lượt ai thì ông đồ đọc bình luận của người đó trong lúc viết, rồi mới đọc lời tặng. Bình luận có link, số điện thoại, lời tục hoặc lời tuyệt vọng thì không đọc; danh sách từ không đọc nằm trong `lib/read-aloud.cjs`.
 - Vắng khách 40 giây thì ông đồ tự luyện một chữ và giảng nghĩa, không gắn tên người xem nào.
 - Ba người nhiều điểm bút nhất mang danh hiệu Trạng nguyên, Bảng nhãn, Thám hoa. Sang phòng live mới thì bảng tính lại từ đầu.
@@ -107,7 +108,7 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`).
 - `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
 
 ## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)
@@ -139,6 +140,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
 │   ├── read-aloud.cjs            # Đọc bình luận: phiên âm và lọc trước khi đọc to
+│   ├── viewer-voice.cjs          # Chọn giọng nữ, nam theo tên người xem
 │   ├── thanks.cjs                # Lời cảm ơn quà và tim, tên quà tiếng Việt
 │   ├── announcements.cjs         # Lời với cả phòng: chữ tặng chung và thơ lục bát
 │   ├── audience-keywords.cjs     # Từ khóa nhận ra từng đối tượng và lời tặng riêng
