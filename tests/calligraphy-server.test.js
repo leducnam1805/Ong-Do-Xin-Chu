@@ -15,6 +15,7 @@ let socket;
 let nextId = 0;
 const events = [];
 const alerts = [];
+const gifts = [];
 
 const rpc = async (method, params = {}) => {
   const res = await fetch(`http://localhost:${port}/rpc`, {
@@ -59,6 +60,7 @@ beforeAll(async () => {
     const { method, params } = JSON.parse(data);
     if (method === 'ongdo.event') events.push(params.event);
     if (method === 'ongdo.attention') alerts.push(params);
+    if (method === 'ongdo.giftReceived') gifts.push(params);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
   await rpc('live.connect', { username: 'kenh_thu' });
@@ -156,6 +158,30 @@ describe('Sân chữ trong một buổi live', () => {
     expect((await waitFor(() => turnsOf('Có Số')[0])).ttsIntro).toBe('');
     live('CHAT', 'Buồn', { content: 'em không muốn sống nữa, xin chữ' });
     expect((await waitFor(() => turnsOf('Buồn')[0])).ttsIntro).toBe('');
+  });
+
+  it('quà hiện ngay khi tới, cả chuỗi dùng chung một thẻ, và được cảm ơn bằng lời', async () => {
+    rose('Tặng Hoa', '77', 1);
+    await waitFor(() => gifts.find((gift) => gift.user === 'Tặng Hoa'));
+    expect(turnsOf('Tặng Hoa')).toEqual([]);
+    rose('Tặng Hoa', '77', 6);
+    rose('Tặng Hoa', '77', 6, 1);
+    const [event] = await waitFor(() => turnsOf('Tặng Hoa').length && turnsOf('Tặng Hoa'));
+    const shown = gifts.filter((gift) => gift.user === 'Tặng Hoa');
+    expect(shown.map((gift) => gift.gift)).toEqual(['bông hồng', '6 bông hồng']);
+    expect(new Set(shown.map((gift) => gift.key)).size).toBe(1);
+    expect(event).toMatchObject({ giftLabel: '6 bông hồng', coins: 6, tier: 2 });
+    expect(event.ttsIntro).toStartWith('Lão cảm ơn Tặng Hoa đã tặng 6 bông hồng.');
+  });
+
+  it('thử thả 50 tim thì ông đồ cảm ơn một lần', async () => {
+    for (let i = 0; i < 3; i++) await rpc('ongdo.grindInk', { user: 'Thả Tim', uniqueId: 'tt', count: 50 });
+    await waitFor(() => events.some((event) => event.type === 'thanks'));
+    const said = events.filter((event) => event.type === 'thanks');
+    expect(said.length).toBe(1);
+    expect(said[0].ttsText).toContain('Thả Tim');
+    // Tim của người xem giả ở phép thử trước cũng được gộp vào.
+    expect(Number(said[0].ttsText.match(/(\d+) tim/)[1])).toBeGreaterThanOrEqual(150);
   });
 
   it('nút nói với cả phòng nào cũng tặng một chữ kèm thơ, bấm lại thì đổi', async () => {

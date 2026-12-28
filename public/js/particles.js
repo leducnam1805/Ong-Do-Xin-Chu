@@ -20,6 +20,7 @@ class InkParticleEngine {
     this.goldSparks = [];
     this.floatingTexts = [];
     this.burstParticles = [];
+    this.hearts = [];
 
     this.time = 0;
     this.lastFrameTime = 0;
@@ -49,6 +50,21 @@ class InkParticleEngine {
     // 2. Pre-render Pink & Pale Peach Petal Sprites (28x28)
     this.pinkPetalSprite = this.createPetalSprite('rgba(248, 165, 194, 0.82)');
     this.goldPetalSprite = this.createPetalSprite('rgba(253, 208, 219, 0.9)');
+
+    // 3. Trái tim bay lên khi người xem thả tim (64x64)
+    this.heartSprite = document.createElement('canvas');
+    this.heartSprite.width = 64;
+    this.heartSprite.height = 64;
+    const hctx = this.heartSprite.getContext('2d');
+    hctx.beginPath();
+    hctx.moveTo(32, 56);
+    hctx.bezierCurveTo(-8, 28, 10, 2, 32, 18);
+    hctx.bezierCurveTo(54, 2, 72, 28, 32, 56);
+    hctx.fillStyle = '#f0344f';
+    hctx.fill();
+    hctx.lineWidth = 3;
+    hctx.strokeStyle = '#ffe3e6';
+    hctx.stroke();
   }
 
   createPetalSprite(fillStyle) {
@@ -109,6 +125,21 @@ class InkParticleEngine {
       alpha: 1.0,
       color
     });
+  }
+
+  /** Tim bay lên từ nghiên mực, tan dần trong khoảng hai giây rưỡi. */
+  spawnHearts(count = 8) {
+    for (let i = 0; i < count && this.hearts.length < 60; i++) {
+      this.hearts.push({
+        x: 760 + (Math.random() - 0.5) * 240,
+        y: 1330 + Math.random() * 60,
+        vy: -(6 + Math.random() * 6),
+        size: 44 + Math.random() * 44,
+        phase: Math.random() * Math.PI * 2,
+        wait: Math.floor(Math.random() * 18),
+        life: 1
+      });
+    }
   }
 
   spawnPetalRain() {
@@ -202,6 +233,20 @@ class InkParticleEngine {
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    for (let i = this.hearts.length - 1; i >= 0; i--) {
+      const heart = this.hearts[i];
+      if (heart.wait-- > 0) continue;
+      heart.y += heart.vy;
+      heart.x += Math.sin(this.time * 2 + heart.phase) * 2;
+      heart.life -= 0.014;
+      if (heart.life <= 0) {
+        this.hearts.splice(i, 1);
+        continue;
+      }
+      ctx.globalAlpha = Math.min(1, heart.life * 2);
+      ctx.drawImage(this.heartSprite, heart.x - heart.size / 2, heart.y - heart.size / 2, heart.size, heart.size);
     }
 
     // 4. Dòng điểm bay lên (dùng strokeText thay vì shadowBlur tốn CPU)

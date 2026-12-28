@@ -163,6 +163,7 @@ function describe(event) {
     case 'grindInk': return `${event.user} mài mực ${event.count} vòng`;
     case 'beatDrum': return `${event.user} gióng trống`;
     case 'announce': return event.title;
+    case 'thanks': return event.text;
     default: return event.user || '';
   }
 }
@@ -244,13 +245,14 @@ async function perform(event) {
     $('visitorName').textContent = event.user;
     showAvatar($('visitorAvatar'), event.user, event.avatar);
     $('visitorFigure').innerHTML = scholarSvg(event.user, true);
-    $('wishBubble').textContent = event.wish || (event.giftName ? `Tặng ông đồ ${event.giftName}` : '');
+    $('wishBubble').textContent = [event.coins ? `Tặng ông đồ ${event.giftLabel}` : '', event.wish].filter(Boolean).join('\n');
     visitor.className = 'visitor';
     void visitor.offsetWidth;
     visitor.className = `visitor here${quick ? ' quick' : ''}`;
     audio.playDrum(0.5);
   }
   $('speechText').textContent = event.practice ? 'Vắng khách, lão luyện một chữ cho ấm tay.'
+    : event.coins ? `Cảm ơn ${event.user} đã tặng ${event.giftLabel}. Để lão mài mực.`
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
   // Lời với cả phòng có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
   const introduced = event.ttsIntro
@@ -348,15 +350,78 @@ function scheduleIdlePractice() {
   }, IDLE_PRACTICE_MS);
 }
 
+// Thẻ báo hiện ngay khi có quà, tim hay lượt theo dõi, không đợi tới lượt viết chữ.
+const MAX_CARDS = 3;
+const cards = new Map(); // khóa -> { node, timer }
+
+/** Trang đang bị che (người trực đứng ở trang quản trị) thì giữ thẻ tới khi trang hiện lại. */
+function keepCard(key, ms) {
+  const card = cards.get(key);
+  clearTimeout(card.timer);
+  card.timer = setTimeout(() => {
+    if (document.hidden) return keepCard(key, 3000);
+    cards.delete(key);
+    card.node.classList.add('gone');
+    setTimeout(() => card.node.remove(), 400);
+  }, ms);
+}
+
+function showCard(key, { user, avatar, icon, text, note = '', tier = 0, ms = 5000 }) {
+  let card = cards.get(key);
+  if (!card) {
+    card = { node: el('div'), timer: 0 };
+    cards.set(key, card);
+    $('cards').append(card.node);
+    for (const [old, { node, timer }] of [...cards].slice(0, -MAX_CARDS)) {
+      clearTimeout(timer);
+      node.remove();
+      cards.delete(old);
+    }
+  }
+  card.node.className = 'card-in';
+  card.node.dataset.tier = tier;
+  const face = el('span', 'card-face', icon || '');
+  if (!icon) showAvatar(face, user, avatar);
+  const words = el('div', 'card-words');
+  words.append(el('b', '', user), el('span', '', text));
+  card.node.replaceChildren(face, words, ...(note ? [el('span', 'card-note', note)] : []));
+  keepCard(key, ms);
+}
+
+// Tim của cả phòng dồn vào một thẻ, số tăng dần chừng nào còn người thả.
+let likes = { names: new Set(), total: 0 };
+function showLikes({ user, count }) {
+  if (!cards.has('likes')) likes = { names: new Set(), total: 0 };
+  likes.names.add(user);
+  likes.total += count;
+  const others = likes.names.size - 1;
+  showCard('likes', {
+    user: others ? `${user} và ${others} người nữa` : user, icon: '❤️', text: 'thả tim mài mực cho ông đồ', note: `+${likes.total}`
+  });
+  particles.spawnHearts(Math.min(24, 4 + Math.round(count / 3)));
+}
+
+function showGift({ key, user, avatar, gift, coins, tier }) {
+  showCard(`gift.${key}`, { user, avatar, text: `tặng ông đồ ${gift}`, note: `${coins} xu`, tier, ms: 4000 + tier * 1500 });
+  if (tier >= 2) audio.playDrum(0.6 + tier * 0.1);
+  else audio.playStamp();
+  if (tier >= 3) particles.spawnPetalRain();
+  if (tier >= 4) {
+    courtBow();
+    setTimeout(() => particles.spawnPetalRain(), 900);
+  }
+}
+
 function handleEvent(event) {
   switch (event?.type) {
     case 'calligraphy':
     case 'announce':
+    case 'thanks':
       enqueue(event);
       break;
     case 'grindInk':
       audio.playInkGrind(0.35);
-      particles.spawnFloatingText(`${event.user} mài mực +${event.count}`, 760, 1290, '#fdf0d8');
+      showLikes(event);
       if (event.full) {
         courtBow();
         showBanner('Nghiên đã đầy mực');
@@ -365,7 +430,7 @@ function handleEvent(event) {
     case 'beatDrum':
       audio.playDrum(1);
       setTimeout(() => audio.playDrum(0.8), 260);
-      particles.spawnFloatingText(`${event.user} gióng trống +10`, 320, 1290, '#ffe3a1');
+      showCard(`drum.${event.user}`, { user: event.user, text: 'vừa theo dõi hoặc chia sẻ, gióng một hồi trống', icon: '🥁' });
       break;
   }
 }
@@ -398,6 +463,8 @@ function connect() {
     } else if (method === 'ongdo.event') {
       updateState(params.state);
       handleEvent(params.event);
+    } else if (method === 'ongdo.giftReceived') {
+      showGift(params);
     } else if (method === 'ongdo.viewerCount') {
       const label = $('liveStatusText');
       label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);
@@ -499,6 +566,7 @@ $('btnClearAttention').addEventListener('click', () => {
   $('attention').hidden = true;
 });
 $('btnLike').addEventListener('click', () => callRpc('ongdo.grindInk', { ...tester(), count: 50 }));
+$('btnFollow').addEventListener('click', () => callRpc('ongdo.beatDrum', tester()));
 for (const button of document.querySelectorAll('[data-coins]')) {
   button.addEventListener('click', () => callRpc('ongdo.gift', {
     ...tester(), comment: $('inputComment').value, coins: Number(button.dataset.coins), giftName: 'Quà thử'

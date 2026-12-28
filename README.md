@@ -65,6 +65,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 - Người tặng quà được viết đúng điều mong đã bình luận gần nhất.
 - Khi có hơn 5 người chờ lượt miễn phí, ông đồ viết nhanh hơn nhưng vẫn đọc đủ ý nghĩa của chữ, mỗi lượt khoảng 12 đến 17 giây.
 - Chữ được chọn theo đúng điều người xem xin, và lời đọc luôn nói chữ đó nghĩa là gì. Với chữ lập trình, lời đọc nói từ khóa dùng để làm gì và của ngôn ngữ nào, ví dụ "để khai báo hàm trong Python".
+- Quà, tim và lượt theo dõi hiện thẻ báo ngay khi tới, không đợi tới lượt viết. Quà càng lớn thẻ càng nổi, từ 20 xu có mưa hoa. Ông đồ cảm ơn từng người tặng quà; tim thì gộp lại, cảm ơn nhiều nhất 90 giây một lần và bỏ qua khi hơn 5 người chờ. Tên quà tiếng Việt nằm trong `lib/thanks.cjs`.
 - Tới lượt ai thì ông đồ đọc bình luận của người đó trong lúc viết, rồi mới đọc lời tặng. Bình luận có link, số điện thoại, lời tục hoặc lời tuyệt vọng thì không đọc; danh sách từ không đọc nằm trong `lib/read-aloud.cjs`.
 - Vắng khách 40 giây thì ông đồ tự luyện một chữ và giảng nghĩa, không gắn tên người xem nào.
 - Ba người nhiều điểm bút nhất mang danh hiệu Trạng nguyên, Bảng nhãn, Thám hoa. Sang phòng live mới thì bảng tính lại từ đầu.
@@ -138,6 +139,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
 │   ├── read-aloud.cjs            # Đọc bình luận: phiên âm và lọc trước khi đọc to
+│   ├── thanks.cjs                # Lời cảm ơn quà và tim, tên quà tiếng Việt
 │   ├── announcements.cjs         # Lời với cả phòng: chữ tặng chung và thơ lục bát
 │   ├── audience-keywords.cjs     # Từ khóa nhận ra từng đối tượng và lời tặng riêng
 │   ├── code-words.cjs            # Đọc bình luận xin chữ lập trình

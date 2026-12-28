@@ -10,6 +10,7 @@ const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-p
 const { LiveHistory } = require('./lib/live-history.cjs');
 const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
 const { composeReading } = require('./lib/read-aloud.cjs');
+const { giftLabel, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -401,6 +402,38 @@ function clampCount(value, max) {
   return Math.max(1, Math.min(max, Math.floor(Number(value)) || 1));
 }
 
+// Tim tới liên tục, nên ông đồ gộp lại rồi cảm ơn một lần, không đọc tên từng người.
+const LIKE_THANKS_MS = 90000;
+const LIKE_THANKS_MIN = 20;
+let likesToThank = new Map();
+let likeThanksAt = 0;
+let likeThanksTimer = null;
+
+function resetLikeThanks() {
+  clearTimeout(likeThanksTimer);
+  likeThanksTimer = null;
+  likesToThank = new Map();
+}
+
+function countLikes(name, count, everyMs) {
+  likesToThank.set(name, (likesToThank.get(name) || 0) + count);
+  const total = [...likesToThank.values()].reduce((sum, value) => sum + value, 0);
+  if (likeThanksTimer || total < LIKE_THANKS_MIN) return;
+  likeThanksTimer = setTimeout(() => {
+    const text = composeLikeThanks(likesToThank);
+    resetLikeThanks();
+    likeThanksAt = Date.now();
+    publish({ type: 'thanks', user: EVERYONE, text, ttsText: text, ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE });
+  }, Math.max(1500, likeThanksAt + everyMs - Date.now()));
+}
+
+/** Báo ngay khi quà tới. Lượt viết chữ có thể còn phải chờ người trước, hoặc chờ hết chuỗi quà. */
+function showGift({ key, user, uniqueId, avatar, giftName, coins }) {
+  broadcastNotification('ongdo.giftReceived', {
+    key, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', gift: giftLabel(giftName), coins, tier: paperTier(coins)
+  });
+}
+
 const Rituals = {
   /** Ông đồ cho một người một chữ. Bình luận là tier 0; quà đổi khổ giấy và thứ tự chờ. */
   requestCalligraphy(params = {}) {
@@ -417,6 +450,14 @@ const Rituals = {
     const blessing = pickBlessing(work, wish);
     const shownWish = wish?.distress ? '' : presentWish(params.comment, wish);
 
+    const composeIntro = () => {
+      // Quà dùng lại điều mong đã nói từ trước thì không đọc lại bình luận cũ.
+      const reading = params.remembered ? '' : composeReading(scholar.name, shownWish, { wish, work });
+      if (!coins) return reading;
+      const thanks = composeGiftThanks(scholar.name, params.giftName, tier);
+      return reading && `${thanks} ${reading}`.length <= 160 ? `${thanks} ${reading}` : thanks;
+    };
+
     state.worksGiven += 1;
     state.recentWorks = [{ ...publicWork(work), user: scholar.name, tier }, ...state.recentWorks].slice(0, 5);
 
@@ -430,11 +471,12 @@ const Rituals = {
       tier,
       coins,
       giftName: params.giftName || '',
+      giftLabel: coins ? giftLabel(params.giftName) : '',
       points,
       blessing,
       meaning: explainWork(work, blessing),
-      // Đọc bình luận trong lúc viết, rồi đọc lời tặng khi viết xong.
-      ttsIntro: composeReading(scholar.name, shownWish, { wish, work }),
+      // Cảm ơn quà và đọc bình luận trong lúc viết, rồi đọc lời tặng khi viết xong.
+      ttsIntro: composeIntro(),
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
@@ -459,7 +501,10 @@ const Rituals = {
     }
     const result = publish({ type: 'grindInk', user: scholar.name, count, points: count, full });
     if (full && Date.now() - lastCommunalWorkAt >= COMMUNAL_WORK_MS) {
+      resetLikeThanks(); // lời đầy nghiên đã cảm ơn cả nhà
       this.announce({ kind: 'ink' });
+    } else {
+      countLikes(scholar.name, count, params.manual ? 10000 : LIKE_THANKS_MS);
     }
     return result;
   },
@@ -511,6 +556,8 @@ const Rituals = {
     freeTurnAt.clear();
     lastWishes.clear();
     lastCommunalWorkAt = 0;
+    resetLikeThanks();
+    likeThanksAt = 0;
     saveState();
     broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
@@ -565,7 +612,8 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false 
 }
 
 /** Quà dùng điều mong gần nhất của người tặng; chưa nói thì pickWork cho chữ mặc định. */
-function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = false }) {
+function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = false, shown = false }) {
+  if (!shown) showGift({ key: `${Date.now()}.${Math.random()}`, user, uniqueId, avatar, giftName, coins: Math.max(1, Number(coins) || 1) });
   const spoken = comment && !isBlockedSpamOrToxic(comment) ? sanitizeWishText(comment) : '';
   const wish = readWish(spoken, comment);
   const remembered = lastWishes.get(userKey(sanitizeUserName(user), uniqueId));
@@ -573,6 +621,7 @@ function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = 
     user, uniqueId, avatar, giftName, live,
     coins: Math.max(1, Number(coins) || 1),
     wish: wish || remembered?.wish,
+    remembered: !wish,
     comment: wish ? presentWish(comment, wish) : remembered?.comment
   });
 }
@@ -583,6 +632,8 @@ function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = 
  */
 const openGiftStreaks = new Map();
 
+const nameOfStreak = ({ count, giftName }) => (count > 1 ? `${count}x ${giftName}` : giftName);
+
 function finishGiftStreak(groupId) {
   const streak = openGiftStreaks.get(groupId);
   if (!streak) return;
@@ -591,8 +642,9 @@ function finishGiftStreak(groupId) {
   giveForGift({
     ...streak.sender,
     coins: streak.coins,
-    giftName: streak.count > 1 ? `${streak.count}x ${streak.giftName}` : streak.giftName,
-    live: true
+    giftName: nameOfStreak(streak),
+    live: true,
+    shown: true
   });
 }
 
@@ -603,6 +655,7 @@ function addToGiftStreak(groupId, sender, giftName, count, coins) {
   clearTimeout(streak.timer);
   streak.timer = setTimeout(() => finishGiftStreak(groupId), GIFT_IDLE_MS);
   openGiftStreaks.set(groupId, streak);
+  showGift({ ...sender, key: String(groupId), giftName: nameOfStreak(streak), coins: streak.coins });
 }
 
 function finishAllGiftStreaks() {
@@ -911,7 +964,7 @@ async function handleRpcCall(method, params = {}) {
     case 'ongdo.requestCalligraphy':
       return Rituals.requestCalligraphy({ ...params, live: false, wish: undefined });
     case 'ongdo.grindInk':
-      return Rituals.grindInk(params);
+      return Rituals.grindInk({ ...params, manual: true });
     case 'ongdo.beatDrum':
       return Rituals.beatDrum(params);
     case 'ongdo.announce':
