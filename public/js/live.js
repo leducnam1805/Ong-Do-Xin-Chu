@@ -8,6 +8,7 @@ import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraph
 const $ = (id) => document.getElementById(id);
 const IDLE_PRACTICE_MS = 40000;
 const MAX_SPEECH_WAIT_MS = 9000;
+const MAX_VOICE_WAIT_MS = 8000; // máy yếu cần chừng 1 giây để tạo 1 giây tiếng
 const INVITE = 'Mời các vị xin chữ. Bình luận điều mình mong, lão viết tặng.';
 
 if (new URLSearchParams(location.search).get('obs') === '1') document.body.classList.add('obs-mode');
@@ -206,7 +207,7 @@ function resetEasel(event) {
 /** Đọc lời tặng. Trả về khi đọc xong, hoặc sau một khoảng vừa đủ để đọc bằng mắt. */
 async function speak(event, text, prepared, readingMs) {
   if (!audio.ttsEnabled) return wait(readingMs);
-  const voice = await Promise.race([prepared, wait(2500)]);
+  const voice = await Promise.race([prepared, wait(MAX_VOICE_WAIT_MS)]);
   if (!voice?.url) return wait(readingMs);
   return Promise.race([
     new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd })),
