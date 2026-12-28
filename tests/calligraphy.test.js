@@ -114,6 +114,56 @@ describe('hiểu bình luận', () => {
   }
 });
 
+describe('chữ và lời khớp điều người xem xin', () => {
+  const turns = (comment) => Array.from({ length: 60 }, () => {
+    const wish = readWish(comment);
+    const work = pickWork(wish, 0);
+    return { work, text: composeSpeech('An', work, pickBlessing(work, wish)) };
+  });
+  const names = (comment) => [...new Set(turns(comment).map(({ work }) => work.name))].sort();
+
+  it('xin khai báo hàm thì được từ khóa khai báo hàm, và lời nói rõ điều đó', () => {
+    const asks = ['xin chữ khai báo hàm', 'xin chu khai bao ham', 'xin chữ hàm', 'Dev Python xin chữ khai báo hàm',
+      'xin chữ hàm trong C#', 'khai báo hàm trong C', 'xin chữ hàm trong go'];
+    for (const comment of asks) {
+      for (const { work, text } of turns(comment)) {
+        expect(work.type).toBe('Hàm, thủ tục');
+        expect(['return', '=>', '->', 'lambda']).not.toContain(work.name);
+        expect(text).toContain('để khai báo hàm');
+      }
+    }
+    expect(names('Dev Python xin chữ khai báo hàm')).toEqual(['async def', 'def']);
+    expect(readWish('cách khai báo hàm trong python')).toBeNull();
+    expect(readWish('khai báo hàm trong java thế nào')).toBeNull();
+    expect(readWish('xin chữ hằng')).toMatchObject({ kind: 'ask' }); // Hằng là tên người
+  });
+
+  it('điều mong có chữ đúng nghĩa thì được đúng chữ đó', () => {
+    expect(names('xin chữ bình tĩnh')).toEqual(['Nhẫn', 'Tâm']);
+    expect(names('xin chữ kiên trì')).toEqual(['Chí', 'Nhẫn']);
+    expect(names('Cầu tình duyên năm mới')).toEqual(['Duyên']);
+    expect(names('xin chữ giàu')).toEqual(['Lộc']);
+    expect(names('xin chữ sức khỏe')).toEqual(['Thọ']);
+    expect(names('xin chữ xinh đẹp')).toEqual(['Mỹ']);
+  });
+
+  it('lời chúc hợp hoàn cảnh của người xin', () => {
+    const said = (comment) => turns(comment).map(({ text }) => text).join('\n');
+    expect(said('em là lập trình viên xin chữ')).not.toMatch(/Thuận vợ|phòng thi|thi cử/);
+    expect(said('xin chữ sức khỏe')).not.toMatch(/ông bà cha mẹ/);
+    expect(said('mong mẹ khỏe')).not.toMatch(/Chúc con ăn ngon/);
+    expect(said('xin chữ thi bằng lái xe')).not.toMatch(/Đường học|phòng thi/);
+  });
+
+  it('chữ nào cũng được giải nghĩa', () => {
+    for (const work of WORKS) {
+      expect(work.meaning.length).toBeGreaterThan(0);
+      for (const line of work.blessings) expect(composeSpeech('An', work, line)).toMatch(/ là /i);
+    }
+    for (const work of CODE_WORKS) expect(composeSpeech('An', work, work.blessings[0])).toMatch(/, (?:để|là kiểu) [^.]+\./);
+  });
+});
+
 describe('chọn chữ', () => {
   it('đổi xu thành khổ giấy', () => {
     expect([0, 1, 4, 5, 19, 20, 99, 100, 5000].map(paperTier)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4]);
@@ -150,9 +200,12 @@ describe('chọn chữ', () => {
 });
 
 describe('kho chữ', () => {
-  it('mã chữ không trùng, mỗi chữ có ba lời khác nhau', () => {
+  it('mã chữ không trùng, mỗi chữ có ít nhất ba lời khác nhau', () => {
     expect(BY_ID.size).toBe(WORKS.length);
-    for (const work of WORKS) expect(new Set(work.blessings).size).toBe(3);
+    for (const work of WORKS) {
+      expect(work.blessings.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(work.blessings).size).toBe(work.blessings.length);
+    }
   });
 
   it('mọi lời đọc đều dưới 160 ký tự với tên dài nhất', () => {
@@ -257,6 +310,6 @@ describe('chữ lập trình', () => {
   it('đọc bằng phiên âm', () => {
     const work = readWish('Em code JavaScript, xin chữ const').work;
     expect(composeSpeech('Minh', work, work.blessings[0])).toBe(
-      'Lão đồ tặng Minh chữ con-xờ. con-xờ là không gán lại. Chúc con giữ chí trước sau như một.');
+      'Lão đồ tặng Minh chữ con-xờ, để khai báo hằng số trong gia-va xờ-cờ-ríp. con-xờ là không gán lại. Chúc con giữ chí trước sau như một.');
   });
 });

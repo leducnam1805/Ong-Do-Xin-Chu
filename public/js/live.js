@@ -274,7 +274,7 @@ async function perform(event) {
   if (event.work) {
     easel.classList.add('named', 'sealed');
     audio.playStamp();
-    $('speechText').textContent = event.blessing;
+    $('speechText').textContent = event.meaning ? `Chữ ${event.work.name} ${event.meaning}. ${event.blessing}` : event.blessing;
     if (event.points) particles.spawnFloatingText(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
     if (event.tier >= 3) particles.spawnPetalRain();
   }
