@@ -250,6 +250,8 @@ describe('chữ lập trình', () => {
     const given = [];
     for (let i = 0; i < 32; i++) given.push(pickWork(readWish('Em code Java, xin chữ'), 0, given).id);
     expect(new Set(given).size).toBe(32);
+    const functions = readWish('Dev Python xin chữ khai báo hàm');
+    expect(pickWork(functions, 0, functions.works.map((work) => work.id)).type).toBe('Hàm, thủ tục');
   });
 
   it('đọc bằng phiên âm', () => {
