@@ -880,6 +880,7 @@ const SIM_VIEWERS = [
   { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', comment: 'Cầu tình duyên năm mới' },
   { user: 'Tuấn Kiệt', uniqueId: 'sim.tuankiet', comment: 'Em code JavaScript, xin chữ const' },
   { user: 'Khánh Linh', uniqueId: 'sim.khanhlinh', comment: 'Dev Python xin chữ khai báo hàm' },
+  { user: 'Gia Huy', uniqueId: 'sim.giahuy', comment: 'Em code Java, xin chữ vòng lặp for' },
   { user: 'Bảo Trâm', uniqueId: 'sim.baotram', comment: 'Shop em xin chữ nổ đơn' }
 ];
 

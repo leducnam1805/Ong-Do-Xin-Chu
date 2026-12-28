@@ -138,6 +138,30 @@ describe('chữ và lời khớp điều người xem xin', () => {
     expect(readWish('xin chữ hằng')).toMatchObject({ kind: 'ask' }); // Hằng là tên người
   });
 
+  it('xin vòng lặp, rẽ nhánh thì được đúng loại, và lời nói rõ công dụng', () => {
+    expect(names('xin chữ vòng lặp trong python')).toEqual(['for', 'while']);
+    expect(names('Dev Python xin chữ if else')).toEqual(['elif', 'else', 'if']);
+    expect(names('xin chữ do while')).toEqual(['do...while']);
+    expect(readWish('xin chữ vòng lặp for trong java').work).toMatchObject({ lang: 'Java', name: 'for' });
+    expect(readWish('xin chữ câu lệnh if trong C#').work).toMatchObject({ lang: 'C#', name: 'if' });
+    for (const { work, text } of turns('xin chu vong lap')) {
+      expect(work.type).toBe('Vòng lặp');
+      expect(['break', 'continue', 'goto']).not.toContain(work.name);
+      expect(text).toMatch(/, để [^.]*lặp/);
+    }
+    for (const { work } of turns('xin chữ rẽ nhánh')) expect(work.type).toBe('Rẽ nhánh');
+    // Chữ ngắn trùng tiếng Việt gõ không dấu thì phải kèm ngôn ngữ.
+    expect(readWish('xin chu do dat')).toMatchObject({ work: { name: 'Đạt' } });
+    expect(readWish('vòng lặp for là gì')).toBeNull();
+  });
+
+  it('ngôn ngữ nào có vòng lặp, rẽ nhánh cũng có chữ tương ứng', () => {
+    const langs = (type) => new Set(CODE_WORKS.filter((work) => work.type === type).map((work) => work.lang));
+    const all = new Set(CODE_WORKS.map((work) => work.lang));
+    expect([...all].filter((lang) => !langs('Rẽ nhánh').has(lang))).toEqual([]);
+    expect([...all].filter((lang) => !langs('Vòng lặp').has(lang))).toEqual(['CSS']);
+  });
+
   it('điều mong có chữ đúng nghĩa thì được đúng chữ đó', () => {
     expect(names('xin chữ bình tĩnh')).toEqual(['Nhẫn', 'Tâm']);
     expect(names('xin chữ kiên trì')).toEqual(['Chí', 'Nhẫn']);
