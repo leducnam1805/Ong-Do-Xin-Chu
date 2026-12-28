@@ -12,6 +12,7 @@ const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork,
 const { composeAsk, composeReading } = require('./lib/read-aloud.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
+const { CommentFiles } = require('./lib/comment-files.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -19,6 +20,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const TTS_CACHE_DIR = path.join(DATA_DIR, 'tts-cache');
 const STATE_FILE = path.join(DATA_DIR, 'session-state.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'live-history.sqlite');
+const COMMENT_DIR = path.join(DATA_DIR, 'binh-luan');
 
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
 
@@ -622,17 +624,21 @@ let tiktokConn = null;
 
 const commentCooldownMap = new Map();
 
+/** Ông đồ hiểu một bình luận thế nào. File bình luận cũng dùng hàm này, nên ghi đúng điều live đã hiểu. */
+function understandComment(raw) {
+  if (isBlockedSpamOrToxic(raw)) return { blocked: true, wish: null };
+  const clean = sanitizeWishText(raw);
+  const wish = readWish(clean, raw);
+  return { clean, distress: isInDistress(clean), wish, shown: wish ? presentWish(raw, wish) : '' };
+}
+
 function parseViewerComment(commentText, user, uniqueId, avatar, { live = false } = {}) {
   const raw = String(commentText || '').trim();
-  if (!raw || isBlockedSpamOrToxic(raw)) return null;
-
-  const cleanComment = sanitizeWishText(raw);
-  if (isInDistress(cleanComment)) {
-    broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: cleanComment });
+  const { clean, distress, wish, shown: comment } = understandComment(raw);
+  if (distress) {
+    broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: clean });
   }
-  const wish = readWish(cleanComment, raw);
   if (!wish) return null;
-  const comment = presentWish(raw, wish);
 
   const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
@@ -715,7 +721,9 @@ function isNewMessage(data) {
   if (seenMessages.size > 5000) seenMessages.delete(seenMessages.values().next().value);
   return true;
 }
-const liveHistory = new LiveHistory(HISTORY_FILE);
+const commentFiles = new CommentFiles(COMMENT_DIR, understandComment);
+const liveHistory = new LiveHistory(HISTORY_FILE, { onComment: () => commentFiles.schedule() });
+commentFiles.start(liveHistory);
 
 async function resolveTikTokUsername(rawInput) {
   let input = String(rawInput || '').trim();

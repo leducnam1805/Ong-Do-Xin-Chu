@@ -111,13 +111,28 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
 
+## File bình luận theo buổi (`data/binh-luan/`)
+
+Mỗi buổi live có một file mở được bằng Excel, đặt theo giờ Việt Nam lúc live bắt đầu kết nối, ví dụ `data/binh-luan/2026/12/2026-12-28_20h05.csv`. Bình luận được ghi vào file sau khoảng 2 giây. Bình luận thử và giả lập không được ghi.
+
+| Cột | Nội dung |
+| :--- | :--- |
+| Thời gian, Tên người xem, ID TikTok, Bình luận | Bình luận nguyên văn |
+| Live hiểu | `Hiểu rõ`; `Chỉ nói xin chữ`; `Không rõ xin chữ gì` (xin chữ kèm điều live chưa hiểu); `Bỏ qua, có vẻ đang xin`; `Trò chuyện`; `Cần quan tâm` (lời tuyệt vọng); `Bị lọc` |
+| Điều mong, Đối tượng | Live xếp người xin vào nhóm nào |
+| Chữ đã cho, Ghi chú | Chữ miễn phí ông đồ đã tặng cho bình luận đó, hoặc lý do chưa cho |
+
+Muốn cải thiện live thì lọc cột **Live hiểu** lấy `Không rõ xin chữ gì` và `Bỏ qua, có vẻ đang xin`, rồi thêm từ khóa trong `lib/calligraphy.cjs` hoặc `lib/audience-keywords.cjs`.
+
+Đang live mà mở file bằng Excel thì file bị khóa; đóng Excel lại, server tự ghi bù những dòng còn thiếu. File có tên người xem nên nằm trong `data/`, không lên git.
+
 ## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)
 
 Khi đã kết nối một phòng live, server tự ghi mọi sự kiện vào SQLite để phân tích sau. Dữ liệu giả lập và lệnh gọi qua RPC không được ghi.
 
 - `sessions`: mỗi dòng là một phiên live (`room_id`, `username`, `started_at`, `ended_at`). Kết nối lại cùng phiên thì ghi tiếp vào dòng cũ. `ended_at` trống nếu server tắt khi live chưa kết thúc.
 - `events`: mỗi dòng là một sự kiện, cột `type` gồm `comment`, `gift`, `like`, `follow`, `share`, `join`, `viewers`. Một chuỗi combo quà là một dòng. `quantity` là số quà, số tim hoặc số người xem; `coins` là tổng xu.
-- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, riêng chữ lập trình là `code`, `work` là mã bức chữ, `tier` là hạng giấy, `coins`).
+- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, riêng chữ lập trình là `code`, `work` là mã bức chữ, `tier` là hạng giấy, `coins`, `event_id` là bình luận được chữ, trống nếu là quà).
 - Thời gian là mili giây UTC (Unix epoch).
 
 ```sql
@@ -147,6 +162,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── code-words.cjs            # Đọc bình luận xin chữ lập trình
 │   ├── comment-text.cjs          # Chuẩn hóa và so khớp bình luận
 │   ├── audiences.json, code-words.json  # Tạo từ file Excel, không sửa tay
+│   ├── comment-files.cjs         # Ghi bình luận ra file CSV theo buổi
 │   └── live-history.cjs          # Ghi lịch sử live vào SQLite
 ├── public/
 │   ├── index.html, admin.html
