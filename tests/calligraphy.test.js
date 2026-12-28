@@ -106,6 +106,15 @@ describe('hiểu bình luận', () => {
     for (const comment of ['cho em hỏi chữ này là gì', 'cho con chữ này nghĩa là gì']) expect(readWish(comment)).toBeNull();
   });
 
+  it('chỉ gõ đúng một chữ trong kho thì được chữ đó, câu chuyện trò thì không', () => {
+    const asked = { 'thuận': 'thuan', 'Phúc': 'phuc', 'an': 'an', 'học': 'hoc', 'phúc ạ': 'phuc', 'loc': 'loc', 'dạ Nhẫn đi ông': 'nhan' };
+    for (const [comment, id] of Object.entries(asked)) expect(readWish(comment)?.work?.id).toBe(id);
+    for (const comment of ['em', 'hà', 'tốt', 'my', 'an cơm chưa', 'tin nhắn', 'chào thầy', 'ông ơi', 'cảm ơn ông', 'Nhã Tuệ']) {
+      expect(readWish(comment)).toBeNull();
+    }
+    for (const comment of ['thì đỗ', 'thi giỏi']) expect(readWish(comment)).toMatchObject({ group: 'exam' });
+  });
+
   it('chỉ nói "xin chữ" vẫn được cho chữ', () => {
     expect(readWish('con xin chữ ạ')).toMatchObject({ kind: 'ask', group: 'peace' });
     expect(readWish('xin chu')).toMatchObject({ kind: 'ask', group: 'peace' });
