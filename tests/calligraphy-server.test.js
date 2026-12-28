@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import calligraphy from '../lib/calligraphy.cjs';
@@ -244,4 +244,18 @@ describe('Sân chữ trong một buổi live', () => {
     expect(rows.filter((row) => row.nickname === 'Sơn').map((row) => row.coins)).toEqual([0, 6]);
     expect(rows.some((row) => row.nickname === 'Người thử')).toBe(false);
   });
+
+  it('tự lưu bình luận của phòng thật ra file, không lưu bình luận thử', async () => {
+    const folder = path.join(dir, 'binh-luan');
+    live('CHAT', 'Người Ghi File', { content: 'xin chữ Nhẫn' });
+    await rpc('ongdo.comment', { user: 'Người Thử', uniqueId: 'thu.file', comment: 'xin chữ an' });
+    const text = await waitFor(() => {
+      if (!existsSync(folder)) return null;
+      const name = readdirSync(folder, { recursive: true }).find((file) => String(file).endsWith('.csv'));
+      const content = name ? readFileSync(path.join(folder, String(name)), 'utf8') : '';
+      return content.includes('Người Ghi File') && content;
+    }, 5000);
+    expect(text).toMatch(/"xin chữ Nhẫn"[,;]"Hiểu rõ"[,;]"Tình duyên, tu thân"[,;]""[,;]"Nhẫn"/);
+    expect(text).not.toContain('Người Thử');
+  }, 8000);
 });
