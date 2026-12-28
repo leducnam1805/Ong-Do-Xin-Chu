@@ -205,9 +205,9 @@ function resetEasel(event) {
 }
 
 /** Đọc lời tặng. Trả về khi đọc xong, hoặc sau một khoảng vừa đủ để đọc bằng mắt. */
-async function speak(event, text, prepared, readingMs) {
+async function speak(event, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_WAIT_MS) {
   if (!audio.ttsEnabled) return wait(readingMs);
-  const voice = await Promise.race([prepared, wait(MAX_VOICE_WAIT_MS)]);
+  const voice = await Promise.race([prepared, wait(voiceWaitMs)]);
   if (!voice?.url) return wait(readingMs);
   return Promise.race([
     new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd })),
@@ -222,7 +222,10 @@ async function perform(event) {
   const prepareVoice = (item) => (audio.ttsEnabled ? audio.fetchZeroTtsAudio(item.ttsText, item.ttsVoice) : null);
   const prepared = prepareVoice(event);
   // Xong câu này thì tạo luôn câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
-  prepared?.then(() => { const [next] = queue.upcoming(1); if (next) prepareVoice(next); });
+  // Lời với cả phòng có thêm câu tặng chữ kèm thơ, đọc khi viết xong.
+  const gift = event.ttsGift && { ttsText: event.ttsGift, ttsVoice: event.ttsVoice };
+  const giftReady = gift && prepared?.then(() => prepareVoice(gift));
+  (giftReady || prepared)?.then(() => { const [next] = queue.upcoming(1); if (next) prepareVoice(next); });
   const begun = performance.now();
   const until = (mark) => wait(mark - (performance.now() - begun));
 
@@ -246,7 +249,8 @@ async function perform(event) {
   $('speechText').textContent = event.practice ? 'Vắng khách, lão luyện một chữ cho ấm tay.'
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
   // Lời với cả phòng nói ngay; lời tặng riêng thì đợi viết xong chữ.
-  const announced = personal ? null : speak(event, event.ttsText, prepared, 6000);
+  // Lời mở có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
+  const announced = personal ? null : speak(event, event.ttsText, prepared, 6000, gift ? 15000 : undefined);
 
   await until(plan.prepare);
   visitor.classList.add('bowing');
@@ -274,11 +278,12 @@ async function perform(event) {
   if (event.work) {
     easel.classList.add('named', 'sealed');
     audio.playStamp();
-    $('speechText').textContent = event.meaning ? `Chữ ${event.work.name} ${event.meaning}. ${event.blessing}` : event.blessing;
+    $('speechText').textContent = event.meaning ? `Chữ ${event.work.name} ${event.meaning}.${gift ? '\n' : ' '}${event.blessing}` : event.blessing;
     if (event.points) particles.spawnFloatingText(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
     if (event.tier >= 3) particles.spawnPetalRain();
   }
   await (announced ?? speak(event, event.ttsText, prepared, plan.hang - plan.give));
+  if (gift) await speak(event, gift.ttsText, giftReady, plan.hang - plan.give);
 
   await until(plan.hang);
   if (event.work) {

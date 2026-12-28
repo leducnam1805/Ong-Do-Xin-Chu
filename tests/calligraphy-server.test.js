@@ -149,6 +149,20 @@ describe('Sân chữ trong một buổi live', () => {
     await rpc('live.connect', { username: 'kenh_thu' });
   });
 
+  it('nút nói với cả phòng nào cũng tặng một chữ kèm thơ, bấm lại thì đổi', async () => {
+    for (const kind of ['opening', 'honors', 'ink', 'closing']) {
+      const said = [];
+      for (let i = 0; i < 3; i++) said.push((await rpc('ongdo.announce', { kind })).result.event);
+      for (const event of said) {
+        expect(event).toMatchObject({ type: 'announce', kind, tier: 4 });
+        expect(event.ttsGift).toContain(event.work.name);
+        expect(event.ttsGift).toContain(event.blessing.replace('\n', ' '));
+      }
+      expect(new Set(said.map((event) => event.blessing)).size).toBe(3);
+      expect(said[0].work.id).not.toBe(said[1].work.id);
+    }
+  });
+
   it('không bật người xem giả khi đang live', async () => {
     await rpc('live.setAutoSim', { enabled: true });
     expect((await rpc('ongdo.getState')).result.settings.autoSim).toBe(false);

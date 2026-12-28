@@ -9,6 +9,7 @@ const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-liv
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
 const { LiveHistory } = require('./lib/live-history.cjs');
 const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
+const { composeAnnouncement } = require('./lib/announcements.cjs');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -385,6 +386,7 @@ function getPublicState() {
 const freeTurnAt = new Map();   // người xem -> lúc nhận lượt miễn phí gần nhất
 const lastWishes = new Map();   // người xem -> điều mong gần nhất, dùng khi họ tặng quà
 let lastCommunalWorkAt = 0;
+const announceTurns = new Map(); // loại lời với cả phòng -> lượt kế tiếp, để chữ và thơ đổi luân phiên
 
 function publish(event) {
   const entry = pushEventLog(event);
@@ -468,37 +470,19 @@ const Rituals = {
   /** Lời ông đồ nói với cả phòng: khai bút, đầy mực, xướng danh, khép buổi. */
   announce(params = {}) {
     const top = getLeaderboard(3);
-    const lines = {
-      opening: {
-        title: 'Khai bút', workId: 'an-khang',
-        text: 'Hôm nay lão khai bút. Ai muốn xin chữ thì bình luận điều mình mong.'
-      },
-      ink: {
-        title: 'Nghiên đã đầy mực', workId: 'phong-dieu',
-        text: 'Mực đã đầy nghiên, cảm ơn cả nhà. Lão viết một bức tặng chung mọi người.'
-      },
-      honors: {
-        title: 'Xướng danh bảng vàng',
-        text: top.length
-          ? top.map((s) => `${s.title} ${s.name.replace(/[._-]+/g, ' ')}`).join(', ') + '. Lão chúc mừng các vị.'
-          : 'Bảng vàng còn trống. Mời các vị xin chữ để ghi tên.'
-      },
-      closing: {
-        title: 'Khép buổi', workId: 'phong-dieu',
-        text: 'Lão xin gác bút. Chúc cả nhà mưa thuận gió hòa, hẹn gặp lại buổi sau.'
-      }
-    };
-    const kind = lines[params.kind] ? params.kind : 'opening';
-    const line = lines[kind];
-    const work = line.workId ? BY_ID.get(line.workId) : null;
-    if (work) lastCommunalWorkAt = Date.now();
+    const turn = announceTurns.get(params.kind) ?? Math.floor(Math.random() * 6);
+    const { kind, title, text, work, verse, meaning, giftText } = composeAnnouncement(params.kind, top, turn);
+    announceTurns.set(kind, turn + 1);
+    lastCommunalWorkAt = Date.now();
     return publish({
-      type: 'announce', kind, user: EVERYONE, title: line.title, text: line.text,
+      type: 'announce', kind, user: EVERYONE, title, text,
       honors: kind === 'honors' ? top : [],
-      work: work ? publicWork(work) : null,
-      tier: work ? 4 : 0,
-      blessing: line.text,
-      ttsText: line.text,
+      work: publicWork(work),
+      tier: 4,
+      blessing: verse,
+      meaning,
+      ttsText: text,       // đọc ngay khi bắt đầu viết
+      ttsGift: giftText,   // đọc khi viết xong: tặng chữ, nghĩa của chữ và câu thơ
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
   },

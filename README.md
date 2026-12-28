@@ -103,7 +103,7 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
 - `ongdo.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
 - `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`).
-- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`).
+- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
 - `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`), `ongdo.speak` (`text`, `voice`), `ongdo.ttsStatus`.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
@@ -136,6 +136,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── tts_worker.py                 # Tiến trình giọng đọc ZeroTTS
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
+│   ├── announcements.cjs         # Lời với cả phòng: chữ tặng chung và thơ lục bát
 │   ├── audience-keywords.cjs     # Từ khóa nhận ra từng đối tượng và lời tặng riêng
 │   ├── code-words.cjs            # Đọc bình luận xin chữ lập trình
 │   ├── comment-text.cjs          # Chuẩn hóa và so khớp bình luận

@@ -177,7 +177,7 @@ button, input, select { font: inherit; }
 .hud { position: absolute; left: 30px; right: 30px; bottom: 26px; z-index: 26; display: grid; gap: 12px; }
 .speech { display: flex; gap: 20px; align-items: center; min-height: 104px; padding: 14px 26px; border-radius: 18px; background: #fdf0d8; color: var(--ink); }
 .speech-who { flex: none; font-family: 'Charm', cursive; font-size: 36px; color: var(--red-deep); }
-.speech p { font-size: 28px; font-weight: 600; line-height: 1.35; }
+.speech p { white-space: pre-line; font-size: 28px; font-weight: 600; line-height: 1.35; }
 .hud-row { display: grid; grid-template-columns: 1fr 372px; gap: 12px; }
 .how-to, .honor-board { padding: 14px 24px; border-radius: 18px; background: rgba(42, 18, 12, .86); }
 .how-to { list-style: none; display: grid; align-content: space-evenly; font-size: 22px; line-height: 1.35; }
