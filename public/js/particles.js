@@ -9,7 +9,8 @@
 class InkParticleEngine {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+    // Không bật desynchronized: trên một số máy Windows, Chrome vẽ lớp này thành nền đen che cả sân.
+    this.ctx = canvas.getContext('2d', { alpha: true });
     this.width = 1080;
     this.height = 1920;
     this.canvas.width = this.width;

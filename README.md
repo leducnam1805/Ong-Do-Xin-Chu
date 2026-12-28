@@ -83,6 +83,12 @@ bun test
 
 Muốn đổi chữ, lời chúc hoặc từ khóa điều mong, sửa `lib/calligraphy.cjs`. Nếu thêm chữ Hán mới thì chạy `bun install --no-save hanzi-writer-data@2.0.1` rồi `node scripts/build-strokes.mjs` để lấy dữ liệu nét.
 
+### Nhạc nền
+
+Nhạc nền là `public/assets/nhac/nhac-tet.mp3`, bản nhạc Tết không lời do dự án tự soạn bằng `scripts/build-nhac-tet.mjs`, không lấy từ bài hát hay bản thu nào. Sửa giai điệu trong script rồi chạy `node scripts/build-nhac-tet.mjs` (cần `ffmpeg`).
+
+Muốn dùng bài khác thì chép file mp3 đè lên file đó rồi tải lại trang. Chỉ dùng bài mà bạn có quyền phát trên live, vì TikTok có thể tắt tiếng buổi live dùng nhạc có bản quyền.
+
 ## JSON-RPC 2.0 (`POST /rpc`, `ws://localhost:3000/ws`)
 
 ```bash
@@ -142,10 +148,11 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── js/calligraphy-layout.js  # Xếp chữ lên tờ giấy
 │   ├── js/calligraphy-stage.js   # Vẽ chữ theo từng nét
 │   ├── js/audio.js, particles.js
-│   └── assets/ong-do/, assets/han/, assets/latin/
+│   └── assets/ong-do/, assets/han/, assets/latin/, assets/nhac/
 ├── scripts/build-strokes.mjs     # Lấy dữ liệu nét cho các chữ Hán trong kho
 ├── scripts/build-latin.mjs       # Dựng nét bút lông cho chữ Latin và ký hiệu
 ├── scripts/build-audiences.mjs   # Đọc file Excel danh sách đối tượng
+├── scripts/build-nhac-tet.mjs    # Soạn bản nhạc Tết làm nhạc nền
 └── data/                         # Lịch sử live, trạng thái buổi, bộ đệm giọng đọc
 ```
 
