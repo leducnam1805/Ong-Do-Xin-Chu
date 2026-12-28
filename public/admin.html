@@ -111,6 +111,12 @@
       font-family: inherit;
       font-size: 14px;
     }
+    .field { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 14px; font-weight: 600; }
+    .field > select, .field > input, .field > .ends { grid-column: 1 / -1; }
+    .field output { color: var(--gold-light); }
+    input[type="range"] { padding: 0; accent-color: var(--gold); }
+    .ends { display: flex; justify-content: space-between; font-size: 13px; font-weight: 400; color: var(--muted); }
+    .note { min-height: 20px; font-size: 13px; color: var(--muted); }
     .action-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -179,11 +185,26 @@
       </section>
 
       <section class="card">
-        <h2>Thử giọng đọc</h2>
+        <h2>Giọng ông đồ</h2>
+        <label class="field">Giọng đọc <select id="ttsVoice"></select></label>
+        <label class="field">Nhịp đọc <output id="paceValue"></output>
+          <input type="range" id="ttsPace" min="80" max="110" />
+          <span class="ends"><span>Chậm, trầm</span><span>Nhanh, cao</span></span>
+        </label>
+        <label class="field">Âm lượng trên live <output id="volumeValue"></output>
+          <input type="range" id="ttsVolume" min="0" max="100" />
+        </label>
         <div class="row">
-          <input type="text" id="ttsText" value="Lão đồ xin chào bà con. Mời các vị vào sân xin chữ." aria-label="Câu đọc thử" />
-          <select id="ttsVoice" aria-label="Giọng đọc" style="width: 160px;"></select>
-          <button class="btn gold" id="btnSpeak">Đọc</button>
+          <button class="btn gold" id="btnSaveVoice">Lưu và dùng cho live</button>
+          <button class="btn" id="btnResetVoice">Về giọng mặc định</button>
+        </div>
+        <p class="note" id="voiceNote" role="status"></p>
+        <label class="field">Câu nghe thử
+          <input type="text" id="ttsText" value="Lão đồ xin chào bà con. Mời các vị vào sân xin chữ." />
+        </label>
+        <div class="row">
+          <button class="btn" id="btnPreview">Nghe thử ở đây</button>
+          <button class="btn" id="btnSpeak">Cho đọc trên live</button>
         </div>
         <audio id="preview" controls style="width: 100%; height: 38px;"></audio>
       </section>
@@ -225,12 +246,61 @@
     $('btnConn').onclick = () => sendRpc('live.connect', { username: $('ttUser').value.trim() });
     $('btnDisc').onclick = () => sendRpc('live.disconnect');
     $('btnNewSession').onclick = () => sendRpc('ongdo.newSession');
-    $('btnSpeak').onclick = async () => {
-      const data = await sendRpc('ongdo.speak', { text: $('ttsText').value.trim(), voice: $('ttsVoice').value });
-      if (!data.result?.url) return;
-      $('preview').src = data.result.url;
+
+    // Giọng ông đồ: những gì vừa chỉnh nằm trong `draft`, bấm Lưu mới gửi đi.
+    let draft = {};
+    let voiceState = null;
+
+    function renderVoice() {
+      const { tts, settings } = voiceState;
+      const shown = { ttsVoice: tts.voice, ttsPace: tts.pace, ttsVolume: settings.ttsVolume ?? 0.95, ...draft };
+      const voices = [...new Set([...tts.voices, shown.ttsVoice])];
+      if ($('ttsVoice').options.length !== voices.length) {
+        $('ttsVoice').replaceChildren(...voices.map((voice) => new Option(voice === tts.defaultVoice ? `${voice} (nam, lớn tuổi)` : voice, voice)));
+      }
+      $('ttsVoice').value = shown.ttsVoice;
+      $('ttsPace').value = Math.round(shown.ttsPace * 100);
+      $('ttsVolume').value = Math.round(shown.ttsVolume * 100);
+      $('paceValue').textContent = `${$('ttsPace').value}%`;
+      $('volumeValue').textContent = `${$('ttsVolume').value}%`;
+      $('preview').volume = shown.ttsVolume;
+    }
+    function changeVoice(change) {
+      Object.assign(draft, change);
+      $('voiceNote').textContent = 'Chưa lưu. Bấm "Nghe thử ở đây" để nghe trước, ưng thì lưu.';
+      renderVoice();
+    }
+    $('ttsVoice').onchange = () => changeVoice({ ttsVoice: $('ttsVoice').value });
+    $('ttsPace').oninput = () => changeVoice({ ttsPace: $('ttsPace').value / 100 });
+    $('ttsVolume').oninput = () => changeVoice({ ttsVolume: $('ttsVolume').value / 100 });
+
+    async function saveVoice(settings, done) {
+      const data = await sendRpc('ongdo.updateSettings', settings).catch((err) => ({ error: err }));
+      if (data.error) {
+        $('voiceNote').textContent = `Chưa lưu được: ${data.error.message}`;
+        return;
+      }
+      draft = {};
+      voiceState = data.result;
+      renderVoice();
+      $('voiceNote').textContent = done;
+    }
+    $('btnSaveVoice').onclick = () => saveVoice(draft, 'Đã lưu. Trang live dùng từ lượt kế tiếp, lần chạy sau vẫn giữ.');
+    $('btnResetVoice').onclick = () => saveVoice({ ttsVoice: voiceState.tts.defaultVoice, ttsPace: null }, 'Đã về giọng và nhịp mặc định.');
+
+    async function speak(broadcast) {
+      $('voiceNote').textContent = 'Đang tạo tiếng, câu mới mất vài giây.';
+      const { result } = await sendRpc('ongdo.speak', {
+        text: $('ttsText').value.trim(), voice: $('ttsVoice').value, pace: $('ttsPace').value / 100, broadcast
+      }).catch((err) => ({ result: { error: err.message } }));
+      const draftNote = Object.keys(draft).length ? ' Giọng này chưa lưu.' : '';
+      $('voiceNote').textContent = result?.url ? `${broadcast ? 'Đã gửi sang trang live.' : 'Đang phát ở trang này.'}${draftNote}` : `Chưa đọc được: ${result?.error || 'server không trả lời'}`;
+      if (!result?.url || broadcast) return;
+      $('preview').src = result.url;
       $('preview').play().catch(() => {});
-    };
+    }
+    $('btnPreview').onclick = () => speak(false);
+    $('btnSpeak').onclick = () => speak(true);
 
     async function refreshStatus() {
       const st = await fetch('/api/state').then((res) => res.json());
@@ -240,9 +310,8 @@
         `nghiên mực ${st.ink}/${st.inkGoal}`,
         `giọng đọc ${st.tts.ready ? 'sẵn sàng' : st.tts.status}`
       ].join(' · ');
-      if ($('ttsVoice').options.length !== st.tts.voices.length) {
-        $('ttsVoice').replaceChildren(...st.tts.voices.map((voice) => new Option(voice, voice)));
-      }
+      voiceState = st;
+      renderVoice();
     }
     refreshStatus();
     setInterval(refreshStatus, 4000);

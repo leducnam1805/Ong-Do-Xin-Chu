@@ -33,7 +33,8 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 ELDER_VOICE = "huuduc"
 # Nhịp đọc của ông đồ: 0.94 là chậm và trầm hơn giọng gốc khoảng 6%, 1 là giữ nguyên.
-ELDER_PACE = min(1.0, max(0.8, float(os.environ.get("ELDER_PACE") or 0.94)))
+# server.js gửi kèm nhịp trong từng câu; số ở đây chỉ dùng khi câu không ghi nhịp.
+DEFAULT_PACE = 0.94
 
 LOCAL_MODEL_CANDIDATES = [
     os.environ.get("ZEROTTS_MODEL_PATH", ""),
@@ -118,12 +119,16 @@ def polish_waveform(wav: np.ndarray, sample_rate: int) -> np.ndarray:
 
 
 def slow_down(wav: np.ndarray, pace: float) -> np.ndarray:
-    """Kéo dài sóng âm như quay băng chậm: lời chậm hơn và giọng trầm hơn cùng một tỉ lệ."""
+    """Kéo dài sóng âm như quay băng chậm: lời chậm hơn và giọng trầm hơn cùng một tỉ lệ. Trên 1 thì ngược lại."""
     arr = np.asarray(wav, dtype=np.float32).reshape(-1)
     percent = round(pace * 100)
     if percent == 100:
         return arr
     return resample_poly(arr, 100, percent).astype(np.float32)
+
+
+def read_pace(value) -> float:
+    return round(min(1.1, max(0.8, float(value or DEFAULT_PACE))), 2)
 
 
 def main() -> None:
@@ -171,7 +176,7 @@ def main() -> None:
                 emit({"type": "result", "id": req_id, "ok": False, "error": "Filtered empty/spam text"})
                 continue
 
-            pace = ELDER_PACE if voice == ELDER_VOICE else 1.0
+            pace = read_pace(req.get("pace"))
             cache_key = hashlib.sha1(f"v4::{voice}::{pace}::{norm_text}".encode("utf-8")).hexdigest()[:20]
             out_name = f"{voice}_{cache_key}.wav"
             out_path = CACHE_DIR / out_name

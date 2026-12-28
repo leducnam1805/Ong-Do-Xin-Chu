@@ -30,6 +30,10 @@ const COMMUNAL_WORK_MS = 10 * 60 * 1000;  // bức chữ tặng cả phòng các
 const GIFT_IDLE_MS = 5000;                // chuỗi quà ngưng 5 giây thì coi là xong
 const EVERYONE = 'Cả Nhà';
 const DEFAULT_VOICE = 'huuduc';           // Hữu Đức: nam, lớn tuổi, trầm, điềm đạm
+/** Nhịp đọc: càng nhỏ càng chậm và trầm, 1 là giọng gốc. */
+const readPace = (value) => Math.round(Math.min(1.1, Math.max(0.8, Number(value) || 0.94)) * 100) / 100;
+const DEFAULT_PACE = readPace(process.env.ELDER_PACE);
+const currentPace = () => state.settings.ttsPace ?? DEFAULT_PACE;
 
 // ============================================================================
 // 2. ZEROTTS PYTHON WORKER MANAGER
@@ -146,15 +150,19 @@ class ZeroTTSManager {
       engine: 'ZeroTTS (zeroweight-ai/ZeroTTS)',
       voice: state.settings.ttsVoice || this.voice || DEFAULT_VOICE,
       voices: this.voices,
+      pace: currentPace(),
+      defaultVoice: DEFAULT_VOICE,
+      defaultPace: DEFAULT_PACE,
       model: this.model
     };
   }
 
-  synthesize(text, voiceOverride) {
+  synthesize(text, voiceOverride, paceOverride) {
     const cleanText = String(text || '').trim();
     if (!cleanText) return Promise.resolve({ ok: false, error: 'Empty text' });
     const voice = (voiceOverride || state.settings.ttsVoice || DEFAULT_VOICE).toLowerCase();
-    const dedupKey = `${voice}::${cleanText}`;
+    const pace = paceOverride ? readPace(paceOverride) : currentPace();
+    const dedupKey = `${voice}::${pace}::${cleanText}`;
 
     if (this.inflight.has(dedupKey)) {
       return this.inflight.get(dedupKey);
@@ -171,7 +179,7 @@ class ZeroTTSManager {
       }, 30000);
 
       this.pending.set(id, { resolve, timer });
-      const payload = JSON.stringify({ id, text: cleanText, voice }) + '\n';
+      const payload = JSON.stringify({ id, text: cleanText, voice, pace }) + '\n';
       this.proc.stdin.write(payload);
     }).finally(() => {
       this.inflight.delete(dedupKey);
@@ -541,6 +549,9 @@ const Rituals = {
       ...state.settings,
       ...params
     };
+    // Nhịp để trống là theo mặc định, nên không lưu thành số: đổi ELDER_PACE sau này vẫn có tác dụng.
+    if (params.ttsPace) state.settings.ttsPace = readPace(params.ttsPace);
+    else if ('ttsPace' in params) delete state.settings.ttsPace;
     if (typeof params.autoSim === 'boolean') {
       configureAutoSim(params.autoSim);
     }
@@ -978,7 +989,7 @@ async function handleRpcCall(method, params = {}) {
     case 'ongdo.comment':
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
     case 'ongdo.speak': {
-      const res = await zeroTts.synthesize(params.text, params.voice || DEFAULT_VOICE);
+      const res = await zeroTts.synthesize(params.text, params.voice, params.pace);
       if (res.ok && params.broadcast !== false) {
         broadcastNotification('tts.play', {
           text: params.text,

@@ -222,7 +222,8 @@ async function perform(event) {
   const quick = plan.mode === 'quick';
   // Mỗi lượt có thể có hai câu: câu mở (đọc bình luận, lời với cả phòng) nói trong lúc viết,
   // và lời tặng nói khi nét cuối khô. Máy tạo giọng lần lượt, theo đúng thứ tự sẽ đọc.
-  const prepareVoice = (item, text) => (audio.ttsEnabled && text ? audio.fetchZeroTtsAudio(text, item.ttsVoice) : null);
+  // Dùng giọng đang chọn, không dùng giọng lúc người đó vào hàng: đổi giọng thì lượt kế tiếp đổi ngay.
+  const prepareVoice = (item, text) => (audio.ttsEnabled && text ? audio.fetchZeroTtsAudio(text, $('selectVoice').value || item.ttsVoice) : null);
   const introReady = prepareVoice(event, event.ttsIntro);
   const giftReady = Promise.resolve(introReady).then(() => prepareVoice(event, event.ttsText));
   // Xong thì tạo luôn hai câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.

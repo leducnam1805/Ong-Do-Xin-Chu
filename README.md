@@ -32,7 +32,7 @@ bun start
 
 ### Giọng ông đồ
 
-Giọng mặc định là `huuduc` (Hữu Đức: nam, lớn tuổi, trầm, điềm đạm), đọc chậm lại một chút cho ra dáng ông cụ ngoài bảy mươi. Chỉnh độ chậm bằng biến `ELDER_PACE`, đổi giọng trong bảng điều khiển.
+Giọng mặc định là `huuduc` (Hữu Đức: nam, lớn tuổi, trầm, điềm đạm), đọc chậm lại một chút cho ra dáng ông cụ ngoài bảy mươi. Đổi giọng, nhịp đọc và âm lượng ở trang quản trị, mục **Giọng ông đồ**: nghe thử trước, ưng thì bấm lưu; trang live dùng từ lượt kế tiếp và lần chạy sau vẫn giữ.
 
 Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang tự xếp hàng và tự phát tiếng.
 
@@ -41,7 +41,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | `TIKTOK_USER` | Tự kết nối kênh này khi khởi động |
 | `DISABLE_TIKTOK_AUTOCONNECT=1` | Không tự kết nối |
 | `DISABLE_ZEROTTS_WORKER=1` | Chạy không có giọng đọc, lời ông đồ vẫn hiện thành chữ |
-| `ELDER_PACE` | Nhịp đọc của giọng ông đồ, mặc định `0.94`; số nhỏ hơn thì chậm và trầm hơn, `1` là giữ nguyên |
+| `ELDER_PACE` | Nhịp đọc mặc định, `0.8` đến `1.1`, không đặt thì là `0.94`; số nhỏ hơn thì chậm và trầm hơn, `1` là giữ nguyên. Nhịp đã lưu ở trang quản trị được ưu tiên hơn |
 | `PORT` | Cổng, mặc định `3000` |
 | `DATA_DIR` | Nơi lưu dữ liệu, mặc định `data/` |
 
@@ -107,7 +107,7 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`).
 - `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`), `ongdo.speak` (`text`, `voice`), `ongdo.ttsStatus`.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
 
 ## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)

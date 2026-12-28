@@ -184,6 +184,14 @@ describe('Sân chữ trong một buổi live', () => {
     expect(Number(said[0].ttsText.match(/(\d+) tim/)[1])).toBeGreaterThanOrEqual(150);
   });
 
+  it('đổi giọng và nhịp đọc khi server đang chạy, xóa nhịp thì về mặc định', async () => {
+    const save = async (params) => (await rpc('ongdo.updateSettings', params)).result.tts;
+    expect(await save({ ttsVoice: 'giong_khac', ttsPace: 0.87 })).toMatchObject({ voice: 'giong_khac', pace: 0.87 });
+    expect((await save({ ttsPace: 5 })).pace).toBe(1.1);
+    expect((await save({ musicVolume: 0.2 })).pace).toBe(1.1);
+    expect(await save({ ttsVoice: 'huuduc', ttsPace: null })).toMatchObject({ voice: 'huuduc', pace: 0.94 });
+  });
+
   it('nút nói với cả phòng nào cũng tặng một chữ kèm thơ, bấm lại thì đổi', async () => {
     for (const kind of ['opening', 'honors', 'ink', 'closing']) {
       const said = [];
