@@ -568,7 +568,7 @@ $('btnAsk').addEventListener('click', async () => {
     user: tester().user, uniqueId: `thu.${Date.now()}`, comment: $('inputComment').value
   });
   $('askHint').textContent = reply.error?.message ||
-    (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
+    reply.result?.refused || (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
 });
 $('btnClearAttention').addEventListener('click', () => {
   $('attentionList').replaceChildren();
