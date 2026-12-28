@@ -140,8 +140,9 @@ describe('Sân chữ trong một buổi live', () => {
     for (const event of single) {
       expect(event.wish).not.toBe('');
       const wish = readWish(event.wish);
-      expect(event.work.group).toBe(wish.group);
-      if (wish.work) expect(event.work.name).toBe(wish.work.name);
+      const allowed = wish.work ? [wish.work] : wish.works;
+      if (allowed) expect(allowed.map((work) => work.id)).toContain(event.work.id);
+      else expect(event.work.group).toBe(wish.group);
     }
     await rpc('live.connect', { username: 'kenh_thu' });
   });
