@@ -9,6 +9,7 @@ const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-liv
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
 const { LiveHistory } = require('./lib/live-history.cjs');
 const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
+const { composeReading } = require('./lib/read-aloud.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -414,6 +415,7 @@ const Rituals = {
     const work = pickWork(wish, tier, scholar.works);
     scholar.works = [...scholar.works.filter((id) => id !== work.id), work.id].slice(-10);
     const blessing = pickBlessing(work, wish);
+    const shownWish = wish?.distress ? '' : presentWish(params.comment, wish);
 
     state.worksGiven += 1;
     state.recentWorks = [{ ...publicWork(work), user: scholar.name, tier }, ...state.recentWorks].slice(0, 5);
@@ -423,7 +425,7 @@ const Rituals = {
       user: scholar.name,
       uniqueId: scholar.uniqueId,
       avatar: scholar.avatar,
-      wish: wish?.distress ? '' : presentWish(params.comment, wish), // không phơi lời tuyệt vọng lên màn hình
+      wish: shownWish, // không phơi lời tuyệt vọng lên màn hình
       work: publicWork(work),
       tier,
       coins,
@@ -431,6 +433,8 @@ const Rituals = {
       points,
       blessing,
       meaning: explainWork(work, blessing),
+      // Đọc bình luận trong lúc viết, rồi đọc lời tặng khi viết xong.
+      ttsIntro: composeReading(scholar.name, shownWish, { wish, work }),
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
@@ -481,8 +485,8 @@ const Rituals = {
       tier: 4,
       blessing: verse,
       meaning,
-      ttsText: text,       // đọc ngay khi bắt đầu viết
-      ttsGift: giftText,   // đọc khi viết xong: tặng chữ, nghĩa của chữ và câu thơ
+      ttsIntro: text,      // đọc ngay khi bắt đầu viết
+      ttsText: giftText,   // đọc khi viết xong: tặng chữ, nghĩa của chữ và câu thơ
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
   },

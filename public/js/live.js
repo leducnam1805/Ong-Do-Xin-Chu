@@ -218,14 +218,18 @@ async function speak(event, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_W
 async function perform(event) {
   const plan = planTurn(event, queue.freeWaiting);
   const quick = plan.mode === 'quick';
-  // Tạo sẵn giọng đọc trong lúc viết để lời vang lên ngay khi nét cuối khô.
-  const prepareVoice = (item) => (audio.ttsEnabled ? audio.fetchZeroTtsAudio(item.ttsText, item.ttsVoice) : null);
-  const prepared = prepareVoice(event);
-  // Xong câu này thì tạo luôn câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
-  // Lời với cả phòng có thêm câu tặng chữ kèm thơ, đọc khi viết xong.
-  const gift = event.ttsGift && { ttsText: event.ttsGift, ttsVoice: event.ttsVoice };
-  const giftReady = gift && prepared?.then(() => prepareVoice(gift));
-  (giftReady || prepared)?.then(() => { const [next] = queue.upcoming(1); if (next) prepareVoice(next); });
+  // Mỗi lượt có thể có hai câu: câu mở (đọc bình luận, lời với cả phòng) nói trong lúc viết,
+  // và lời tặng nói khi nét cuối khô. Máy tạo giọng lần lượt, theo đúng thứ tự sẽ đọc.
+  const prepareVoice = (item, text) => (audio.ttsEnabled && text ? audio.fetchZeroTtsAudio(text, item.ttsVoice) : null);
+  const introReady = prepareVoice(event, event.ttsIntro);
+  const giftReady = Promise.resolve(introReady).then(() => prepareVoice(event, event.ttsText));
+  // Xong thì tạo luôn hai câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
+  giftReady.then(async () => {
+    const [next] = queue.upcoming(1);
+    if (!next) return;
+    await prepareVoice(next, next.ttsIntro);
+    await prepareVoice(next, next.ttsText);
+  });
   const begun = performance.now();
   const until = (mark) => wait(mark - (performance.now() - begun));
 
@@ -248,9 +252,10 @@ async function perform(event) {
   }
   $('speechText').textContent = event.practice ? 'Vắng khách, lão luyện một chữ cho ấm tay.'
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
-  // Lời với cả phòng nói ngay; lời tặng riêng thì đợi viết xong chữ.
-  // Lời mở có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
-  const announced = personal ? null : speak(event, event.ttsText, prepared, 6000, gift ? 15000 : undefined);
+  // Lời với cả phòng có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
+  const introduced = event.ttsIntro
+    ? speak(event, event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000)
+    : null;
 
   await until(plan.prepare);
   visitor.classList.add('bowing');
@@ -278,12 +283,12 @@ async function perform(event) {
   if (event.work) {
     easel.classList.add('named', 'sealed');
     audio.playStamp();
-    $('speechText').textContent = event.meaning ? `Chữ ${event.work.name} ${event.meaning}.${gift ? '\n' : ' '}${event.blessing}` : event.blessing;
+    $('speechText').textContent = event.meaning ? `Chữ ${event.work.name} ${event.meaning}.${personal ? ' ' : '\n'}${event.blessing}` : event.blessing;
     if (event.points) particles.spawnFloatingText(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
     if (event.tier >= 3) particles.spawnPetalRain();
   }
-  await (announced ?? speak(event, event.ttsText, prepared, plan.hang - plan.give));
-  if (gift) await speak(event, gift.ttsText, giftReady, plan.hang - plan.give);
+  await introduced;
+  await speak(event, event.ttsText, giftReady, plan.hang - plan.give, introduced ? 12000 : undefined);
 
   await until(plan.hang);
   if (event.work) {

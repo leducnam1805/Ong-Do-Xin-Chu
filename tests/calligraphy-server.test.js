@@ -149,14 +149,23 @@ describe('Sân chữ trong một buổi live', () => {
     await rpc('live.connect', { username: 'kenh_thu' });
   });
 
+  it('đọc bình luận của người xin, nhưng không đọc số điện thoại hay lời tuyệt vọng', async () => {
+    live('CHAT', 'Đọc To', { content: 'mong gia đình bình an' });
+    expect((await waitFor(() => turnsOf('Đọc To')[0])).ttsIntro).toBe('Đọc To nhắn lão, mong gia đình bình an.');
+    live('CHAT', 'Có Số', { content: 'xin chữ bình an, gọi 0912 345 678' });
+    expect((await waitFor(() => turnsOf('Có Số')[0])).ttsIntro).toBe('');
+    live('CHAT', 'Buồn', { content: 'em không muốn sống nữa, xin chữ' });
+    expect((await waitFor(() => turnsOf('Buồn')[0])).ttsIntro).toBe('');
+  });
+
   it('nút nói với cả phòng nào cũng tặng một chữ kèm thơ, bấm lại thì đổi', async () => {
     for (const kind of ['opening', 'honors', 'ink', 'closing']) {
       const said = [];
       for (let i = 0; i < 3; i++) said.push((await rpc('ongdo.announce', { kind })).result.event);
       for (const event of said) {
         expect(event).toMatchObject({ type: 'announce', kind, tier: 4 });
-        expect(event.ttsGift).toContain(event.work.name);
-        expect(event.ttsGift).toContain(event.blessing.replace('\n', ' '));
+        expect(event.ttsText).toContain(event.work.name);
+        expect(event.ttsText).toContain(event.blessing.replace('\n', ' '));
       }
       expect(new Set(said.map((event) => event.blessing)).size).toBe(3);
       expect(said[0].work.id).not.toBe(said[1].work.id);
