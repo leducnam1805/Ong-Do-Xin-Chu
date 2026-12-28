@@ -3,6 +3,9 @@ import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import calligraphy from '../lib/calligraphy.cjs';
+
+const { readWish } = calligraphy;
 
 const root = path.join(import.meta.dir, '..');
 const port = 20000 + (process.pid % 20000);
@@ -124,6 +127,23 @@ describe('Sân chữ trong một buổi live', () => {
     live('FOLLOW', 'Vy', {});
     await waitFor(() => events.find((event) => event.type === 'beatDrum' && event.user === 'Vy'));
     expect(turnsOf('Vy')).toHaveLength(1);
+  });
+
+  it('người xem giả được chữ theo đúng điều họ xin', async () => {
+    await rpc('live.disconnect');
+    const before = events.length;
+    const given = () => events.slice(before).filter((event) => event.type === 'calligraphy');
+    for (let i = 0; i < 60; i++) await rpc('live.setAutoSim', { enabled: true });
+    await rpc('live.setAutoSim', { enabled: false });
+    await waitFor(() => given().length >= 10);
+    const single = given().filter((event) => event.tier < 3);
+    for (const event of single) {
+      expect(event.wish).not.toBe('');
+      const wish = readWish(event.wish);
+      expect(event.work.group).toBe(wish.group);
+      if (wish.work) expect(event.work.name).toBe(wish.work.name);
+    }
+    await rpc('live.connect', { username: 'kenh_thu' });
   });
 
   it('không bật người xem giả khi đang live', async () => {

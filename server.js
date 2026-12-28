@@ -874,15 +874,15 @@ function disconnectTikTokLive() {
 // ============================================================================
 let autoSimTimer = null;
 const SIM_VIEWERS = [
-  { user: 'Ngọc Anh', uniqueId: 'sim.ngocanh', wish: 'Cầu cho bố mẹ luôn mạnh khỏe' },
-  { user: 'Minh Quân', uniqueId: 'sim.minhquan', wish: 'Mong công việc thuận lợi, buôn bán đông khách' },
-  { user: 'Thảo Vy', uniqueId: 'sim.thaovy', wish: 'Con xin chữ thi đỗ đại học' },
-  { user: 'Hoàng Nam', uniqueId: 'sim.hoangnam', wish: 'Xin chữ Nhẫn ạ' },
-  { user: 'Thanh Hà', uniqueId: 'sim.thanhha', wish: 'Mong gia đình bình an, mưa thuận gió hòa' },
-  { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', wish: 'Cầu tình duyên năm mới' },
-  { user: 'Tuấn Kiệt', uniqueId: 'sim.tuankiet', wish: 'Em code JavaScript, xin chữ const' },
-  { user: 'Khánh Linh', uniqueId: 'sim.khanhlinh', wish: 'Dev Python xin chữ khai báo hàm' },
-  { user: 'Bảo Trâm', uniqueId: 'sim.baotram', wish: 'Shop em xin chữ nổ đơn' }
+  { user: 'Ngọc Anh', uniqueId: 'sim.ngocanh', comment: 'Cầu cho bố mẹ luôn mạnh khỏe' },
+  { user: 'Minh Quân', uniqueId: 'sim.minhquan', comment: 'Mong công việc thuận lợi, buôn bán đông khách' },
+  { user: 'Thảo Vy', uniqueId: 'sim.thaovy', comment: 'Con xin chữ thi đỗ đại học' },
+  { user: 'Hoàng Nam', uniqueId: 'sim.hoangnam', comment: 'Xin chữ Nhẫn ạ' },
+  { user: 'Thanh Hà', uniqueId: 'sim.thanhha', comment: 'Mong gia đình bình an, mưa thuận gió hòa' },
+  { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', comment: 'Cầu tình duyên năm mới' },
+  { user: 'Tuấn Kiệt', uniqueId: 'sim.tuankiet', comment: 'Em code JavaScript, xin chữ const' },
+  { user: 'Khánh Linh', uniqueId: 'sim.khanhlinh', comment: 'Dev Python xin chữ khai báo hàm' },
+  { user: 'Bảo Trâm', uniqueId: 'sim.baotram', comment: 'Shop em xin chữ nổ đơn' }
 ];
 
 function runSingleSimulationStep() {
@@ -890,14 +890,14 @@ function runSingleSimulationStep() {
   const roll = Math.random();
   if (roll < 0.6) {
     // Bỏ qua giới hạn 10 phút để màn hình thử luôn có việc.
-    Rituals.requestCalligraphy({ ...viewer, comment: viewer.wish });
+    Rituals.requestCalligraphy(viewer);
   } else if (roll < 0.75) {
     Rituals.grindInk({ ...viewer, count: 15 });
   } else if (roll < 0.85) {
     Rituals.beatDrum(viewer);
   } else {
     const coins = [1, 5, 30, 100][Math.floor(Math.random() * 4)];
-    giveForGift({ ...viewer, comment: viewer.wish, coins, giftName: 'Quà thử' });
+    giveForGift({ ...viewer, coins, giftName: 'Quà thử' });
   }
 }
 
