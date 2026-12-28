@@ -65,7 +65,7 @@ export class CalligraphyWriter {
   write(work, { duration, onStroke }) {
     this.clear();
     const { width, height } = this.paper.viewBox.baseVal;
-    const ink = work.kind === 'code' ? LATIN_INK_WIDTH : INK_WIDTH;
+    const ink = work.kind ? LATIN_INK_WIDTH : INK_WIDTH;
     const defs = svg('defs', {}, this.paper);
 
     const steps = [];

@@ -50,6 +50,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | Sự kiện | Kết quả | Điểm bút |
 | :--- | :--- | :---: |
 | Bình luận điều mong, ví dụ "xin chữ thi đỗ", "cầu bình an", "xin chữ Nhẫn" | Một chữ trên giấy đỏ trơn. Mỗi người một lượt miễn phí trong 10 phút | `+10` |
+| Bình luận xin đích danh một chữ, ví dụ "xin chữ Tú", "xin chữ Bình An", "xin chữ Nguyễn", "xin nisa", hoặc chỉ gõ "Tú ạ" | Đúng chữ đó: chữ Hán nếu có trong kho (`lib/name-words.cjs`), không thì chữ quốc ngữ. Từ tục và từ xúc phạm không được viết | `+10` |
 | Bình luận xin chữ lập trình, ví dụ "Em code Java, xin chữ final", "Dev Python xin chữ khai báo hàm", "xin chữ vòng lặp for", "xin chữ if else" | Chữ lập trình của ngôn ngữ đó, tính như một lượt miễn phí | `+10` |
 | Quà từ 1 xu | Chữ trên giấy viền vàng, được viết trước lượt miễn phí | `+20` / xu |
 | Quà từ 5 xu | Giấy rắc vàng | `+20` / xu, từ 10 xu là `+30` / xu |

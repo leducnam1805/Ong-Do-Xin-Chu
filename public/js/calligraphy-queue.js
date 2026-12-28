@@ -21,9 +21,10 @@ export function planTurn(event, freeWaiting = 0) {
   if (event.type === 'thanks') mode = 'thanks';
   else if (!event.work) mode = 'spoken';
   else if (event.work.kind === 'code' && event.tier >= 3) mode = 'pair';
+  else if (event.tier === 0 && freeWaiting > QUICK_THRESHOLD) mode = 'quick';
+  else if (event.tier === 0) mode = event.work.size > 1 ? 'pair' : 'full';
   else if (event.work.size === 4) mode = 'grand';
   else if (event.work.size === 2) mode = event.tier === 4 ? 'grand' : 'pair';
-  else if (event.tier === 0 && freeWaiting > QUICK_THRESHOLD) mode = 'quick';
   return { mode, ...PLANS[mode] };
 }
 

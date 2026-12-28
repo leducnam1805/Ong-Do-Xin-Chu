@@ -41,8 +41,8 @@ describe('hiểu bình luận', () => {
 
   const named = [
     ['xin chữ Nhẫn', 'nhan'], ['Cho con xin chữ Phúc ạ', 'phuc'], ['xin chu gi cung duoc', undefined], ['xin chữ Tâm', 'tam'], ['Viết cho em chữ Minh', 'minh'], ['xin chu my', 'my'],
-    ['xin chu phuc', 'phuc'], ['ông đồ ơi cho cháu chữ Tài lộc', 'loc'], ['xin chữ Hoà', 'hoa'],
-    ['xin chữ Đăng Khoa', 'dang-khoa'], ['xin ong chu an', 'an'], ['xin chữ Đỗ', 'dat']
+    ['xin chu phuc', 'phuc'], ['ông đồ ơi cho cháu chữ Tài lộc', 'chu:Tài Lộc'], ['xin chữ Hoà', 'hoa'],
+    ['xin chữ Đăng Khoa', 'dang-khoa'], ['xin ong chu an', 'an'], ['xin chữ Đỗ', 'chu:Đỗ']
   ];
   for (const [comment, id] of named) {
     it(`"${comment}" gọi chữ ${id}`, () => expect(readWish(comment)?.work?.id).toBe(id));
@@ -85,7 +85,7 @@ describe('hiểu bình luận', () => {
     for (const comment of ['Bố em mới mất, xin chữ', 'Bố em mới mất, xin chữ bình an', 'bo em moi mat, xin chu']) {
       const wish = readWish(comment);
       const work = pickWork(wish, 0);
-      expect(['An', 'Hiếu', 'Phúc']).toContain(work.name);
+      expect(['An', 'Hiếu', 'Phúc', 'Bình An']).toContain(work.name);
       expect(work.blessings).not.toContain(pickBlessing(work, wish));
     }
   });
@@ -100,7 +100,7 @@ describe('hiểu bình luận', () => {
 
   it('"cho con chữ ..." cũng là lời xin, còn hỏi về chữ thì không', () => {
     for (const comment of ['ông viết cho con chữ như ý đi ạ ông', 'ong viet cho con chu nhu y di a']) {
-      expect(readWish(comment)?.works.map((work) => work.name)).toEqual(['Phúc', 'Thuận']);
+      expect(readWish(comment)?.work).toMatchObject({ name: 'Như Ý', han: '如意' });
     }
     expect(readWish('tặng em một chữ ạ')).toMatchObject({ kind: 'ask' });
     for (const comment of ['cho em hỏi chữ này là gì', 'cho con chữ này nghĩa là gì']) expect(readWish(comment)).toBeNull();
@@ -109,10 +109,65 @@ describe('hiểu bình luận', () => {
   it('chỉ gõ đúng một chữ trong kho thì được chữ đó, câu chuyện trò thì không', () => {
     const asked = { 'thuận': 'thuan', 'Phúc': 'phuc', 'an': 'an', 'học': 'hoc', 'phúc ạ': 'phuc', 'loc': 'loc', 'dạ Nhẫn đi ông': 'nhan' };
     for (const [comment, id] of Object.entries(asked)) expect(readWish(comment)?.work?.id).toBe(id);
-    for (const comment of ['em', 'hà', 'tốt', 'my', 'an cơm chưa', 'tin nhắn', 'chào thầy', 'ông ơi', 'cảm ơn ông', 'Nhã Tuệ']) {
+    for (const comment of ['em', 'tốt', 'my', 'anh', 'an cơm chưa', 'tin nhắn', 'chào thầy', 'ông ơi', 'cảm ơn ông', 'ông viết chữ đẹp quá']) {
       expect(readWish(comment)).toBeNull();
     }
     for (const comment of ['thì đỗ', 'thi giỏi']) expect(readWish(comment)).toMatchObject({ group: 'exam' });
+  });
+
+  it('xin đích danh chữ nào thì được đúng chữ đó: chữ Hán nếu có, không thì quốc ngữ', () => {
+    const asked = {
+      'Cho con xin chữ Tú ạ': ['Tú', '秀'], 'Tú đi ạ': ['Tú', '秀'], 'xin chu tu': ['Tú', '秀'], 'con tên Tú xin chữ ạ': ['Tú', '秀'],
+      'xin chữ Tú cho con gái': ['Tú', '秀'], 'xin chữ Bảo Vy': ['Bảo Vy', '寶薇'], 'Nhã Tuệ': ['Nhã Tuệ', '雅慧'], 'Bình An ạ': ['Bình An', '平安'],
+      'xin nisa': ['Nisa', ''], 'cho con xin nisa ạ': ['Nisa', ''], 'xin chữ nisa': ['Nisa', ''], 'xin chu nisa': ['Nisa', ''], 'xin Tú': ['Tú', '秀'], 'xin bình an': ['Bình An', '平安'],
+      'xin chữ Kitty': ['Kitty', ''], 'xin chữ Nguyễn': ['Nguyễn', ''], 'xin chữ thi đỗ': ['Thi Đỗ', ''], 'xin chữ giàu': ['Giàu', ''],
+      'xin chữ "thuận buồm xuôi gió" ạ': ['Thuận Buồm Xuôi Gió', ''], 'xin chữ mưa thuận gió hòa': ['Mưa Thuận Gió Hòa', '']
+    };
+    for (const [comment, [name, han]] of Object.entries(asked)) {
+      expect({ comment, ...pickWork(readWish(comment), 0) }).toMatchObject({ comment, name, han });
+    }
+    // Quà lớn không đổi chữ người ta đã chọn sang chữ khác.
+    for (const tier of [1, 2, 3, 4]) expect(pickWork(readWish('xin chữ Tú'), tier).name).toBe('Tú');
+  });
+
+  it('không viết từ tục, từ xúc phạm dù được xin đích danh', () => {
+    for (const comment of ['xin chữ ngu', 'xin chữ lồn', 'cho con xin chữ "chó đẻ"', 'xin chữ Đĩ', 'xin chữ óc chó', 'xin chu lon']) {
+      expect(readWish(comment)).toBeNull();
+    }
+  });
+
+  it('"xin" chuyện khác thì không bị viết thành chữ', () => {
+    for (const comment of ['xin chào', 'xin chào ông', 'xin lỗi', 'xin link', 'xin link ạ', 'xin chao', 'xin follow', 'xin info', 'xin cảm ơn ông', 'xin số zalo', 'xin tên nhạc',
+      'xin đi chơi', 'xin phép về', 'xin ngu', 'xin 100k', 'xin vía']) {
+      expect({ comment, wish: readWish(comment) }).toEqual({ comment, wish: null });
+    }
+    expect(readWish('con xin học giỏi')).toMatchObject({ kind: 'wish', group: 'exam' });
+  });
+
+  it('nói về chữ mà không nêu chữ nào thì không bị viết nhầm', () => {
+    for (const comment of ['xin chữ gì cũng được', 'xin chữ hợp với em', 'xin chữ cho mẹ', 'xin chữ ạ', 'xin chữ ký ông đồ', 'xin chữ 123']) {
+      expect(readWish(comment)?.exact).toBeUndefined();
+    }
+  });
+
+  it('chữ xin đích danh nào cũng vẽ được và đọc gọn trong 160 ký tự', () => {
+    const { NAME_WORDS, COMPOUND_WORDS } = require('../lib/name-words.cjs');
+    for (const { name, han, meaning } of [...NAME_WORDS, ...COMPOUND_WORDS]) {
+      expect(name.split(' ').length).toBe([...han].length);
+      expect(meaning.length).toBeGreaterThan(0);
+      for (const char of han) expect(strokes[char]?.strokes.length).toBeGreaterThan(0);
+      const { work } = readWish(`xin chữ ${name}`);
+      for (const line of work.blessings) expect(composeSpeech('N'.repeat(26), work, line).length).toBeLessThanOrEqual(160);
+    }
+    const letters = 'aăâeêioôơuưyđ'.split('').flatMap((base) => (base === 'đ' ? [''] : ['', '\u0300', '\u0301', '\u0303', '\u0309', '\u0323'])
+      .map((tone) => (base + tone).normalize('NFC')));
+    expect([...letters, ...letters.map((char) => char.toUpperCase())].filter((char) => !latin[char]?.strokes.length)).toEqual([]);
+    for (const name of ['Ế', 'Quỵt', 'Nghiêng', 'Thuận Buồm Xuôi Gió']) {
+      for (const { y, size } of layoutWork({ kind: 'latin', name }, { latin }, 2000, 760)) {
+        expect(y).toBeGreaterThanOrEqual(0);
+        expect(y + size).toBeLessThanOrEqual(760.01);
+      }
+    }
   });
 
   it('chỉ nói "xin chữ" vẫn được cho chữ', () => {
@@ -152,7 +207,7 @@ describe('chữ và lời khớp điều người xem xin', () => {
     expect(names('Dev Python xin chữ khai báo hàm')).toEqual(['async def', 'def']);
     expect(readWish('cách khai báo hàm trong python')).toBeNull();
     expect(readWish('khai báo hàm trong java thế nào')).toBeNull();
-    expect(readWish('xin chữ hằng')).toMatchObject({ kind: 'ask' }); // Hằng là tên người
+    expect(readWish('xin chữ hằng').work.name).toBe('Hằng'); // Hằng là tên người
   });
 
   it('xin vòng lặp, rẽ nhánh thì được đúng loại, và lời nói rõ công dụng', () => {
@@ -180,12 +235,12 @@ describe('chữ và lời khớp điều người xem xin', () => {
   });
 
   it('điều mong có chữ đúng nghĩa thì được đúng chữ đó', () => {
-    expect(names('xin chữ bình tĩnh')).toEqual(['Nhẫn', 'Tâm']);
-    expect(names('xin chữ kiên trì')).toEqual(['Chí', 'Nhẫn']);
+    expect(names('mong con bình tĩnh')).toEqual(['Nhẫn', 'Tâm']);
+    expect(names('mong con kiên trì')).toEqual(['Chí', 'Nhẫn']);
     expect(names('Cầu tình duyên năm mới')).toEqual(['Duyên']);
-    expect(names('xin chữ giàu')).toEqual(['Lộc']);
-    expect(names('xin chữ sức khỏe')).toEqual(['Thọ']);
-    expect(names('xin chữ xinh đẹp')).toEqual(['Mỹ']);
+    expect(names('mong giàu')).toEqual(['Lộc']);
+    expect(names('cầu sức khỏe')).toEqual(['Thọ']);
+    expect(names('mong xinh đẹp')).toEqual(['Mỹ']);
   });
 
   it('lời chúc hợp hoàn cảnh của người xin', () => {
@@ -223,7 +278,7 @@ describe('chọn chữ', () => {
         if (size === 1) expect(work.group).toBe(group);
       }
     }
-    expect(pickWork(readWish('xin chữ Đăng Khoa'), 0)).toMatchObject({ size: 1, group: 'exam' });
+    expect(pickWork(readWish('xin chữ Đăng Khoa'), 0).name).toBe('Đăng Khoa');
     expect(pickWork(readWish('cầu duyên'), 4).id).toBe('phong-dieu');
   });
 
@@ -297,6 +352,7 @@ describe('danh sách đối tượng', () => {
     for (const { name, sample, words, code = [] } of AUDIENCES) {
       if (EXCEPTIONS.has(name)) continue;
       const wish = readWish(sample);
+      if (wish.exact) continue; // xin đích danh thì được đúng chữ đó, không theo gợi ý
       for (let i = 0; i < 20; i++) {
         expect({ name, fits: [...words, ...code].includes(pickWork(wish, 0).name) }).toEqual({ name, fits: true });
       }

@@ -97,10 +97,52 @@ function glyph(lines, width) {
 const out = {};
 font.chars.forEach(({ d, o }, i) => { out[String.fromCharCode(33 + i)] = glyph(parse(d || ''), o * 2); });
 out[' '] = { width: 12 * UNIT, strokes: [], medians: [] };
-// "CHỮ HOA" (hằng của Ruby) là mục duy nhất có dấu tiếng Việt.
-const U = font.chars['U'.charCodeAt(0) - 33];
-out['Ữ'] = glyph([...parse(U.d), [[18, 3], [20, 3], [22, 1], [22, -1]],
-  [[6, -3], [8, -5], [10, -5], [12, -3], [14, -3], [16, -5]]], U.o * 2 + 2);
+
+/** Chữ quốc ngữ: chữ cái Hershey thêm dấu mũ, móc, trăng, gạch và năm dấu thanh. Trục y hướng xuống. */
+const VOWELS = ['a', 'ă', 'â', 'e', 'ê', 'i', 'o', 'ô', 'ơ', 'u', 'ư', 'y'];
+const TONES = { '': '', '\u0301': 'sac', '\u0300': 'huyen', '\u0309': 'hoi', '\u0303': 'nga', '\u0323': 'nang' };
+function vietnamese(char) {
+  const [base, ...marks] = [...char.normalize('NFD')];
+  const { d, o } = font.chars[base.charCodeAt(0) - 33];
+  let lines = parse(d);
+  if (base === 'i') lines = lines.slice(1); // dấu thanh thay chấm trên chữ i
+  const all = lines.flat();
+  const xs = all.map(([x]) => x);
+  const right = Math.max(...xs);
+  const top = Math.min(...all.map(([, y]) => y));
+  const c = 'Yy'.includes(base) ? 9 * (base === 'Y') + 8 * (base === 'y') : (Math.min(...xs) + right) / 2;
+  let width = o * 2;
+  let t = top; // mép trên của phần đã viết
+  const has = (mark) => marks.includes(mark);
+  if (has('\u0302')) { lines.push([[c - 5, t - 2], [c, t - 6], [c + 5, t - 2]]); t -= 6; }
+  if (has('\u0306')) { lines.push([[c - 4, t - 6], [c - 3, t - 3.5], [c, t - 2.5], [c + 3, t - 3.5], [c + 4, t - 6]]); t -= 5; }
+  if (has('\u031b')) {
+    const from = 'Uu'.includes(base) ? [right, top + 2] : [right - 2, top + 2];
+    lines.push([from, [right + 2.5, top + 1], [right + 3.5, top - 2]]);
+    width += 3;
+  }
+  const hat = has('\u0302');
+  const tone = Object.keys(TONES).find((mark) => mark && marks.includes(mark));
+  if (tone === '\u0301') lines.push(hat ? [[c + 4, t + 0.5], [c + 8, t - 4]] : [[c - 1, t - 2.5], [c + 3.5, t - 7]]);
+  if (tone === '\u0300') lines.push(hat ? [[c - 8, t - 4], [c - 4, t + 0.5]] : [[c - 3.5, t - 7], [c + 1, t - 2.5]]);
+  if (tone === '\u0309') {
+    const [x, y] = hat ? [c + 6, t + 1.5] : [c, t];
+    lines.push([[x - 2, y - 7], [x + 0.5, y - 8], [x + 2.2, y - 6.5], [x + 1.5, y - 4.8], [x, y - 4], [x, y - 2.5]]);
+  }
+  if (tone === '\u0303') lines.push([[c - 5, t - 2.5], [c - 3, t - 5], [c - 0.5, t - 4.5], [c + 1.5, t - 3], [c + 3.5, t - 3], [c + 5, t - 5.5]]);
+  if (tone === '\u0323') lines.push([[c + (base === 'y' ? 4 : 0) - 0.4, 26], [c + (base === 'y' ? 4 : 0) + 0.4, 26.6]]);
+  return glyph(lines, width);
+}
+for (const vowel of VOWELS) {
+  for (const tone of Object.keys(TONES)) {
+    for (const char of [vowel + tone, (vowel + tone).toUpperCase()].map((text) => text.normalize('NFC'))) {
+      if (char.length === 1 && char.normalize('NFD').length > 1) out[char] = vietnamese(char);
+    }
+  }
+}
+const letter = (char) => font.chars[char.charCodeAt(0) - 33];
+out['đ'] = glyph([...parse(letter('d').d), [[10, 4.5], [19, 4.5]]], letter('d').o * 2);
+out['Đ'] = glyph([...parse(letter('D').d), [[0.5, 11.5], [10, 11.5]]], letter('D').o * 2);
 
 mkdirSync(new URL('../public/assets/latin/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../public/assets/latin/strokes.json', import.meta.url), JSON.stringify(out));
