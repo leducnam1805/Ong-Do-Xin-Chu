@@ -39,6 +39,7 @@
             </div>
             <div class="colophon">
               <div class="colophon-name" id="workName"></div>
+              <code class="colophon-example" id="workExample"></code>
               <div class="colophon-user" id="workUser"></div>
               <svg class="seal" id="seal" viewBox="0 0 100 100" aria-hidden="true"></svg>
             </div>
@@ -63,7 +64,7 @@
           </div>
           <div class="hud-row">
             <ul class="how-to">
-              <li><b>Bình luận</b> “xin chữ thi đỗ”, “cầu bình an”</li>
+              <li><b>Bình luận</b> “xin chữ thi đỗ”, “code Java xin chữ”</li>
               <li><b>Thả tim</b> mài mực <span class="ink-meter"><i id="inkFill"></i></span></li>
               <li><b>Quà</b> đổi giấy: viền vàng, rắc vàng, đại tự</li>
             </ul>
@@ -81,6 +82,14 @@
     <!-- BẢNG ĐIỀU KHIỂN (ẨN KHI ?obs=1) -->
     <aside class="dock" id="dock">
       <div class="dock-head"><h1>Điều khiển buổi live</h1><a href="/admin" target="_blank">Trang quản trị</a></div>
+
+      <!-- Chỉ người trực live thấy; khung hình phát đi không có phần này -->
+      <section class="attention-box" id="attention" role="alert" hidden>
+        <h2>Có người cần được hỏi han ngay</h2>
+        <p>Hãy trả lời riêng họ và chỉ tới người thân hoặc nơi hỗ trợ gần nhất.</p>
+        <div id="attentionList"></div>
+        <button class="btn" id="btnClearAttention">Đã trả lời</button>
+      </section>
 
       <section>
         <h2>Âm thanh</h2>

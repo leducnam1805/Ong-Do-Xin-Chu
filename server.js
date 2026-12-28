@@ -8,7 +8,7 @@ const { WebSocketServer } = require('ws');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
 const { LiveHistory } = require('./lib/live-history.cjs');
-const { WORKS, GROUP_LABELS, BY_ID, readWish, paperTier, pickWork, pickBlessing, composeSpeech, publicWork } = require('./lib/calligraphy.cjs');
+const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, publicWork } = require('./lib/calligraphy.cjs');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -270,6 +270,8 @@ const WEIRD_SPAM_RE = /[\u{12000}-\u{1254F}\uFDFD\u2800-\u28FF\u2580-\u259F]|[\u
 const BRACKET_EMOTE_RE = /\[[^\]]{1,24}\]/g;
 const ALLOWED_VI_TEXT_RE = /[^0-9a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ\s.,!?]/g;
 const ALLOWED_VI_NAME_RE = /[^0-9a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ\s._-]/g;
+// Lời xin chữ lập trình giữ thêm ký hiệu như "=>", "C++". Trang live chỉ hiện nó bằng textContent.
+const ALLOWED_CODE_TEXT_RE = /[^\x20-\x7EÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]/g;
 const VI_LETTER_RE = /[a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]/g;
 const BAD_WORDS_RE = /(đá dái|địt|lồn|cặc|đm|vcl|vl|yamate|i cư|lừa đảo|lừa à|te-le gram|telegram|bố là trùm)/i;
 
@@ -319,6 +321,13 @@ function sanitizeWishText(rawWish) {
   const letters = cleaned.match(VI_LETTER_RE) || [];
   if (letters.length < 2) return '';
   return cleaned;
+}
+
+/** Lời mong để hiện trong bong bóng của người xin và lưu lại cho lượt quà sau. */
+function presentWish(raw, wish) {
+  if (wish?.group !== 'code') return sanitizeWishText(raw);
+  const cleaned = String(raw || '').normalize('NFC').replace(ALLOWED_CODE_TEXT_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return isBlockedSpamOrToxic(cleaned) ? '' : cleaned;
 }
 
 const userKey = (user, uniqueId) => String(uniqueId || user || '').slice(0, 40);
@@ -402,18 +411,18 @@ const Rituals = {
 
     const work = pickWork(wish, tier, scholar.works);
     scholar.works = [...scholar.works.filter((id) => id !== work.id), work.id].slice(-10);
-    const blessing = pickBlessing(work);
+    const blessing = pickBlessing(work, wish);
     const speech = composeSpeech(scholar.name, work, blessing);
 
     state.worksGiven += 1;
-    state.recentWorks = [{ user: scholar.name, han: work.han, name: work.name, tier }, ...state.recentWorks].slice(0, 5);
+    state.recentWorks = [{ ...publicWork(work), user: scholar.name, tier }, ...state.recentWorks].slice(0, 5);
 
     const result = publish({
       type: 'calligraphy',
       user: scholar.name,
       uniqueId: scholar.uniqueId,
       avatar: scholar.avatar,
-      wish: sanitizeWishText(params.comment),
+      wish: wish?.distress ? '' : presentWish(params.comment, wish), // không phơi lời tuyệt vọng lên màn hình
       work: publicWork(work),
       tier,
       coins,
@@ -544,8 +553,12 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false 
   if (!raw || isBlockedSpamOrToxic(raw)) return null;
 
   const cleanComment = sanitizeWishText(raw);
-  const wish = readWish(cleanComment);
+  if (isInDistress(cleanComment)) {
+    broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: cleanComment });
+  }
+  const wish = readWish(cleanComment, raw);
   if (!wish) return null;
+  const comment = presentWish(raw, wish);
 
   const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
@@ -555,26 +568,26 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false 
   trimMap(commentCooldownMap, 600);
 
   lastWishes.delete(key);
-  lastWishes.set(key, { wish, comment: cleanComment });
+  lastWishes.set(key, { wish, comment });
   trimMap(lastWishes, 2000);
 
   if (now - (freeTurnAt.get(key) ?? -Infinity) < FREE_TURN_MS) return null;
   freeTurnAt.delete(key);
   freeTurnAt.set(key, now);
   trimMap(freeTurnAt, 5000);
-  return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment: cleanComment, wish, live });
+  return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live });
 }
 
 /** Quà dùng điều mong gần nhất của người tặng; chưa nói thì pickWork cho chữ mặc định. */
 function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = false }) {
   const spoken = comment && !isBlockedSpamOrToxic(comment) ? sanitizeWishText(comment) : '';
-  const wish = readWish(spoken);
+  const wish = readWish(spoken, comment);
   const remembered = lastWishes.get(userKey(sanitizeUserName(user), uniqueId));
   return Rituals.requestCalligraphy({
     user, uniqueId, avatar, giftName, live,
     coins: Math.max(1, Number(coins) || 1),
     wish: wish || remembered?.wish,
-    comment: wish ? spoken : remembered?.comment
+    comment: wish ? presentWish(comment, wish) : remembered?.comment
   });
 }
 
@@ -866,7 +879,10 @@ const SIM_VIEWERS = [
   { user: 'Thảo Vy', uniqueId: 'sim.thaovy', wish: 'Con xin chữ thi đỗ đại học' },
   { user: 'Hoàng Nam', uniqueId: 'sim.hoangnam', wish: 'Xin chữ Nhẫn ạ' },
   { user: 'Thanh Hà', uniqueId: 'sim.thanhha', wish: 'Mong gia đình bình an, mưa thuận gió hòa' },
-  { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', wish: 'Cầu tình duyên năm mới' }
+  { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', wish: 'Cầu tình duyên năm mới' },
+  { user: 'Tuấn Kiệt', uniqueId: 'sim.tuankiet', wish: 'Em code JavaScript, xin chữ const' },
+  { user: 'Khánh Linh', uniqueId: 'sim.khanhlinh', wish: 'Dev Python xin chữ khai báo hàm' },
+  { user: 'Bảo Trâm', uniqueId: 'sim.baotram', wish: 'Shop em xin chữ nổ đơn' }
 ];
 
 function runSingleSimulationStep() {

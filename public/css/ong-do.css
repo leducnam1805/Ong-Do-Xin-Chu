@@ -74,7 +74,7 @@ button, input, select { font: inherit; }
 .hung::before { content: ''; position: absolute; top: -16px; width: 14px; height: 30px; border-radius: 3px; background: #c89b5a; }
 .hung[data-tier='1'], .hung[data-tier='2'], .hung[data-tier='3'], .hung[data-tier='4'] { border-color: var(--gold); }
 .hung svg { display: block; height: 104px; }
-.hung-name { font-family: 'Charm', cursive; font-size: 24px; line-height: 1; color: var(--gold-light); white-space: nowrap; }
+.hung-name { max-width: 230px; overflow: hidden; text-overflow: ellipsis; font-family: 'Charm', cursive; font-size: 24px; line-height: 1.25; color: var(--gold-light); white-space: nowrap; }
 .hung-user { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 600; }
 @keyframes sway { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } }
 
@@ -105,6 +105,8 @@ button, input, select { font: inherit; }
 .easel[data-size='4'] .paper-surface { width: 900px; height: 225px; }
 .easel[data-size='2'] .paper { padding-inline: 90px; }
 .easel[data-size='4'] .paper { padding-block: 40px 26px; }
+.easel[data-size='code'] .paper-surface { width: 860px; height: 327px; }
+.easel[data-size='code'] .paper { padding-block: 34px 22px; }
 .ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ink-stroke { stroke: var(--ink); }
 .brush { position: absolute; top: 0; left: 0; width: 0; height: 0; opacity: 0; transition: opacity .3s; z-index: 2; }
@@ -119,6 +121,8 @@ button, input, select { font: inherit; }
 .colophon { position: relative; min-height: 112px; text-align: center; opacity: 0; transition: opacity .5s; }
 .easel.named .colophon { opacity: 1; }
 .colophon-name { font-family: 'Charm', cursive; font-size: 62px; line-height: 1.15; color: var(--gold-light); white-space: nowrap; }
+.colophon-example { display: block; max-width: 860px; margin: 2px auto 6px; font: 600 25px/1.35 Consolas, 'DejaVu Sans Mono', monospace; overflow-wrap: anywhere; }
+.colophon-example:empty { display: none; }
 .colophon-user { font-size: 27px; font-weight: 600; min-height: 34px; }
 .seal { position: absolute; right: -6px; bottom: 2px; width: 74px; opacity: 0; transform: scale(2.2) rotate(-14deg); }
 .easel[data-size='2'] .seal { right: -76px; }
@@ -210,6 +214,9 @@ button, input, select { font: inherit; }
 .field { display: grid; gap: 5px; }
 .hint { color: #d7b99c; font-size: 13px; line-height: 1.45; }
 .hint:empty { display: none; }
+.attention-box { padding: 14px; border: 2px solid #ff8a75; border-radius: 10px; background: #4a1710; line-height: 1.45; }
+.attention-box[hidden] { display: none; }
+.attention { display: grid; padding: 8px 0; border-top: 1px solid #7a4a33; overflow-wrap: anywhere; }
 .feed { display: grid; gap: 6px; line-height: 1.4; }
 @media (max-width: 860px) {
   .app-workspace { flex-direction: column; align-items: center; }

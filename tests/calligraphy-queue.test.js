@@ -50,6 +50,7 @@ describe('nhịp của lượt', () => {
   it('bức nhiều chữ có thời lượng riêng, xướng danh không viết chữ', () => {
     expect(planTurn({ tier: 3, work: { size: 2 } }).mode).toBe('pair');
     expect(planTurn({ tier: 4, work: { size: 4 } }).mode).toBe('grand');
+    expect(planTurn({ tier: 4, work: { size: 1, kind: 'code' } }).mode).toBe('pair');
     expect(planTurn({ tier: 0, work: null }).mode).toBe('spoken');
     expect(planTurn(free('a')).end).toBe(18000);
   });

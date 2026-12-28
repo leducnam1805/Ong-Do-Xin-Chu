@@ -3,7 +3,7 @@
  * Server quyết định cho chữ gì; trang này xếp hàng, diễn từng lượt và phát tiếng.
  */
 import { TurnQueue, planTurn } from './calligraphy-queue.js';
-import { CalligraphyWriter, drawStaticGlyph } from './calligraphy-stage.js';
+import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraphy-stage.js';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_PRACTICE_MS = 40000;
@@ -22,8 +22,10 @@ fitStage();
 
 const particles = new window.InkParticleEngine($('petalCanvas'));
 const audio = new window.InkAudioEngine();
-const strokes = await fetch('/assets/han/strokes.json').then((res) => res.json());
-const writer = new CalligraphyWriter($('ink'), $('brush'), strokes);
+const [han, latin] = await Promise.all(['han', 'latin'].map((kind) =>
+  fetch(`/assets/${kind}/strokes.json`).then((res) => res.json())));
+const glyphs = { han, latin };
+const writer = new CalligraphyWriter($('ink'), $('brush'), glyphs);
 const queue = new TurnQueue();
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
@@ -102,26 +104,26 @@ function showAvatar(node, name, url) {
 const hung = [];
 
 function hangWork(event) {
-  hung.unshift({ user: event.user, han: event.work.han, name: event.work.name, tier: event.tier });
+  hung.unshift({ ...event.work, user: event.user, tier: event.tier });
   hung.length = Math.min(hung.length, 5);
   renderHanging();
 }
 
+/** Bức bốn chữ và chữ lập trình dài chiếm hai chỗ trên dây. */
+const isWide = (work) => (work.kind === 'code' ? work.name.length > 4 : [...work.han].length === 4);
+
 function renderHanging() {
   let room = 5;
-  const shown = hung.filter((item) => (room -= [...item.han].length > 2 ? 2 : 1) >= 0);
+  const shown = hung.filter((item) => (room -= isWide(item) ? 2 : 1) >= 0);
   $('hangingLine').replaceChildren(...shown.map((item) => {
-    const chars = [...item.han];
     const node = el('div', 'hung');
     node.dataset.tier = item.tier;
-    const wide = chars.length === 4;
-    const glyphs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    glyphs.setAttribute('viewBox', wide ? '0 0 400 200' : `0 0 ${chars.length * 100} 100`);
-    chars.forEach((char, i) => {
-      const [x, y, size] = wide ? [i * 100, 50, 100] : [i * 100, 0, 100];
-      if (strokes[char]) drawStaticGlyph(glyphs, strokes[char], x, y, size, '#1c0f0b');
-    });
-    node.append(glyphs, el('div', 'hung-name', item.name), el('div', 'hung-user', item.user));
+    const code = item.kind === 'code';
+    const [w, h] = isWide(item) ? [400, 200] : code ? [120, 100] : [item.han.length * 100, 100];
+    const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    drawing.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    drawStaticWork(drawing, item, glyphs, w, h, '#1c0f0b');
+    node.append(drawing, el('div', 'hung-name', code ? item.lang : item.name), el('div', 'hung-user', item.user));
     return node;
   }));
 }
@@ -196,8 +198,8 @@ function resetEasel(event) {
   writer.clear();
   easel.classList.remove('named', 'sealed', 'hanging', 'busy');
   easel.dataset.tier = event?.tier ?? 0;
-  easel.dataset.size = event?.work?.size ?? 1;
-  const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500] }[easel.dataset.size];
+  easel.dataset.size = event?.work?.kind === 'code' ? 'code' : event?.work?.size ?? 1;
+  const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500], code: [2000, 760] }[easel.dataset.size];
   $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
 }
 
@@ -226,7 +228,7 @@ async function perform(event) {
   resetEasel(event);
   if (event.work) easel.classList.add('busy');
   if (event.type === 'announce') showBanner(event.title);
-  if (event.tier === 4 && personal) showBanner(`${event.user} xin bức đại tự`);
+  if (event.tier === 4 && personal) showBanner(event.work.kind === 'code' ? `${event.user} xin chữ lập trình` : `${event.user} xin bức đại tự`);
 
   if (personal && !event.practice) {
     $('visitorName').textContent = event.user;
@@ -253,9 +255,11 @@ async function perform(event) {
   $('master').classList.remove('nod');
   if (event.work) {
     $('master').classList.add('writing');
-    $('workName').textContent = event.work.name;
+    $('workName').textContent = event.work.kind === 'code' ? event.work.lang : event.work.name;
+    // Quà từ 20 xu: chữ lập trình có thêm một dòng ví dụ, thay cho bức hai hay bốn chữ.
+    $('workExample').textContent = event.tier >= 3 ? event.work.example ?? '' : '';
     $('workUser').textContent = event.practice ? '' : `Tặng ${event.user}`;
-    await writer.write(event.work.han, {
+    await writer.write(event.work, {
       duration: plan.give - plan.write - 300,
       onStroke: (ms) => audio.playBrushStroke(ms / 1000)
     });
@@ -384,6 +388,12 @@ function connect() {
     } else if (method === 'ongdo.viewerCount') {
       const label = $('liveStatusText');
       label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);
+    } else if (method === 'ongdo.attention') {
+      const note = el('div', 'attention');
+      note.append(el('b', '', `${params.user}${params.uniqueId ? ` (@${params.uniqueId})` : ''}`), el('span', '', params.comment));
+      $('attentionList').prepend(note);
+      while ($('attentionList').childElementCount > 5) $('attentionList').lastChild.remove();
+      $('attention').hidden = false;
     } else if (method === 'tts.status') {
       $('ttsStatus').textContent = params.ready ? '' : `Giọng đọc: ${params.status}.`;
       renderVoices(params, { ttsVoice: params.voice });
@@ -471,6 +481,10 @@ $('btnAsk').addEventListener('click', async () => {
   $('askHint').textContent = reply.error?.message ||
     (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
 });
+$('btnClearAttention').addEventListener('click', () => {
+  $('attentionList').replaceChildren();
+  $('attention').hidden = true;
+});
 $('btnLike').addEventListener('click', () => callRpc('ongdo.grindInk', { ...tester(), count: 50 }));
 for (const button of document.querySelectorAll('[data-coins]')) {
   button.addEventListener('click', () => callRpc('ongdo.gift', {
@@ -489,7 +503,7 @@ drawStaticGlyph(
   (() => {
     $('seal').innerHTML = '<rect x="4" y="4" width="92" height="92" rx="10" fill="#ffe3a1"/><rect x="12" y="12" width="76" height="76" rx="5" fill="none" stroke="#8f1710" stroke-width="4"/>';
     return $('seal');
-  })(), strokes['吉'], 16, 16, 68, '#8f1710'
+  })(), han['吉'], 16, 16, 68, '#8f1710'
 );
 renderQueue();
 scheduleIdlePractice();

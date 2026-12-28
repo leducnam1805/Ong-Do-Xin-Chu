@@ -1,6 +1,6 @@
 # Sân chữ ông đồ cho TikTok Live
 
-Màn hình live dọc 9:16 (`1080×1920`) cho OBS hoặc TikTok Live Studio. Người xem bình luận điều mình mong, ông đồ chọn một chữ hợp, viết từng nét trên giấy đỏ, đọc lời chúc rồi treo chữ lên dây. Chữ viết là chữ Hán, kèm tên quốc ngữ bên dưới.
+Màn hình live dọc 9:16 (`1080×1920`) cho OBS hoặc TikTok Live Studio. Người xem bình luận điều mình mong, ông đồ chọn một chữ hợp, viết từng nét trên giấy đỏ, đọc lời chúc rồi treo chữ lên dây. Chữ viết là chữ Hán, kèm tên quốc ngữ bên dưới. Lập trình viên thì xin được cả chữ khai báo như `const`, `def`, `=>`.
 
 | Viết chữ | Bức đại tự | Đông người chờ |
 | :---: | :---: | :---: |
@@ -50,6 +50,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | Sự kiện | Kết quả | Điểm bút |
 | :--- | :--- | :---: |
 | Bình luận điều mong, ví dụ "xin chữ thi đỗ", "cầu bình an", "xin chữ Nhẫn" | Một chữ trên giấy đỏ trơn. Mỗi người một lượt miễn phí trong 10 phút | `+10` |
+| Bình luận xin chữ lập trình, ví dụ "Em code Java, xin chữ final", "Dev Python xin chữ khai báo hàm" | Chữ lập trình của ngôn ngữ đó, tính như một lượt miễn phí | `+10` |
 | Quà từ 1 xu | Chữ trên giấy viền vàng, được viết trước lượt miễn phí | `+20` / xu |
 | Quà từ 5 xu | Giấy rắc vàng | `+20` / xu, từ 10 xu là `+30` / xu |
 | Quà từ 20 xu | Bức hai chữ | `+30` / xu |
@@ -58,12 +59,29 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | Follow, chia sẻ | Gióng trống | `+10` |
 
 - Một chuỗi quà liên tiếp chỉ tính là một lượt, theo tổng số xu.
+- Chữ lập trình không có bản hai hay bốn chữ. Quà từ 20 xu thì tờ giấy có thêm một dòng ví dụ khai báo.
+- Người xem cho biết mình là ai ("em làm kế toán", "xin chữ cho mẹ") thì ông đồ chọn trong các chữ mà danh sách đối tượng gợi ý. Nếu họ nói rõ điều mong thì điều mong được ưu tiên.
+- Khi có lời tuyệt vọng, bảng điều khiển hiện khung báo cho người trực live. Khung này không có ở nguồn OBS.
 - Người tặng quà được viết đúng điều mong đã bình luận gần nhất.
 - Khi có từ 5 người chờ lượt miễn phí, mỗi lượt miễn phí rút còn khoảng 8 giây.
 - Vắng khách 40 giây thì ông đồ tự luyện một chữ và giảng nghĩa, không gắn tên người xem nào.
 - Ba người nhiều điểm bút nhất mang danh hiệu Trạng nguyên, Bảng nhãn, Thám hoa. Sang phòng live mới thì bảng tính lại từ đầu.
 
-Muốn đổi chữ, lời chúc hoặc từ khóa, sửa `lib/calligraphy.cjs`. Nếu thêm chữ Hán mới thì chạy `bun install --no-save hanzi-writer-data@2.0.1` rồi `node scripts/build-strokes.mjs` để lấy dữ liệu nét.
+### Sửa danh sách đối tượng và chữ lập trình
+
+Danh sách nằm ở `docs/DANH-SACH-DOI-TUONG-XIN-CHU.xlsx`. Sửa xong thì chạy:
+
+```bash
+bun install --no-save read-excel-file@9.3.32
+node scripts/build-audiences.mjs
+bun test
+```
+
+Đối tượng mới cần thêm từ khóa nhận ra trong `lib/audience-keywords.cjs`; ngôn ngữ mới cần thêm tên gọi trong `lib/code-words.cjs`. `bun test` báo tên mục còn thiếu.
+
+### Sửa chữ Hán
+
+Muốn đổi chữ, lời chúc hoặc từ khóa điều mong, sửa `lib/calligraphy.cjs`. Nếu thêm chữ Hán mới thì chạy `bun install --no-save hanzi-writer-data@2.0.1` rồi `node scripts/build-strokes.mjs` để lấy dữ liệu nét.
 
 ## JSON-RPC 2.0 (`POST /rpc`, `ws://localhost:3000/ws`)
 
@@ -89,7 +107,7 @@ Khi đã kết nối một phòng live, server tự ghi mọi sự kiện vào S
 
 - `sessions`: mỗi dòng là một phiên live (`room_id`, `username`, `started_at`, `ended_at`). Kết nối lại cùng phiên thì ghi tiếp vào dòng cũ. `ended_at` trống nếu server tắt khi live chưa kết thúc.
 - `events`: mỗi dòng là một sự kiện, cột `type` gồm `comment`, `gift`, `like`, `follow`, `share`, `join`, `viewers`. Một chuỗi combo quà là một dòng. `quantity` là số quà, số tim hoặc số người xem; `coins` là tổng xu.
-- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, `work` là mã bức chữ, `tier` là hạng giấy, `coins`).
+- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, riêng chữ lập trình là `code`, `work` là mã bức chữ, `tier` là hạng giấy, `coins`).
 - Thời gian là mili giây UTC (Unix epoch).
 
 ```sql
@@ -111,17 +129,24 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── tts_worker.py                 # Tiến trình giọng đọc ZeroTTS
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
+│   ├── audience-keywords.cjs     # Từ khóa nhận ra từng đối tượng và lời tặng riêng
+│   ├── code-words.cjs            # Đọc bình luận xin chữ lập trình
+│   ├── comment-text.cjs          # Chuẩn hóa và so khớp bình luận
+│   ├── audiences.json, code-words.json  # Tạo từ file Excel, không sửa tay
 │   └── live-history.cjs          # Ghi lịch sử live vào SQLite
 ├── public/
 │   ├── index.html, admin.html
 │   ├── css/ong-do.css
 │   ├── js/live.js                # Diễn từng lượt xin chữ
 │   ├── js/calligraphy-queue.js   # Thứ tự lượt và nhịp thời gian
+│   ├── js/calligraphy-layout.js  # Xếp chữ lên tờ giấy
 │   ├── js/calligraphy-stage.js   # Vẽ chữ theo từng nét
 │   ├── js/audio.js, particles.js
-│   └── assets/ong-do/, assets/han/
-├── scripts/build-strokes.mjs     # Lấy dữ liệu nét cho các chữ trong kho
+│   └── assets/ong-do/, assets/han/, assets/latin/
+├── scripts/build-strokes.mjs     # Lấy dữ liệu nét cho các chữ Hán trong kho
+├── scripts/build-latin.mjs       # Dựng nét bút lông cho chữ Latin và ký hiệu
+├── scripts/build-audiences.mjs   # Đọc file Excel danh sách đối tượng
 └── data/                         # Lịch sử live, trạng thái buổi, bộ đệm giọng đọc
 ```
 
-Dữ liệu nét chữ lấy từ [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data), theo giấy phép Arphic Public License kèm tại `public/assets/han/ARPHICPL.TXT`.
+Dữ liệu nét chữ lấy từ [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data), theo giấy phép Arphic Public License kèm tại `public/assets/han/ARPHICPL.TXT`. Nét chữ Latin dựng từ bộ chữ Hershey (dữ liệu phạm vi công cộng trong gói [hersheytext](https://github.com/techninja/hersheytextjs)).

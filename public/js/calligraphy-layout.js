@@ -1,0 +1,61 @@
+/**
+ * Xếp chữ lên tờ giấy. Chỉ là tính toán thuần, không đụng tới DOM, nên kiểm thử được riêng.
+ * Mỗi chữ trả về { data, x, y, size }: góc trên trái và cỡ khung chữ, theo đơn vị của tờ giấy.
+ */
+const BOX = 1024;
+
+/** Chữ Hán: giấy ngang thì viết ngang, giấy đứng thì viết dọc. */
+function layoutHan(han, glyphs, width, height) {
+  const chars = [...han].filter((char) => glyphs[char]);
+  const horizontal = width > height;
+  const cell = horizontal ? Math.min(width / chars.length, height) : Math.min(width, height / chars.length);
+  const offsetX = (width - (horizontal ? cell * chars.length : cell)) / 2;
+  const offsetY = (height - (horizontal ? cell : cell * chars.length)) / 2;
+  return chars.map((char, index) => ({
+    data: glyphs[char],
+    x: offsetX + (horizontal ? index * cell : 0),
+    y: offsetY + (horizontal ? 0 : index * cell),
+    size: cell
+  }));
+}
+
+/** Mọi cách ngắt chữ thành tối đa ba dòng, chỉ ngắt sau dấu cách, "_", "::", "." hoặc "-". */
+function lineBreaks(text) {
+  const parts = text.match(/.+?(?:::|[ _.-](?=[\p{L}\p{N}])|$)/gu) || [text];
+  const splits = (from, lines) => {
+    const whole = parts.slice(from).join('');
+    if (lines === 1 || from === parts.length - 1) return [[whole]];
+    const out = [[whole]];
+    for (let i = from + 1; i < parts.length; i++) {
+      for (const rest of splits(i, lines - 1)) out.push([parts.slice(from, i).join(''), ...rest]);
+    }
+    return out;
+  };
+  return splits(0, 3).map((lines) => lines.map((line) => line.trim()));
+}
+
+/** Chữ Latin và ký hiệu: chọn cách ngắt dòng cho chữ to nhất. */
+function layoutLatin(text, glyphs, width, height) {
+  const measure = (line) => [...line].reduce((sum, char) => sum + (glyphs[char]?.width ?? 0), 0) / BOX;
+  let best = null;
+  for (const lines of lineBreaks(text)) {
+    const size = Math.min(height / lines.length, width / Math.max(...lines.map(measure)));
+    if (!best || size > best.size * 1.05) best = { lines, size };
+  }
+  const { lines, size } = best;
+  const top = (height - size * lines.length) / 2;
+  return lines.flatMap((line, row) => {
+    let x = (width - measure(line) * size) / 2;
+    return [...line].flatMap((char) => {
+      const data = glyphs[char];
+      if (!data) return [];
+      const placed = { data, x, y: top + row * size, size };
+      x += (data.width / BOX) * size;
+      return data.strokes.length ? [placed] : [];
+    });
+  });
+}
+
+export function layoutWork(work, { han, latin }, width, height) {
+  return work.kind === 'code' ? layoutLatin(work.name, latin, width, height) : layoutHan(work.han, han, width, height);
+}

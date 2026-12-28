@@ -18,6 +18,7 @@ const PLANS = Object.freeze({
 export function planTurn(event, freeWaiting = 0) {
   let mode = 'full';
   if (!event.work) mode = 'spoken';
+  else if (event.work.kind === 'code' && event.tier >= 3) mode = 'pair';
   else if (event.work.size === 4) mode = 'grand';
   else if (event.work.size === 2) mode = event.tier === 4 ? 'grand' : 'pair';
   else if (event.tier === 0 && freeWaiting > QUICK_THRESHOLD) mode = 'quick';

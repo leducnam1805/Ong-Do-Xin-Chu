@@ -11,6 +11,7 @@ let server;
 let socket;
 let nextId = 0;
 const events = [];
+const alerts = [];
 
 const rpc = async (method, params = {}) => {
   const res = await fetch(`http://localhost:${port}/rpc`, {
@@ -54,6 +55,7 @@ beforeAll(async () => {
   socket.onmessage = ({ data }) => {
     const { method, params } = JSON.parse(data);
     if (method === 'ongdo.event') events.push(params.event);
+    if (method === 'ongdo.attention') alerts.push(params);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
   await rpc('live.connect', { username: 'kenh_thu' });
@@ -81,6 +83,25 @@ describe('Sân chữ trong một buổi live', () => {
     await waitFor(() => turnsOf('Hà')[0]);
     expect(turnsOf('Lan')).toHaveLength(1);
     expect(turnsOf('Tú')).toHaveLength(0);
+  });
+
+  it('viết chữ lập trình còn nguyên ký hiệu', async () => {
+    live('CHAT', 'Kiệt', { content: 'Em code C++, xin chữ [ ]( )' });
+    const event = await waitFor(() => turnsOf('Kiệt')[0]);
+    expect(event).toMatchObject({ wish: 'Em code C++, xin chữ [ ]( )', work: { kind: 'code', lang: 'C++', name: '[ ]( )' } });
+    rose('Kiệt', '88', 30, 1);
+    const gift = await waitFor(() => turnsOf('Kiệt')[1]);
+    expect(gift).toMatchObject({ tier: 3, work: { name: '[ ]( )' } });
+    expect(gift.work.example).toBeTruthy();
+  });
+
+  it('báo người trực live khi có lời tuyệt vọng, và không hiện lời đó lên màn hình', async () => {
+    live('CHAT', 'Ẩn', { content: 'em không muốn sống nữa' });
+    await waitFor(() => alerts.find((alert) => alert.user === 'Ẩn'));
+    expect(turnsOf('Ẩn')).toHaveLength(0);
+    live('CHAT', 'Ẩn', { content: 'em không muốn sống nữa, xin chữ' });
+    const event = await waitFor(() => turnsOf('Ẩn')[0]);
+    expect(event).toMatchObject({ wish: '', work: { name: 'An' } });
   });
 
   it('gộp một chuỗi quà thành một lượt và dùng điều mong gần nhất', async () => {
