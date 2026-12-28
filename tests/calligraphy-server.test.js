@@ -76,6 +76,7 @@ describe('Sân chữ trong một buổi live', () => {
     live('CHAT', 'Minh', { content: 'con xin chữ thi đỗ đại học' });
     const event = await waitFor(() => turnsOf('Minh')[0]);
     expect(event).toMatchObject({ tier: 0, coins: 0, work: { group: 'exam', size: 1 } });
+    expect(event.ttsText).toBe(`Lão đồ tặng Minh chữ ${event.work.name}. ${event.blessing}`);
   });
 
   it('chỉ cho mỗi người một lượt miễn phí, và bỏ qua lời chuyện trò', async () => {

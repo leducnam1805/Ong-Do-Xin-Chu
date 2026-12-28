@@ -159,7 +159,7 @@ describe('kho chữ', () => {
     const name = 'N'.repeat(26);
     for (const work of WORKS) {
       for (const blessing of work.blessings) {
-        expect(composeSpeech(name, work, blessing).full.length).toBeLessThanOrEqual(160);
+        expect(composeSpeech(name, work, blessing).length).toBeLessThanOrEqual(160);
       }
     }
   });
@@ -212,7 +212,7 @@ describe('danh sách đối tượng', () => {
   it('lời riêng của đối tượng đủ ngắn để đọc và không hứa hẹn', () => {
     for (const { lines = {} } of AUDIENCES) {
       for (const line of Object.values(lines).flat()) {
-        expect(composeSpeech('N'.repeat(26), BY_ID.get('phong-dieu'), line).full.length).toBeLessThanOrEqual(160);
+        expect(composeSpeech('N'.repeat(26), BY_ID.get('phong-dieu'), line).length).toBeLessThanOrEqual(160);
         expect(line).not.toMatch(/linh thiêng|linh nghiệm|chắc chắn|đảm bảo|sẽ đỗ|sẽ khỏi|công đức|phật/i);
       }
     }
@@ -222,7 +222,7 @@ describe('danh sách đối tượng', () => {
 describe('chữ lập trình', () => {
   it('chữ nào cũng đọc được trong 160 ký tự và nằm gọn trong giấy', () => {
     for (const work of CODE_WORKS) {
-      expect(composeSpeech('N'.repeat(26), work, work.blessings[0]).full.length).toBeLessThanOrEqual(160);
+      expect(composeSpeech('N'.repeat(26), work, work.blessings[0]).length).toBeLessThanOrEqual(160);
       expect([...work.name].filter((char) => !latin[char])).toEqual([]);
       const placed = layoutWork(work, { latin }, 2000, 760);
       expect(placed.length).toBe([...work.name].filter((char) => char !== ' ').length);
@@ -256,7 +256,7 @@ describe('chữ lập trình', () => {
 
   it('đọc bằng phiên âm', () => {
     const work = readWish('Em code JavaScript, xin chữ const').work;
-    expect(composeSpeech('Minh', work, work.blessings[0]).full).toBe(
+    expect(composeSpeech('Minh', work, work.blessings[0])).toBe(
       'Lão đồ tặng Minh chữ con-xờ. con-xờ là không gán lại. Chúc con giữ chí trước sau như một.');
   });
 });

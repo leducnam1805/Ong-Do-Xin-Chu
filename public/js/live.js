@@ -218,9 +218,11 @@ async function speak(event, text, prepared, readingMs) {
 async function perform(event) {
   const plan = planTurn(event, queue.freeWaiting);
   const quick = plan.mode === 'quick';
-  const spokenText = quick ? event.ttsShort : event.ttsText;
   // Tạo sẵn giọng đọc trong lúc viết để lời vang lên ngay khi nét cuối khô.
-  const prepared = audio.ttsEnabled ? audio.fetchZeroTtsAudio(spokenText, event.ttsVoice) : null;
+  const prepareVoice = (item) => (audio.ttsEnabled ? audio.fetchZeroTtsAudio(item.ttsText, item.ttsVoice) : null);
+  const prepared = prepareVoice(event);
+  // Xong câu này thì tạo luôn câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
+  prepared?.then(() => { const [next] = queue.upcoming(1); if (next) prepareVoice(next); });
   const begun = performance.now();
   const until = (mark) => wait(mark - (performance.now() - begun));
 
@@ -244,7 +246,7 @@ async function perform(event) {
   $('speechText').textContent = event.practice ? 'Vắng khách, lão luyện một chữ cho ấm tay.'
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
   // Lời với cả phòng nói ngay; lời tặng riêng thì đợi viết xong chữ.
-  const announced = personal ? null : speak(event, spokenText, prepared, 6000);
+  const announced = personal ? null : speak(event, event.ttsText, prepared, 6000);
 
   await until(plan.prepare);
   visitor.classList.add('bowing');
@@ -276,7 +278,7 @@ async function perform(event) {
     if (event.points) particles.spawnFloatingText(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
     if (event.tier >= 3) particles.spawnPetalRain();
   }
-  await (announced ?? speak(event, spokenText, prepared, plan.hang - plan.give));
+  await (announced ?? speak(event, event.ttsText, prepared, plan.hang - plan.give));
 
   await until(plan.hang);
   if (event.work) {
@@ -331,7 +333,7 @@ function scheduleIdlePractice() {
     const text = `Lão luyện chữ ${work.name}. ${blessing}`;
     enqueue({
       type: 'calligraphy', practice: true, user: 'Ông đồ', tier: 0, work, blessing,
-      ttsText: text, ttsShort: text, ttsVoice: $('selectVoice').value || 'huuduc'
+      ttsText: text, ttsVoice: $('selectVoice').value || 'huuduc'
     });
   }, IDLE_PRACTICE_MS);
 }

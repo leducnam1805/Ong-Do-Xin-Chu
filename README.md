@@ -63,7 +63,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 - Người xem cho biết mình là ai ("em làm kế toán", "xin chữ cho mẹ") thì ông đồ chọn trong các chữ mà danh sách đối tượng gợi ý. Nếu họ nói rõ điều mong thì điều mong được ưu tiên.
 - Khi có lời tuyệt vọng, bảng điều khiển hiện khung báo cho người trực live. Khung này không có ở nguồn OBS.
 - Người tặng quà được viết đúng điều mong đã bình luận gần nhất.
-- Khi có từ 5 người chờ lượt miễn phí, mỗi lượt miễn phí rút còn khoảng 8 giây.
+- Khi có hơn 5 người chờ lượt miễn phí, ông đồ viết nhanh hơn nhưng vẫn đọc đủ ý nghĩa của chữ, mỗi lượt khoảng 11 đến 14 giây.
 - Vắng khách 40 giây thì ông đồ tự luyện một chữ và giảng nghĩa, không gắn tên người xem nào.
 - Ba người nhiều điểm bút nhất mang danh hiệu Trạng nguyên, Bảng nhãn, Thám hoa. Sang phòng live mới thì bảng tính lại từ đầu.
 

@@ -8,13 +8,13 @@ export const QUICK_THRESHOLD = 5;
 /** Mốc thời gian (ms) trong một lượt: viết từ `write` đến `give`, treo chữ ở `hang`. */
 const PLANS = Object.freeze({
   full: { prepare: 3000, write: 5000, give: 12000, hang: 17000, end: 18000 },
-  quick: { prepare: 700, write: 1200, give: 5200, hang: 7400, end: 8000 },
+  quick: { prepare: 700, write: 1200, give: 5200, hang: 10200, end: 10900 },
   pair: { prepare: 3000, write: 5000, give: 14500, hang: 20500, end: 21500 },
   grand: { prepare: 3000, write: 5000, give: 21000, hang: 28500, end: 30000 },
   spoken: { prepare: 400, write: 400, give: 800, hang: 8000, end: 9000 }
 });
 
-/** Lượt miễn phí chạy bản nhanh khi hàng miễn phí dài; quà luôn được viết đủ nhịp. */
+/** Lượt miễn phí viết nhanh hơn khi hàng miễn phí dài, nhưng vẫn đọc đủ ý nghĩa của chữ; quà luôn được viết đủ nhịp. */
 export function planTurn(event, freeWaiting = 0) {
   let mode = 'full';
   if (!event.work) mode = 'spoken';

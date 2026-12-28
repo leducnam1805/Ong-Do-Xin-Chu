@@ -412,7 +412,6 @@ const Rituals = {
     const work = pickWork(wish, tier, scholar.works);
     scholar.works = [...scholar.works.filter((id) => id !== work.id), work.id].slice(-10);
     const blessing = pickBlessing(work, wish);
-    const speech = composeSpeech(scholar.name, work, blessing);
 
     state.worksGiven += 1;
     state.recentWorks = [{ ...publicWork(work), user: scholar.name, tier }, ...state.recentWorks].slice(0, 5);
@@ -429,8 +428,7 @@ const Rituals = {
       giftName: params.giftName || '',
       points,
       blessing,
-      ttsText: speech.full,
-      ttsShort: speech.short,
+      ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
     if (params.live) {
@@ -500,7 +498,6 @@ const Rituals = {
       tier: work ? 4 : 0,
       blessing: line.text,
       ttsText: line.text,
-      ttsShort: line.text,
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
   },
