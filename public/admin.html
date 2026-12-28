@@ -121,6 +121,9 @@
     .voice-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; font-size: 14px; }
     .voice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; }
     .voice-row .btn { padding: 7px 14px; }
+    .conn { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+    .conn[data-kind="ok"] { border-color: #5fbf77; color: #a9ecb8; }
+    .conn[data-kind="bad"] { border-color: #ff7b61; background: #5c130a; color: #ffe1d8; }
     .note { min-height: 20px; font-size: 13px; color: var(--muted); }
     .action-grid {
       display: grid;
@@ -161,6 +164,7 @@
           <button class="btn gold" id="btnConn">Kết nối</button>
           <button class="btn" id="btnDisc">Ngắt</button>
         </div>
+        <p class="conn" id="connNote" role="status" data-kind="off"></p>
         <h2>Lời với cả phòng</h2>
         <div class="action-grid">
           <button class="btn" data-rpc="ongdo.announce" data-params='{"kind":"opening"}'>Khai bút</button>
@@ -256,7 +260,39 @@
         });
       };
     }
-    $('btnConn').onclick = () => sendRpc('live.connect', { username: $('ttUser').value.trim() });
+    const clock = (at) => new Date(at).toLocaleTimeString('vi-VN');
+    /** Một câu nói rõ live có đang nhận bình luận không, và cần làm gì. */
+    function describeConnection({ connected, connecting, username, lastError, connectedAt, droppedAt, endedAt }) {
+      if (connected) return ['ok', `Đã kết nối @${username}${connectedAt ? ` lúc ${clock(connectedAt)}` : ''}. Đang nhận bình luận.`];
+      if (droppedAt) {
+        const lost = `Mất kết nối @${username} từ ${clock(droppedAt)}, ông đồ không nhận được bình luận.`;
+        return ['bad', `${lost} ${connecting ? 'Đang tự nối lại.' : 'Đã thôi tự nối lại, hãy bấm Kết nối.'}`];
+      }
+      if (connecting) return ['off', `Đang nối @${username}, có thể mất khoảng 20 giây.`];
+      if (lastError) return ['bad', `Không kết nối được @${username}: ${lastError}`];
+      if (endedAt) return ['off', `Buổi live @${username} đã kết thúc lúc ${clock(endedAt)}.`];
+      return ['off', 'Chưa kết nối. Kênh phải đang phát live, rồi nhập tên kênh và bấm Kết nối.'];
+    }
+    function showConnection(kind, text) {
+      $('connNote').dataset.kind = kind;
+      if ($('connNote').textContent !== text) $('connNote').textContent = text;
+    }
+    $('btnConn').onclick = async () => {
+      const username = $('ttUser').value.trim();
+      if (!username) {
+        showConnection('bad', 'Hãy nhập tên kênh trước.');
+        return $('ttUser').focus();
+      }
+      $('btnConn').disabled = true;
+      showConnection('off', `Đang nối @${username.replace(/^@/, '')}, có thể mất khoảng 20 giây.`);
+      try {
+        await sendRpc('live.connect', { username });
+      } catch {
+        showConnection('bad', 'Server không trả lời. Hãy xem cửa sổ chạy server còn mở không.');
+      } finally {
+        $('btnConn').disabled = false;
+      }
+    };
     $('btnDisc').onclick = () => sendRpc('live.disconnect');
     $('btnNewSession').onclick = () => sendRpc('ongdo.newSession');
 
@@ -364,9 +400,20 @@
     }
 
     async function refreshStatus() {
-      const st = await fetch('/api/state').then((res) => res.json());
+      const st = await fetch('/api/state').then((res) => res.json()).catch(() => null);
+      if (!st) {
+        showConnection('bad', 'Server không trả lời. Hãy xem cửa sổ chạy server còn mở không.');
+        document.title = '⚠ Server không trả lời';
+        return;
+      }
+      const [kind, text] = describeConnection(st.tiktok);
+      showConnection(kind, text);
+      // Người trực live hay mở tab khác, nên tên tab cũng báo.
+      document.title = kind === 'bad' ? '⚠ Mất kết nối TikTok' : 'Quản trị sân chữ ông đồ';
+      if (!$('ttUser').value && document.activeElement !== $('ttUser') && st.tiktok.username) $('ttUser').value = `@${st.tiktok.username}`;
       $('statusBanner').textContent = [
-        st.tiktok.connected ? `Đang live @${st.tiktok.username}` : 'Chưa kết nối phòng live',
+        st.tiktok.connected ? `Đang live @${st.tiktok.username}`
+          : st.tiktok.connecting ? `Đang nối @${st.tiktok.username}, chưa nhận được bình luận` : 'Chưa kết nối phòng live',
         `${st.worksGiven} chữ đã cho`,
         `nghiên mực ${st.ink}/${st.inkGoal}`,
         `giọng đọc ${st.tts.ready ? 'sẵn sàng' : st.tts.status}`

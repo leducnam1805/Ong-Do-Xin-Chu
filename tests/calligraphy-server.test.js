@@ -258,4 +258,41 @@ describe('Sân chữ trong một buổi live', () => {
     expect(text).toMatch(/"xin chữ Nhẫn"[,;]"Hiểu rõ"[,;]"Tình duyên, tu thân"[,;]""[,;]"Nhẫn"/);
     expect(text).not.toContain('Người Thử');
   }, 8000);
+
+  describe('rớt kết nối TikTok', () => {
+    const drop = (data = {}) => live('DROP', '', data);
+    const tiktok = async () => (await rpc('ongdo.getState')).result.tiktok;
+    const settle = async (wanted, ms) => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        if ((await tiktok()).connected === wanted) return;
+        await Bun.sleep(50);
+      }
+      throw new Error(`Chờ quá lâu: ${JSON.stringify(await tiktok())}`);
+    };
+
+    it('thì tự nối lại, kể cả khi lần đầu chưa được, rồi nhận bình luận tiếp', async () => {
+      drop({ failures: 1 });
+      await settle(false, 1000);
+      expect(await tiktok()).toMatchObject({ connecting: true, username: 'kenh_thu', droppedAt: expect.any(Number) });
+      await settle(true, 10000);
+      expect(await tiktok()).toMatchObject({ droppedAt: null, lastError: null, connectedAt: expect.any(Number) });
+      live('CHAT', 'Sau Khi Rớt', { content: 'con xin học giỏi' });
+      expect((await waitFor(() => turnsOf('Sau Khi Rớt')[0])).work.group).toBe('exam');
+    }, 15000);
+
+    it('nhưng không nối lại khi buổi live kết thúc hay khi người trực bấm Ngắt', async () => {
+      drop({ ended: true });
+      await settle(false, 1000);
+      await Bun.sleep(2500);
+      expect(await tiktok()).toMatchObject({ connected: false, connecting: false, droppedAt: null, endedAt: expect.any(Number) });
+
+      await rpc('live.connect', { username: 'kenh_thu' });
+      drop();
+      await settle(false, 1000);
+      await rpc('live.disconnect');
+      await Bun.sleep(2500);
+      expect(await tiktok()).toMatchObject({ connected: false, connecting: false });
+    }, 10000);
+  });
 });

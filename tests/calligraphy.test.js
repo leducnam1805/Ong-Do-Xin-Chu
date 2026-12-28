@@ -98,6 +98,14 @@ describe('hiểu bình luận', () => {
     expect(readWish('em không muốn sống nữa, xin chữ')).toMatchObject({ distress: true });
   });
 
+  it('"cho con chữ ..." cũng là lời xin, còn hỏi về chữ thì không', () => {
+    for (const comment of ['ông viết cho con chữ như ý đi ạ ông', 'ong viet cho con chu nhu y di a']) {
+      expect(readWish(comment)?.works.map((work) => work.name)).toEqual(['Phúc', 'Thuận']);
+    }
+    expect(readWish('tặng em một chữ ạ')).toMatchObject({ kind: 'ask' });
+    for (const comment of ['cho em hỏi chữ này là gì', 'cho con chữ này nghĩa là gì']) expect(readWish(comment)).toBeNull();
+  });
+
   it('chỉ nói "xin chữ" vẫn được cho chữ', () => {
     expect(readWish('con xin chữ ạ')).toMatchObject({ kind: 'ask', group: 'peace' });
     expect(readWish('xin chu')).toMatchObject({ kind: 'ask', group: 'peace' });
