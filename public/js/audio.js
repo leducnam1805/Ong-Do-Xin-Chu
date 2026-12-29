@@ -299,7 +299,7 @@ class InkAudioEngine {
     if (this.ttsQueue.length >= 6) {
       const dropped = this.ttsQueue.shift();
       if (dropped?.onStart) dropped.onStart();
-      if (dropped?.onEnd) dropped.onEnd();
+      if (dropped?.onEnd) dropped.onEnd(false);
     }
 
     const item = {
@@ -357,16 +357,16 @@ class InkAudioEngine {
           this.onTtsStateChange({ speaking: true, synthesizing: false, text: item.text });
         }
         if (item.onStart) item.onStart();
-        await this.playWavUrl(audioUrl);
-        if (item.onEnd) item.onEnd();
+        const played = await this.playWavUrl(audioUrl);
+        if (item.onEnd) item.onEnd(played);
       } else {
         if (item.onStart) item.onStart();
-        if (item.onEnd) setTimeout(item.onEnd, 5500);
+        if (item.onEnd) setTimeout(() => item.onEnd(false), 5500);
       }
     } catch (err) {
       console.warn('[ZeroTTS Playback Warning]', err);
       if (item.onStart) item.onStart();
-      if (item.onEnd) item.onEnd();
+      if (item.onEnd) item.onEnd(false);
     } finally {
       this.ttsPlaying = false;
       if (this.ttsQueue.length === 0) {
@@ -388,21 +388,21 @@ class InkAudioEngine {
         audio.volume = this.ttsVolume;
         audio.onended = () => {
           this.currentAudio = null;
-          resolve();
+          resolve(true);
         };
         audio.onerror = () => {
           this.currentAudio = null;
-          resolve();
+          resolve(false);
         };
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
           playPromise.catch(() => {
             this.currentAudio = null;
-            resolve();
+            resolve(false);
           });
         }
       } catch (_) {
-        resolve();
+        resolve(false);
       }
     });
   }

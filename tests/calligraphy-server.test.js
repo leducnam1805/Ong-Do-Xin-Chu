@@ -145,6 +145,34 @@ describe('Sân chữ trong một buổi live', () => {
     expect(rows).toEqual([{ work: 'Thanh Trúc', comment: 'Thanh trúc', started: 1, written: 1 }]);
   }, 20000);
 
+  it('ghi vì sao từng bình luận chưa được đọc', async () => {
+    const say = (content) => live('CHAT', 'Đối Chiếu', { content });
+    say('hello');
+    say('con');
+    say('xin chữ Lộc');
+    const turn = await waitFor(() => turnsOf('Đối Chiếu')[0]);
+    say('xin chữ Phúc');
+    await Bun.sleep(3600);
+    say('xin chữ My'); // đổi chữ khi chưa tới lượt
+    await Bun.sleep(3600);
+    await rpc('ongdo.turnStarted', { id: turn.id });
+    say('xin chữ My');
+    await Bun.sleep(3600);
+    say('xin chữ Tú');
+    await Bun.sleep(100);
+    const intro = { id: turn.id, kind: 'intro', user: 'Đối Chiếu', text: 'Đối Chiếu xin chữ My.', result: 'read' };
+    expect((await rpc('ongdo.spoken', intro)).result).toBe(true);
+    expect((await rpc('ongdo.spoken', { ...intro, result: 'bậy' })).result).toBe(false);
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query("SELECT comment, reading FROM events WHERE nickname = 'Đối Chiếu' ORDER BY id").all();
+    const spoken = db.query("SELECT s.kind, s.text, s.result, e.comment FROM spoken s JOIN events e ON e.id = s.event_id WHERE s.nickname = 'Đối Chiếu'").all();
+    db.close();
+    expect(spoken).toEqual([{ kind: 'intro', text: 'Đối Chiếu xin chữ My.', result: 'read', comment: 'xin chữ My' }]);
+    expect(rows.map(({ comment, reading }) => [comment, reading])).toEqual([
+      ['hello', 'chat'], ['con', 'hand'], ['xin chữ Lộc', 'replaced'], ['xin chữ Phúc', 'fast'], ['xin chữ My', 'read'], ['xin chữ My', 'again'], ['xin chữ Tú', 'another']
+    ]);
+  }, 20000);
+
   it('hàng đầy thì trả lại lượt: khách xin lại được ngay, không tính là đã cho chữ', async () => {
     const before = (await rpc('ongdo.getState')).result;
     live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });
@@ -323,7 +351,7 @@ describe('Sân chữ trong một buổi live', () => {
     await rpc('ongdo.comment', { user: 'Người Thử', uniqueId: 'thu.file', comment: 'xin chữ an' });
     const text = await waitFor(() => {
       if (!existsSync(folder)) return null;
-      const name = readdirSync(folder, { recursive: true }).find((file) => String(file).endsWith('.csv'));
+      const name = readdirSync(folder, { recursive: true }).find((file) => /_\d\dh\d\d\.csv$/.test(file));
       const content = name ? readFileSync(path.join(folder, String(name)), 'utf8') : '';
       return content.includes('Người Ghi File') && content;
     }, 5000);

@@ -208,15 +208,27 @@ function resetEasel(event) {
   $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
 }
 
-/** Đọc lời tặng. Trả về khi đọc xong, hoặc sau một khoảng vừa đủ để đọc bằng mắt. */
-async function speak(event, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_WAIT_MS) {
-  if (!audio.ttsEnabled) return wait(readingMs);
+/**
+ * Đọc một câu. Xong khi đọc hết, hoặc sau một khoảng vừa đủ để đọc bằng mắt.
+ * Đọc được hay không đều báo server ghi lại nguyên văn: read (đã đọc), late (giọng không kịp), error (lỗi giọng), off (đang tắt).
+ */
+async function speak(event, kind, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_WAIT_MS) {
+  let begun = performance.now();
+  const report = (result) => {
+    callRpc('ongdo.spoken', { id: event.id, kind, user: event.practice ? '' : event.user, text, result, ago: Math.round(performance.now() - begun) });
+  };
+  const silent = (reason) => {
+    report(reason);
+    return wait(readingMs);
+  };
+  if (!audio.ttsEnabled) return silent('off');
   const voice = await Promise.race([prepared, wait(voiceWaitMs)]);
-  if (!voice?.url) return wait(readingMs);
-  return Promise.race([
-    new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd })),
-    wait(readingMs + MAX_SPEECH_WAIT_MS)
-  ]);
+  if (!voice?.url) return silent(voice ? 'error' : 'late');
+  begun = performance.now();
+  report(await Promise.race([
+    new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd: (played) => onEnd(played === false ? 'error' : 'read') })),
+    wait(readingMs + MAX_SPEECH_WAIT_MS).then(() => 'read')
+  ]));
 }
 
 async function perform(event) {
@@ -267,9 +279,9 @@ async function perform(event) {
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
   // Lời với cả phòng có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
   const sayOpening = async () => {
-    if (event.ttsIntro) await speak(event, event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000);
-    if (event.ttsAsk) await speak(event, event.ttsAsk, askReady, 3000);
-    if (event.ttsReply) await speak(event, event.ttsReply, replyReady, 1500);
+    if (event.ttsIntro) await speak(event, personal ? 'intro' : 'room', event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000);
+    if (event.ttsAsk) await speak(event, 'ask', event.ttsAsk, askReady, 3000);
+    if (event.ttsReply) await speak(event, 'reply', event.ttsReply, replyReady, 1500);
   };
   const introduced = event.ttsIntro || event.ttsAsk || event.ttsReply ? sayOpening() : null;
 
@@ -306,7 +318,7 @@ async function perform(event) {
     if (event.tier >= 3) particles.spawnPetalRain();
   }
   await introduced;
-  await speak(event, event.ttsText, giftReady, plan.hang - plan.give, introduced ? 12000 : undefined);
+  await speak(event, event.practice ? 'practice' : event.type === 'thanks' ? 'room' : 'gift', event.ttsText, giftReady, plan.hang - plan.give, introduced ? 12000 : undefined);
 
   await until(plan.hang);
   if (event.work) {
@@ -378,7 +390,7 @@ function scheduleIdlePractice() {
     const blessing = work.blessings[Math.floor(Math.random() * work.blessings.length)];
     const text = `Lão luyện chữ ${work.name}. ${blessing}`;
     enqueue({
-      type: 'calligraphy', practice: true, user: 'Ông đồ', tier: 0, work, blessing,
+      id: `luyen_${Date.now()}`, type: 'calligraphy', practice: true, user: 'Ông đồ', tier: 0, work, blessing,
       ttsText: text, ttsVoice: $('selectVoice').value || 'huuduc'
     });
   }, IDLE_PRACTICE_MS);
