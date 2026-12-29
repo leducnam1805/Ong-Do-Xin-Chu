@@ -145,6 +145,25 @@ describe('Sân chữ trong một buổi live', () => {
     expect(rows).toEqual([{ work: 'Thanh Trúc', comment: 'Thanh trúc', started: 1, written: 1 }]);
   }, 20000);
 
+  it('hàng đầy thì trả lại lượt: khách xin lại được ngay, không tính là đã cho chữ', async () => {
+    const before = (await rpc('ongdo.getState')).result;
+    live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });
+    const turn = await waitFor(() => turnsOf('Tới Muộn')[0]);
+    expect((await rpc('ongdo.queueFull', { id: turn.id })).result).toBe(true);
+    expect((await rpc('ongdo.queueFull', { id: turn.id })).result).toBe(false);
+    const after = (await rpc('ongdo.getState')).result;
+    expect([after.worksGiven, after.totalPoints]).toEqual([before.worksGiven, before.totalPoints]);
+    await Bun.sleep(3600);
+    live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });
+    const again = await waitFor(() => turnsOf('Tới Muộn')[1]);
+    await rpc('ongdo.turnStarted', { id: again.id });
+    expect((await rpc('ongdo.queueFull', { id: again.id })).result).toBe(false); // đã viết thì không trả lại
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query("SELECT work FROM calligraphy WHERE nickname = 'Tới Muộn'").all();
+    db.close();
+    expect(rows).toEqual([{ work: 'Lộc' }]);
+  }, 20000);
+
   it('viết chữ lập trình còn nguyên ký hiệu', async () => {
     live('CHAT', 'Kiệt', { content: 'Em code C++, xin chữ [ ]( )' });
     const event = await waitFor(() => turnsOf('Kiệt')[0]);

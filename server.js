@@ -54,6 +54,7 @@ class ZeroTTSManager {
     this.model = 'zeroweight-ai/ZeroTTS';
     this.pending = new Map();
     this.inflight = new Map();
+    this.finished = new Map(); // câu đã tạo giọng -> kết quả của worker
     this.reqCounter = 0;
     this.buffer = '';
     if (process.env.DISABLE_ZEROTTS_WORKER === '1') {
@@ -174,6 +175,9 @@ class ZeroTTSManager {
     if (this.inflight.has(dedupKey)) {
       return this.inflight.get(dedupKey);
     }
+    // Worker làm từng câu một, nên câu đã có sẵn mà hỏi lại worker thì phải đợi câu đang tạo dở.
+    const finished = this.finished.get(dedupKey);
+    if (finished && fs.existsSync(path.join(TTS_CACHE_DIR, finished.file))) return Promise.resolve(finished);
 
     const promise = new Promise((resolve) => {
       if (!this.proc || !this.ready) {
@@ -188,6 +192,12 @@ class ZeroTTSManager {
       this.pending.set(id, { resolve, timer });
       const payload = JSON.stringify({ id, text: cleanText, voice, pace }) + '\n';
       this.proc.stdin.write(payload);
+    }).then((result) => {
+      if (result.ok && result.file) {
+        this.finished.set(dedupKey, result);
+        trimMap(this.finished, 2000);
+      }
+      return result;
     }).finally(() => {
       this.inflight.delete(dedupKey);
     });
@@ -556,7 +566,7 @@ const Rituals = {
     if (params.free) {
       const key = userKey(sanitizeUserName(params.user), params.uniqueId);
       freeTurns.delete(key);
-      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, historyId, started: false });
+      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, started: false });
       trimMap(freeTurns, 5000);
     }
     return result;
@@ -752,6 +762,27 @@ function wantsAnother(turn, wish) {
 function markTurnStarted(id) {
   for (const turn of freeTurns.values()) if (turn.id === id) turn.started = true;
   if (historyRows.has(id)) liveHistory.markStarted(historyRows.get(id));
+  return true;
+}
+
+/** Màn hình live báo hàng đã đầy nên không nhận lượt này: trả lại lượt, để lát nữa họ xin lại được. */
+function returnTurn(id) {
+  const found = [...freeTurns].find(([, turn]) => turn.id === id && !turn.started);
+  if (!found) return false;
+  const [key, turn] = found;
+  freeTurns.delete(key);
+  state.worksGiven -= 1;
+  state.recentWorks = state.recentWorks.filter((item) => item !== turn.recent);
+  const scholar = state.scholars[key];
+  if (scholar) {
+    scholar.works = scholar.works.filter((work) => work !== turn.work.id);
+    scholar.points -= turn.points;
+    state.totalPoints -= turn.points;
+  }
+  if (turn.historyId) liveHistory.removeCalligraphy(turn.historyId);
+  historyRows.delete(id);
+  saveState();
+  broadcastNotification('ongdo.state', getPublicState());
   return true;
 }
 
@@ -1199,6 +1230,8 @@ async function handleRpcCall(method, params = {}) {
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
     case 'ongdo.turnStarted':
       return markTurnStarted(params.id);
+    case 'ongdo.queueFull':
+      return returnTurn(params.id);
     case 'ongdo.turnWritten':
       return markTurnWritten(params.id);
     case 'ongdo.blockedUsers':

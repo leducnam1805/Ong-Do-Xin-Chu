@@ -345,6 +345,12 @@ async function runQueue() {
 
 function enqueue(event) {
   const added = queue.add(event);
+  if (!added && event.type === 'calligraphy') {
+    // Một thẻ dùng chung: lúc đông mà mỗi người một thẻ thì che hết màn hình.
+    showCard('heard.full', { user: event.user, avatar: event.avatar, text: `Đang có ${queue.freeWaiting} người chờ rồi. Con đợi một lát rồi gõ lại nhé.`, ms: 7000 });
+    callRpc('ongdo.queueFull', { id: event.id });
+    return;
+  }
   // Tới lượt ngay thì khỏi báo. Người tặng quà đã có thẻ quà.
   if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
   renderQueue();

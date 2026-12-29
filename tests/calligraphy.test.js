@@ -162,6 +162,16 @@ describe('hiểu bình luận', () => {
     for (const comment of ['你好', 'xin chứ sao', 'hellooo']) expect(readWish(comment)).toBeNull();
   });
 
+  it('đọc đúng những tên hụt trong buổi live 29/12', () => {
+    const asked = {
+      'kim em': 'Kim Em', 'kim em ạ': 'Kim Em', 'hằng ny': 'Hằng Ny', 'kiên binh': 'Kiên Binh', 'kiên binh aa': 'Kiên Binh', 'kiên binh ậ': 'Kiên Binh', 'chữ kiên binh ahaa': 'Kiên Binh',
+      'Binh': 'Binh', 'Ben': 'Ben', 'Vt lại chữ linh ddi ạ': 'Linh', 'Hạnh phục ạ': 'Hạnh Phúc'
+    };
+    for (const [comment, name] of Object.entries(asked)) expect({ comment, name: readWish(comment)?.work?.name }).toEqual({ comment, name });
+    expect(readWish('Xin 10 điểm')).toMatchObject({ kind: 'wish', group: 'exam' });
+    for (const comment of ['anh em', 'thương em', 'yêu em', 'chị em', 'binh sĩ', 'viết lại đi', 'kim em coi trời']) expect({ comment, wish: readWish(comment) }).toEqual({ comment, wish: null });
+  });
+
   it('gõ hụt chữ "chữ" thì vẫn là xin chữ, không viết ra "Chứ"', () => {
     for (const comment of ['xin chứ', 'xin chử', 'xin chư', 'Xin chữ chứ', 'xin chữ chữ', 'xin chuwx', 'cho con xin chứ ạ', 'cho em xin chữ chứ ông ơi', 'xin ông chứ', 'viết cho con chứ ạ', 'xin một chứ', 'xinchữ', 'xin chu chu']) {
       expect({ comment, ...readWish(comment) }).toMatchObject({ comment, kind: 'ask', work: null });
