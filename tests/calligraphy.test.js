@@ -170,6 +170,21 @@ describe('hiểu bình luận', () => {
     for (const comment of ['xin chứ Lộc', 'xin chữ chứ Lộc', 'xin chuwx Lộc']) expect(readWish(comment)?.work?.name).toBe('Lộc');
   });
 
+  it('chúc ông đồ thì được cảm ơn và được chữ, chúc người khác thì không nhầm', () => {
+    for (const comment of ['Con chúc ông mạnh khỏe', 'con chuc ong manh khoe', 'chúc lão hạnh phúc', 'chúc thầy vui vẻ ạ', 'Chúc ông đồ năm mới an khang', 'chúc ông luôn trẻ',
+      'mong ông luôn khỏe', 'ông giữ gìn sức khỏe nhé', 'chúc mừng năm mới thầy ạ', 'chúc ông mau hết bệnh']) {
+      const wish = readWish(comment);
+      expect({ comment, greets: wish?.greets }).toEqual({ comment, greets: true });
+      expect(pickWork(wish, 0).name).toBeTruthy();
+    }
+    expect(pickWork(readWish('Con chúc ông mạnh khỏe'), 0).name).toBe('Thọ');
+    expect(readWish('chúc ông mạnh khỏe, cho con xin chữ My')).toMatchObject({ greets: true, work: { name: 'My' } });
+    for (const comment of ['chúc ông bà con mạnh khỏe', 'chúc ông nội sống lâu', 'chúc thầy cô mạnh khỏe', 'xin chữ chúc ông mạnh khỏe', 'mong ông viết cho con chữ An',
+      'chúc cả nhà năm mới vui vẻ', 'ông khỏe không', 'chúc ông mau chết', 'chúc ông ế khách', 'xin chữ An']) {
+      expect({ comment, greets: readWish(comment)?.greets }).toEqual({ comment, greets: undefined });
+    }
+  });
+
   it('nhận ra người giơ tay mà chưa nói muốn chữ gì', () => {
     for (const comment of ['con', 'Em', 'me', 'Cháu đi ạ', 'cho con nữa', 'cho em xin', 'emmm', 'ông viết cho cháu với']) {
       expect({ comment, hand: isRaisingHand(comment), wish: readWish(comment) }).toEqual({ comment, hand: true, wish: null });

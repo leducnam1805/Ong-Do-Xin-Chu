@@ -96,6 +96,18 @@ describe('Sân chữ trong một buổi live', () => {
     expect(turnsOf('Tú')).toHaveLength(0);
   });
 
+  it('chúc ông đồ thì được cảm ơn rồi tặng chữ, và không mất chữ đã xin trước', async () => {
+    live('CHAT', 'Chúc Ông', { content: 'Con chúc ông mạnh khỏe' });
+    const turn = await waitFor(() => turnsOf('Chúc Ông')[0]);
+    expect(turn).toMatchObject({ work: { name: 'Thọ' } });
+    expect(turn.ttsReply).toContain('cảm ơn con');
+    live('CHAT', 'Xin Trước', { content: 'My' });
+    expect((await waitFor(() => turnsOf('Xin Trước')[0])).ttsReply).toBe('');
+    await Bun.sleep(3600);
+    live('CHAT', 'Xin Trước', { content: 'chúc ông mạnh khỏe' });
+    expect(await waitFor(() => heard.find(({ user }) => user === 'Xin Trước'))).toMatchObject({ work: 'My', greets: true });
+  }, 15000);
+
   it('chỉ gõ "con" thì được hỏi lại một lần, không chiếm lượt', async () => {
     live('CHAT', 'Giơ Tay', { content: 'con ạ' });
     live('CHAT', 'Giơ Tay', { content: 'con' });

@@ -61,6 +61,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 
 - Xin chữ mà chưa tới lượt thì hiện thẻ "Lão nghe rồi" kèm chữ sẽ viết và số người còn chờ. Xin lại trong 10 phút thì thẻ nhắc đang chờ, đang viết hay đã tặng.
 - Chưa tới lượt mà xin sang chữ khác thì chữ được đổi, giữ nguyên chỗ trong hàng và vẫn là một lượt. Đang viết hoặc đã viết xong thì không đổi nữa.
+- Chúc chính ông đồ ("Con chúc ông mạnh khỏe") thì ông đồ cảm ơn trước rồi tặng một chữ hợp với lời chúc. Chúc ông bà, thầy cô hay người nhà thì vẫn là xin chữ như thường.
 - Chỉ gõ "con", "em", "cho con với" thì hiện thẻ hỏi "Con muốn xin chữ gì? Gõ tên con cũng được.", mỗi người nhiều nhất một lần mỗi phút. Gõ chữ Hán (福禄寿) cũng được nếu các chữ đó có trong kho.
 - Một chuỗi quà liên tiếp chỉ tính là một lượt, theo tổng số xu.
 - Chữ lập trình không có bản hai hay bốn chữ. Quà từ 20 xu thì tờ giấy có thêm một dòng ví dụ khai báo.

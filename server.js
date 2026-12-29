@@ -13,7 +13,7 @@ const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs
 const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
-const { giftLabel, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
+const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { CommentFiles } = require('./lib/comment-files.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 
@@ -535,6 +535,7 @@ const Rituals = {
       // Viết xong thì ông đồ đọc lời tặng.
       ttsIntro: composeIntro(),
       ttsAsk: ask,
+      ttsReply: wish?.greets && !params.remembered ? replyToGreeting() : '', // đáp ngay sau lời chúc
       ttsAskVoice: ask ? askVoice : '',
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
@@ -701,8 +702,11 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   commentCooldownMap.set(key, now);
   trimMap(commentCooldownMap, 600);
 
-  lastWishes.delete(key);
-  lastWishes.set(key, { wish, comment });
+  // Lời chúc ông đồ không thay chữ mà họ đã xin trước đó.
+  if (!(wish.greets && !wish.work && lastWishes.has(key))) {
+    lastWishes.delete(key);
+    lastWishes.set(key, { wish, comment });
+  }
   trimMap(lastWishes, 2000);
 
   const turn = freeTurns.get(key);
@@ -714,15 +718,15 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
     Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, replaces: turn });
     return null;
   }
-  remindOfTurn(turn, { user, uniqueId, avatar }, now);
+  remindOfTurn(turn, { user, uniqueId, avatar }, now, wish.greets);
   return null;
 }
 
 /** Không thêm lượt, nhưng báo cho người xem biết ông đồ đã nghe. Màn hình live biết còn mấy người trước họ. */
-function remindOfTurn(turn, { user, uniqueId, avatar }, now) {
+function remindOfTurn(turn, { user, uniqueId, avatar }, now, greets = false) {
   broadcastNotification('ongdo.heard', {
     id: turn.id, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', work: turn.work.name,
-    started: turn.started, minutesLeft: Math.ceil((turn.at + FREE_TURN_MS - now) / 60000)
+    greets, started: turn.started, minutesLeft: Math.ceil((turn.at + FREE_TURN_MS - now) / 60000)
   });
 }
 
@@ -739,7 +743,7 @@ function answerRaisedHand(key, viewer, now) {
 
 /** Điều vừa nói có khác lượt đang chờ không. "Xin chữ" trống không đổi gì; điều mong cùng nhóm thì giữ chữ đã chọn. */
 function wantsAnother(turn, wish) {
-  if (wish.kind === 'ask' || turn.wish.distress) return false;
+  if (wish.kind === 'ask' || turn.wish.distress || (wish.greets && !wish.work)) return false;
   if (wish.work) return wish.work.id !== turn.work.id;
   return wish.group !== turn.wish.group;
 }
