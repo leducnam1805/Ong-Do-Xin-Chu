@@ -203,7 +203,7 @@ function resetEasel(event) {
   writer.clear();
   easel.classList.remove('named', 'sealed', 'hanging', 'busy');
   easel.dataset.tier = event?.tier ?? 0;
-  easel.dataset.size = event?.work?.kind ? 'code' : event?.work?.size ?? 1;
+  easel.dataset.size = event?.work?.kind ? 'code' : { 3: 4 }[event?.work?.size] ?? event?.work?.size ?? 1; // ba chữ viết trên giấy ngang của bức bốn chữ
   const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500], code: [2000, 760] }[easel.dataset.size];
   $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
 }
@@ -289,6 +289,7 @@ async function perform(event) {
       onStroke: (ms) => audio.playBrushStroke(ms / 1000)
     });
     $('master').classList.remove('writing');
+    if (personal && !event.practice) callRpc('ongdo.turnWritten', { id: event.id });
   }
 
   await until(plan.give);
@@ -514,6 +515,8 @@ function connect() {
       showGift(params);
     } else if (method === 'ongdo.heard') {
       answerRepeat(params);
+    } else if (method === 'ongdo.askBack') {
+      showCard(`heard.${params.user}`, { ...params, text: 'Con muốn xin chữ gì? Gõ tên con cũng được.', ms: 7000 });
     } else if (method === 'ongdo.viewerCount') {
       const label = $('liveStatusText');
       label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);
