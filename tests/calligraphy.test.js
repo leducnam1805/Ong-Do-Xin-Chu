@@ -162,6 +162,14 @@ describe('hiểu bình luận', () => {
     for (const comment of ['你好', 'xin chứ sao', 'hellooo']) expect(readWish(comment)).toBeNull();
   });
 
+  it('gõ hụt chữ "chữ" thì vẫn là xin chữ, không viết ra "Chứ"', () => {
+    for (const comment of ['xin chứ', 'xin chử', 'xin chư', 'Xin chữ chứ', 'xin chữ chữ', 'xin chuwx', 'cho con xin chứ ạ', 'cho em xin chữ chứ ông ơi', 'xin ông chứ', 'viết cho con chứ ạ', 'xin một chứ', 'xinchữ', 'xin chu chu']) {
+      expect({ comment, ...readWish(comment) }).toMatchObject({ comment, kind: 'ask', work: null });
+    }
+    for (const comment of ['xin chứ sao', 'xin chưa', 'con xin chưa được', 'chứ']) expect(readWish(comment)).toBeNull();
+    for (const comment of ['xin chứ Lộc', 'xin chữ chứ Lộc', 'xin chuwx Lộc']) expect(readWish(comment)?.work?.name).toBe('Lộc');
+  });
+
   it('nhận ra người giơ tay mà chưa nói muốn chữ gì', () => {
     for (const comment of ['con', 'Em', 'me', 'Cháu đi ạ', 'cho con nữa', 'cho em xin', 'emmm', 'ông viết cho cháu với']) {
       expect({ comment, hand: isRaisingHand(comment), wish: readWish(comment) }).toEqual({ comment, hand: true, wish: null });
