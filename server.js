@@ -14,7 +14,7 @@ const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
-const { CommentFiles } = require('./lib/comment-files.cjs');
+const { CommentFiles, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -802,10 +802,13 @@ function returnTurn(id) {
   return true;
 }
 
-/** Màn hình live báo câu đọc bình luận hay lời tặng đã phát được chưa. */
-function markTurnVoiced({ id, comment, gift }) {
-  const known = (value) => (['read', 'late', 'error', 'off', 'none'].includes(value) ? value : null);
-  if (historyRows.has(id)) liveHistory.markVoiced(historyRows.get(id), { comment: known(comment), gift: known(gift) });
+/** Màn hình live báo một câu đã đọc được hay chưa, kèm nguyên văn câu đó. */
+function recordSpoken({ id, kind, user, text, result, ago }) {
+  if (!id || !text || !SPOKEN_KINDS[kind] || !SPOKEN_RESULTS[result]) return false;
+  liveHistory.recordSpoken({
+    turnId: String(id), kind, user: String(user || '').slice(0, 80), text: String(text).slice(0, 600), result,
+    ago: Math.min(120000, Math.max(0, Number(ago) || 0)), calligraphyId: historyRows.get(id)
+  });
   return true;
 }
 
@@ -1257,8 +1260,8 @@ async function handleRpcCall(method, params = {}) {
       return returnTurn(params.id);
     case 'ongdo.turnWritten':
       return markTurnWritten(params.id);
-    case 'ongdo.turnVoiced':
-      return markTurnVoiced(params);
+    case 'ongdo.spoken':
+      return recordSpoken(params);
     case 'ongdo.blockedUsers':
       return blockList.users;
     case 'ongdo.lockUser': {

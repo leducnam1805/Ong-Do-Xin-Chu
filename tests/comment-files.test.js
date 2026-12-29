@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 describe('File đối chiếu đã đọc', () => {
-  const FILE_READ = FILE.replace('.csv', '_da-doc.csv');
+  const say = (id, kind, words, result) => history.recordSpoken({ turnId: `luot-${id}`, kind, user: 'Lan', text: words, result, calligraphyId: id });
   it('mỗi bình luận một dòng: đã đọc hay chưa và vì sao', () => {
     const room = connect();
     chat(room, 'Lan', 'xin chữ an', 'An');
@@ -59,18 +59,26 @@ describe('File đối chiếu đã đọc', () => {
     chat(room, 'Tú', 'hello');
     history.markReading(history.lastCommentId, 'chat');
     chat(room, 'Hà', 'Hà', 'Hà');
-    history.markVoiced(lan, { comment: 'read', gift: 'late' });
-    history.markVoiced(lan, { comment: 'late' }); // màn hình thứ hai không xóa được kết quả đã đọc
-    history.markVoiced(mai, { comment: 'late', gift: 'read' });
+    say(lan, 'ask', 'Ông ơi cho con chữ An.', 'read');
+    say(lan, 'ask', 'Ông ơi cho con chữ An.', 'late'); // màn hình thứ hai không xóa được kết quả đã đọc
+    say(lan, 'gift', 'Tặng Lan chữ An.', 'late');
+    say(mai, 'intro', 'Mai xin chữ Mai.', 'late');
+    say(mai, 'gift', 'Tặng Mai chữ Mai.', 'read');
     files.flush();
     files.unwritten.add(1);
     files.flushReadings();
     const at = '"2027-01-01 00:05:00"';
-    expect(lines(FILE_READ)).toEqual([
-      `${at},"Lan","Lan","xin chữ an","Đã đọc","","An","00:05:00","Chưa đọc: giọng tạo không kịp"`,
-      `${at},"Mai","Mai","Mai","Chưa đọc","Được chữ nhưng giọng tạo không kịp","Mai","","Đã đọc"`,
-      `${at},"Tú","Tú","hello","Không tính","Trò chuyện, không phải lời xin chữ","","",""`,
-      `${at},"Hà","Hà","Hà","Đang chờ","Chưa tới lượt, hoặc màn hình live đóng hay tải lại trước khi tới lượt","Hà","",""`
+    expect(lines(FILE.replace('.csv', '_doi-chieu.csv'))).toEqual([
+      `${at},"Lan","Lan","xin chữ an","Đã đọc","","An","00:05:00","Ông ơi cho con chữ An.","Chưa đọc: giọng tạo không kịp"`,
+      `${at},"Mai","Mai","Mai","Chưa đọc","Được chữ nhưng giọng tạo không kịp","Mai","","","Đã đọc"`,
+      `${at},"Tú","Tú","hello","Không tính","Trò chuyện, không phải lời xin chữ","","","",""`,
+      `${at},"Hà","Hà","Hà","Đang chờ","Chưa tới lượt, hoặc màn hình live đóng hay tải lại trước khi tới lượt","Hà","","",""`
+    ]);
+    expect(lines(FILE.replace('.csv', '_ong-do-da-doc.csv'))).toEqual([
+      `${at},"Khách tự nói bình luận","Lan","Ông ơi cho con chữ An.","Đã đọc"`,
+      `${at},"Lời tặng chữ","Lan","Tặng Lan chữ An.","Chưa đọc: giọng tạo không kịp"`,
+      `${at},"Ông đồ đọc hộ bình luận, cảm ơn quà","Lan","Mai xin chữ Mai.","Chưa đọc: giọng tạo không kịp"`,
+      `${at},"Lời tặng chữ","Lan","Tặng Mai chữ Mai.","Đã đọc"`
     ]);
   });
 });

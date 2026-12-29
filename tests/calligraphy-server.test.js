@@ -160,11 +160,14 @@ describe('Sân chữ trong một buổi live', () => {
     await Bun.sleep(3600);
     say('xin chữ Tú');
     await Bun.sleep(100);
-    await rpc('ongdo.turnVoiced', { id: turn.id, comment: 'read' });
-    await rpc('ongdo.turnVoiced', { id: turn.id, gift: 'bậy' });
+    const intro = { id: turn.id, kind: 'intro', user: 'Đối Chiếu', text: 'Đối Chiếu xin chữ My.', result: 'read' };
+    expect((await rpc('ongdo.spoken', intro)).result).toBe(true);
+    expect((await rpc('ongdo.spoken', { ...intro, result: 'bậy' })).result).toBe(false);
     const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
     const rows = db.query("SELECT comment, reading FROM events WHERE nickname = 'Đối Chiếu' ORDER BY id").all();
+    const spoken = db.query("SELECT s.kind, s.text, s.result, e.comment FROM spoken s JOIN events e ON e.id = s.event_id WHERE s.nickname = 'Đối Chiếu'").all();
     db.close();
+    expect(spoken).toEqual([{ kind: 'intro', text: 'Đối Chiếu xin chữ My.', result: 'read', comment: 'xin chữ My' }]);
     expect(rows.map(({ comment, reading }) => [comment, reading])).toEqual([
       ['hello', 'chat'], ['con', 'hand'], ['xin chữ Lộc', 'replaced'], ['xin chữ Phúc', 'fast'], ['xin chữ My', 'read'], ['xin chữ My', 'again'], ['xin chữ Tú', 'another']
     ]);
