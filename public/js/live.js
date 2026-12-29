@@ -226,7 +226,7 @@ async function speak(event, kind, text, prepared, readingMs, voiceWaitMs = MAX_V
   if (!voice?.url) return silent(voice ? 'error' : 'late');
   begun = performance.now();
   report(await Promise.race([
-    new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd: (played) => onEnd(played === false ? 'error' : 'read') })),
+    new Promise((onEnd) => audio.enqueueTts(voice.url, (played) => onEnd(played ? 'read' : 'error'))),
     wait(readingMs + MAX_SPEECH_WAIT_MS).then(() => 'read')
   ]));
 }
@@ -552,7 +552,7 @@ function connect() {
       $('ttsStatus').textContent = params.ready ? '' : `Giọng đọc: ${params.status}.`;
       renderVoices(params, { ttsVoice: params.voice });
     } else if (method === 'tts.play' && params.url) {
-      audio.enqueueTts(params.text, { voice: params.voice, url: params.url });
+      audio.enqueueTts(params.url);
     }
   };
   ws.onclose = () => {

@@ -8,18 +8,18 @@ Màn hình live dọc 9:16 (`1080×1920`) cho OBS hoặc TikTok Live Studio. Ng�
 
 ## Cài đặt và chạy
 
-Cần [Bun](https://bun.sh/) từ 1.1. Giọng đọc cần thêm Python 3.10 trở lên và [`uv`](https://github.com/astral-sh/uv).
+Cần [Bun](https://bun.sh/) từ 1.1. Giọng đọc cần thêm Python 3.11 đến 3.14 (bản 3.15 chưa cài được trên Windows) và [`uv`](https://github.com/astral-sh/uv).
 
 ```bash
 bun install
 
 # Giọng đọc ZeroTTS trên Windows
-uv venv .venv
-uv pip install --python .venv\Scripts\python.exe zerotts pillow
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 # Giọng đọc ZeroTTS trên macOS, Linux
-uv venv .venv
-uv pip install --python .venv/bin/python zerotts pillow
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
 
 bun start
 ```
@@ -42,6 +42,7 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | `DISABLE_TIKTOK_AUTOCONNECT=1` | Không tự kết nối |
 | `DISABLE_ZEROTTS_WORKER=1` | Chạy không có giọng đọc, lời ông đồ vẫn hiện thành chữ |
 | `ELDER_PACE` | Nhịp đọc mặc định, `0.8` đến `1.1`, không đặt thì là `0.94`; số nhỏ hơn thì chậm và trầm hơn, `1` là giữ nguyên. Nhịp đã lưu ở trang quản trị được ưu tiên hơn |
+| `TTS_CACHE_MB` | Dung lượng tối đa của giọng đã tạo trong `data/tts-cache/`, mặc định `1024`. Lúc khởi động, vượt mức thì xóa những câu lâu không dùng nhất; cần lại thì tự tạo lại |
 | `PORT` | Cổng, mặc định `3000` |
 | `DATA_DIR` | Nơi lưu dữ liệu, mặc định `data/` |
 
@@ -157,7 +158,7 @@ Kết quả do màn hình live báo về khi câu phát hết. Buổi live trư�
 
 Đang live mà mở file bằng Excel thì file bị khóa; đóng Excel lại, server tự ghi bù những dòng còn thiếu. File có tên người xem nên nằm trong `data/`, không lên git.
 
-## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)
+## Lịch sử live (`data/live-history.sqlite`)
 
 Đang live mà rớt kết nối TikTok thì server tự nối lại sau 2 giây, rồi thưa dần tới mỗi phút, trong 30 phút. Buổi live kết thúc hoặc bấm **Ngắt** thì không nối lại.
 
@@ -185,12 +186,16 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ```text
 ├── server.js                     # HTTP, WebSocket, JSON-RPC và kết nối TikTok Live
 ├── tts_worker.py                 # Tiến trình giọng đọc ZeroTTS
+├── requirements.txt              # Thư viện Python của giọng đọc
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
+│   ├── name-words.cjs            # Tên người và từ ghép: chữ Hán, từ dễ nhầm với tên
 │   ├── read-aloud.cjs            # Đọc bình luận: phiên âm và lọc trước khi đọc to
 │   ├── moderation.cjs            # Lời nào bị lọc, lời nào khóa nick
 │   ├── block-list.cjs            # Danh sách nick bị khóa
 │   ├── viewer-voice.cjs          # Chọn giọng nữ, nam theo tên người xem
+│   ├── tts-cache.cjs             # Dọn giọng đã tạo khi quá dung lượng
+│   ├── tiktok-gift-payload.cjs   # Đọc tin quà của TikTok, tính chuỗi quà
 │   ├── thanks.cjs                # Lời cảm ơn quà và tim, tên quà tiếng Việt
 │   ├── announcements.cjs         # Lời với cả phòng: chữ tặng chung và thơ lục bát
 │   ├── audience-keywords.cjs     # Từ khóa nhận ra từng đối tượng và lời tặng riêng
@@ -206,8 +211,10 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── js/calligraphy-queue.js   # Thứ tự lượt và nhịp thời gian
 │   ├── js/calligraphy-layout.js  # Xếp chữ lên tờ giấy
 │   ├── js/calligraphy-stage.js   # Vẽ chữ theo từng nét
+│   ├── js/luck-jar.js            # Hũ lộc cho quà từ 100 xu
 │   ├── js/audio.js, particles.js
 │   └── assets/ong-do/, assets/han/, assets/latin/, assets/nhac/
+├── docs/                         # File Excel danh sách, chính sách TikTok, ảnh minh họa
 ├── scripts/build-strokes.mjs     # Lấy dữ liệu nét cho các chữ Hán trong kho
 ├── scripts/build-latin.mjs       # Dựng nét bút lông cho chữ Latin và ký hiệu
 ├── scripts/build-audiences.mjs   # Đọc file Excel danh sách đối tượng

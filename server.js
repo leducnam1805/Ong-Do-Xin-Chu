@@ -3,7 +3,6 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const cors = require('cors');
 const { WebSocketServer } = require('ws');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent, ControlAction } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
@@ -16,6 +15,7 @@ const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { CommentFiles, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
+const { trimCache } = require('./lib/tts-cache.cjs');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -25,7 +25,10 @@ const HISTORY_FILE = path.join(DATA_DIR, 'live-history.sqlite');
 const COMMENT_DIR = path.join(DATA_DIR, 'binh-luan');
 const BLOCKED_FILE = path.join(DATA_DIR, 'nick-bi-khoa.json');
 
+const TTS_CACHE_MB = Number(process.env.TTS_CACHE_MB) || 1024;
+
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+trimCache(TTS_CACHE_DIR, TTS_CACHE_MB * 1024 * 1024);
 
 // ============================================================================
 // 1. NHỊP CỦA BUỔI CHO CHỮ
@@ -221,14 +224,10 @@ const DEFAULT_STATE = {
   recentWorks: [],
   recentEvents: [],
   settings: {
-    ttsEnabled: true,
     ttsVoice: DEFAULT_VOICE,
     viewerVoiceOn: true,        // tên rõ nữ, nam thì người xem tự nói bình luận
     viewerVoicesOff: [],        // giọng không dùng cho người xem
-    bgMusicEnabled: true,
-    sfxEnabled: true,
-    autoSim: false,
-    autoSimIntervalMs: 9500
+    autoSim: false
   },
   tiktok: {
     connected: false,
@@ -263,9 +262,10 @@ function loadState() {
 let state = loadState();
 
 let saveTimer = null;
+/** Lưu nhiều nhất mỗi 1,2 giây một lần. Không hẹn lại từ đầu khi có việc mới, vì lúc đông thì sẽ không bao giờ tới giờ lưu. */
 function saveState() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
+  saveTimer ??= setTimeout(() => {
+    saveTimer = null;
     const toSave = {
       sessionRoomId: state.sessionRoomId,
       totalPoints: state.totalPoints,
@@ -277,9 +277,14 @@ function saveState() {
       recentWorks: state.recentWorks,
       settings: { ...state.settings, autoSim: false }
     };
-    fs.promises.writeFile(STATE_FILE, JSON.stringify(toSave, null, 2), 'utf8').catch((e) => {
+    try {
+      // Ghi ra file nháp rồi mới thay, để tắt máy giữa chừng không làm hỏng bảng vàng.
+      const draft = `${STATE_FILE}.tmp`;
+      fs.writeFileSync(draft, JSON.stringify(toSave), 'utf8');
+      fs.renameSync(draft, STATE_FILE);
+    } catch (e) {
       console.error('[State] Lỗi lưu file:', e.message);
-    });
+    }
   }, 1200);
 }
 
@@ -1070,7 +1075,7 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
     if (blockList.has({ uniqueId, userId })) return;
     recordScholar(user, uniqueId, avatar, 1);
-    broadcastNotification('ongdo.state', getPublicState());
+    broadcastStateSoon();
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
@@ -1188,6 +1193,7 @@ function disconnectTikTokLive() {
 // ============================================================================
 // 6. AUTO-SIMULATION ENGINE (CHẾ ĐỘ TỰ ĐỘNG GIẢ LẬP ĐÔNG NGƯỜI XEM)
 // ============================================================================
+const SIM_EVERY_MS = 9500;
 let autoSimTimer = null;
 const SIM_VIEWERS = [
   { user: 'Ngọc Anh', uniqueId: 'sim.ngocanh', comment: 'Cầu cho bố mẹ luôn mạnh khỏe' },
@@ -1227,7 +1233,7 @@ function configureAutoSim(enabled) {
   }
   if (state.settings.autoSim) {
     runSingleSimulationStep();
-    autoSimTimer = setInterval(runSingleSimulationStep, state.settings.autoSimIntervalMs || 9500);
+    autoSimTimer = setInterval(runSingleSimulationStep, SIM_EVERY_MS);
   }
 }
 
@@ -1305,7 +1311,6 @@ async function handleRpcCall(method, params = {}) {
 // 8. EXPRESS + WEBSOCKET SERVER
 // ============================================================================
 const app = express();
-app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use('/tts-cache', express.static(TTS_CACHE_DIR, { maxAge: '7d' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -1376,6 +1381,15 @@ function broadcastNotification(method, params) {
       client.send(payload);
     }
   }
+}
+
+/** Người vào phòng tới dồn dập, nên gộp lại mỗi giây báo một lần, để màn hình live khỏi vẽ lại liên tục. */
+let stateTimer = null;
+function broadcastStateSoon() {
+  stateTimer ??= setTimeout(() => {
+    stateTimer = null;
+    broadcastNotification('ongdo.state', getPublicState());
+  }, 1000);
 }
 
 wss.on('connection', (ws) => {

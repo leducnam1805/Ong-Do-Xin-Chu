@@ -24,6 +24,6 @@ jobs:
       - name: Check JavaScript and Python syntax
         run: |
           node --check server.js
-          for file in lib/*.cjs public/js/audio.js public/js/particles.js; do node --check "$file"; done
-          for file in public/js/live.js public/js/calligraphy-*.js; do node --input-type=module --check < "$file"; done
+          for file in lib/*.cjs scripts/*.mjs public/js/audio.js public/js/particles.js; do node --check "$file"; done
+          for file in public/js/live.js public/js/luck-jar.js public/js/calligraphy-*.js; do node --input-type=module --check < "$file"; done
           python3 -m py_compile tts_worker.py

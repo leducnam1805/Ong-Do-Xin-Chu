@@ -10,13 +10,11 @@ const TET_MUSIC_URL = '/assets/nhac/nhac-tet.mp3';
 class InkAudioEngine {
   constructor() {
     this.ctx = null;
-    this.unlocked = false;
     this.sfxEnabled = localStorage.getItem('ongdo_sfx_enabled') !== 'false';
     this.sfxVolume = Math.max(0, Math.min(1, Number(localStorage.getItem('ongdo_sfx_vol') ?? 0.8) || 0));
     this.sfxGain = null;
     this.bgMusicEnabled = true;
     this.ttsEnabled = true;
-    this.ttsVoice = 'huuduc';
 
     // Nhạc nền: mặc định 65%, cho phép chỉnh trực tiếp 0% - 100%
     const savedMusicVol = parseFloat(localStorage.getItem('ongdo_music_vol'));
@@ -31,7 +29,6 @@ class InkAudioEngine {
     this.ttsQueue = [];
     this.ttsPlaying = false;
     this.currentAudio = null;
-    this.onTtsStateChange = null;
   }
 
   ensureContext() {
@@ -63,7 +60,6 @@ class InkAudioEngine {
       this.sfxGain.connect(this.sfxOutput);
     }
     this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? this.sfxVolume : 0, this.ctx.currentTime, 0.025);
-    this.unlocked = true;
     if (this.bgMusicEnabled) {
       this.startMusic();
     }
@@ -280,43 +276,14 @@ class InkAudioEngine {
   // --------------------------------------------------------------------------
   // 3. ZEROTTS VOICE QUEUE & PREFETCHER
   // --------------------------------------------------------------------------
-  enqueueTts(text, options = {}) {
-    const onStart = typeof options.onStart === 'function' ? options.onStart : null;
-    const onEnd = typeof options.onEnd === 'function' ? options.onEnd : null;
-
-    if (!this.ttsEnabled) {
-      if (onStart) onStart();
-      if (onEnd) setTimeout(onEnd, 5500);
-      return;
-    }
-    const clean = String(text || '').trim();
-    if (!clean) {
-      if (onStart) onStart();
-      if (onEnd) setTimeout(onEnd, 5500);
-      return;
-    }
-
-    if (this.ttsQueue.length >= 6) {
-      const dropped = this.ttsQueue.shift();
-      if (dropped?.onStart) dropped.onStart();
-      if (dropped?.onEnd) dropped.onEnd(false);
-    }
-
-    const item = {
-      id: `tts_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      text: clean,
-      voice: (options.voice || this.ttsVoice || 'huuduc').toLowerCase(),
-      url: options.url || null,
-      onStart,
-      onEnd,
-      fetchPromise: null
-    };
-
-    if (!item.url) {
-      item.fetchPromise = this.fetchZeroTtsAudio(item.text, item.voice);
-    }
-
-    this.ttsQueue.push(item);
+  /**
+   * Xếp một câu đã có tiếng vào hàng, phát lần lượt.
+   * @param {(played:boolean) => void} [onEnd] gọi khi phát hết (true), hoặc khi câu bị bỏ (false)
+   */
+  enqueueTts(url, onEnd = () => {}) {
+    if (!this.ttsEnabled || !url) return onEnd(false);
+    if (this.ttsQueue.length >= 6) this.ttsQueue.shift().onEnd(false);
+    this.ttsQueue.push({ url, onEnd });
     this.processTtsQueue();
   }
 
@@ -340,44 +307,12 @@ class InkAudioEngine {
   async processTtsQueue() {
     if (this.ttsPlaying || this.ttsQueue.length === 0) return;
     this.ttsPlaying = true;
-    const item = this.ttsQueue.shift();
-
-    try {
-      let audioUrl = item.url;
-      if (!audioUrl && item.fetchPromise) {
-        const res = await item.fetchPromise;
-        if (res && res.ok && res.url) {
-          audioUrl = res.url;
-        }
-      }
-
-      if (audioUrl) {
-        this.setBgDucking(true);
-        if (this.onTtsStateChange) {
-          this.onTtsStateChange({ speaking: true, synthesizing: false, text: item.text });
-        }
-        if (item.onStart) item.onStart();
-        const played = await this.playWavUrl(audioUrl);
-        if (item.onEnd) item.onEnd(played);
-      } else {
-        if (item.onStart) item.onStart();
-        if (item.onEnd) setTimeout(() => item.onEnd(false), 5500);
-      }
-    } catch (err) {
-      console.warn('[ZeroTTS Playback Warning]', err);
-      if (item.onStart) item.onStart();
-      if (item.onEnd) item.onEnd(false);
-    } finally {
-      this.ttsPlaying = false;
-      if (this.ttsQueue.length === 0) {
-        this.setBgDucking(false);
-        if (this.onTtsStateChange) {
-          this.onTtsStateChange({ speaking: false, synthesizing: false, text: '' });
-        }
-      } else {
-        setTimeout(() => this.processTtsQueue(), 250);
-      }
-    }
+    const { url, onEnd } = this.ttsQueue.shift();
+    this.setBgDucking(true);
+    onEnd(await this.playWavUrl(url));
+    this.ttsPlaying = false;
+    if (this.ttsQueue.length === 0) this.setBgDucking(false);
+    else setTimeout(() => this.processTtsQueue(), 250);
   }
 
   playWavUrl(url) {
