@@ -48,6 +48,33 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+describe('File đối chiếu đã đọc', () => {
+  const FILE_READ = FILE.replace('.csv', '_da-doc.csv');
+  it('mỗi bình luận một dòng: đã đọc hay chưa và vì sao', () => {
+    const room = connect();
+    chat(room, 'Lan', 'xin chữ an', 'An');
+    const lan = history.db.query('SELECT MAX(id) AS id FROM calligraphy').get().id;
+    chat(room, 'Mai', 'Mai', 'Mai');
+    const mai = history.db.query('SELECT MAX(id) AS id FROM calligraphy').get().id;
+    chat(room, 'Tú', 'hello');
+    history.markReading(history.lastCommentId, 'chat');
+    chat(room, 'Hà', 'Hà', 'Hà');
+    history.markVoiced(lan, { comment: 'read', gift: 'late' });
+    history.markVoiced(lan, { comment: 'late' }); // màn hình thứ hai không xóa được kết quả đã đọc
+    history.markVoiced(mai, { comment: 'late', gift: 'read' });
+    files.flush();
+    files.unwritten.add(1);
+    files.flushReadings();
+    const at = '"2027-01-01 00:05:00"';
+    expect(lines(FILE_READ)).toEqual([
+      `${at},"Lan","Lan","xin chữ an","Đã đọc","","An","00:05:00","Chưa đọc: giọng tạo không kịp"`,
+      `${at},"Mai","Mai","Mai","Chưa đọc","Được chữ nhưng giọng tạo không kịp","Mai","","Đã đọc"`,
+      `${at},"Tú","Tú","hello","Không tính","Trò chuyện, không phải lời xin chữ","","",""`,
+      `${at},"Hà","Hà","Hà","Đang chờ","Chưa tới lượt, hoặc màn hình live đóng hay tải lại trước khi tới lượt","Hà","",""`
+    ]);
+  });
+});
+
 describe('File bình luận theo buổi live', () => {
   it('đặt theo năm, tháng, ngày, giờ Việt Nam, và ghi chữ đã cho đúng bình luận', () => {
     const room = connect();

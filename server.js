@@ -8,7 +8,7 @@ const { WebSocketServer } = require('ws');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent, ControlAction } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
 const { LiveHistory, eventTime } = require('./lib/live-history.cjs');
-const { WORKS, GROUP_LABELS, BY_ID, readWish, isRaisingHand, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
+const { WORKS, GROUP_LABELS, BY_ID, readWish, isRaisingHand, isInDistress, soundsLikeAsking, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
 const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs');
 const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
@@ -691,23 +691,35 @@ function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
 
 function parseViewerComment(commentText, user, uniqueId, avatar, { live = false, userId = '', at } = {}) {
   const raw = String(commentText || '').trim();
-  const { distress, moderation, wish, hand, shown: comment } = understandComment(raw);
+  const { blocked, clean, distress, moderation, wish, hand, shown: comment } = understandComment(raw);
+  // Ghi vì sao bình luận này không được đọc. Được lượt thì màn hình live sẽ báo sau.
+  const unread = (reason) => { if (live) liveHistory.markReading(liveHistory.lastCommentId, reason); };
   if (distress) {
     broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: raw.slice(0, 200) });
   }
   if (moderation) {
+    unread('blocked');
     const lock = moderation.action === 'lock';
     if (live && lock) lockViewer({ user, uniqueId, userId, comment: raw, reason: moderation.label, at });
     // Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
     return live ? null : { refused: `${moderation.label}: ${lock ? 'người xem thật sẽ bị khóa nick' : 'chỉ bỏ qua bình luận, không khóa nick'}.` };
   }
-  if (blockList.has({ uniqueId, userId })) return null;
+  if (blockList.has({ uniqueId, userId })) {
+    unread('locked');
+    return null;
+  }
   const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
   if (hand) answerRaisedHand(key, { user, uniqueId, avatar }, now);
-  if (!wish) return null;
+  if (!wish) {
+    unread(distress ? 'distress' : blocked ? 'blocked' : hand ? 'hand' : soundsLikeAsking(clean) ? 'missed' : 'chat');
+    return null;
+  }
 
-  if (now - (commentCooldownMap.get(key) || 0) < 3500) return null;
+  if (now - (commentCooldownMap.get(key) || 0) < 3500) {
+    unread('fast');
+    return null;
+  }
   commentCooldownMap.delete(key);
   commentCooldownMap.set(key, now);
   trimMap(commentCooldownMap, 600);
@@ -723,11 +735,15 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   if (!turn || now - turn.at >= FREE_TURN_MS) {
     return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true });
   }
-  if (wish.distress) return null;
+  if (wish.distress) {
+    unread('distress');
+    return null;
+  }
   if (!turn.started && wantsAnother(turn, wish)) {
     Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, replaces: turn });
     return null;
   }
+  unread(wantsAnother(turn, wish) ? 'another' : 'again');
   remindOfTurn(turn, { user, uniqueId, avatar }, now, wish.greets);
   return null;
 }
@@ -783,6 +799,13 @@ function returnTurn(id) {
   historyRows.delete(id);
   saveState();
   broadcastNotification('ongdo.state', getPublicState());
+  return true;
+}
+
+/** Màn hình live báo câu đọc bình luận hay lời tặng đã phát được chưa. */
+function markTurnVoiced({ id, comment, gift }) {
+  const known = (value) => (['read', 'late', 'error', 'off', 'none'].includes(value) ? value : null);
+  if (historyRows.has(id)) liveHistory.markVoiced(historyRows.get(id), { comment: known(comment), gift: known(gift) });
   return true;
 }
 
@@ -856,7 +879,7 @@ function isNewMessage(data) {
   return true;
 }
 const commentFiles = new CommentFiles(COMMENT_DIR, understandComment, { isLocked: (uniqueId) => blockList.has({ uniqueId }) });
-const liveHistory = new LiveHistory(HISTORY_FILE, { onComment: () => commentFiles.schedule() });
+const liveHistory = new LiveHistory(HISTORY_FILE, { onComment: () => commentFiles.schedule(), onReading: (sessionId) => commentFiles.scheduleReadings(sessionId) });
 commentFiles.start(liveHistory);
 
 async function resolveTikTokUsername(rawInput) {
@@ -1234,6 +1257,8 @@ async function handleRpcCall(method, params = {}) {
       return returnTurn(params.id);
     case 'ongdo.turnWritten':
       return markTurnWritten(params.id);
+    case 'ongdo.turnVoiced':
+      return markTurnVoiced(params);
     case 'ongdo.blockedUsers':
       return blockList.users;
     case 'ongdo.lockUser': {

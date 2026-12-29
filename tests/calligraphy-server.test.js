@@ -145,6 +145,31 @@ describe('Sân chữ trong một buổi live', () => {
     expect(rows).toEqual([{ work: 'Thanh Trúc', comment: 'Thanh trúc', started: 1, written: 1 }]);
   }, 20000);
 
+  it('ghi vì sao từng bình luận chưa được đọc', async () => {
+    const say = (content) => live('CHAT', 'Đối Chiếu', { content });
+    say('hello');
+    say('con');
+    say('xin chữ Lộc');
+    const turn = await waitFor(() => turnsOf('Đối Chiếu')[0]);
+    say('xin chữ Phúc');
+    await Bun.sleep(3600);
+    say('xin chữ My'); // đổi chữ khi chưa tới lượt
+    await Bun.sleep(3600);
+    await rpc('ongdo.turnStarted', { id: turn.id });
+    say('xin chữ My');
+    await Bun.sleep(3600);
+    say('xin chữ Tú');
+    await Bun.sleep(100);
+    await rpc('ongdo.turnVoiced', { id: turn.id, comment: 'read' });
+    await rpc('ongdo.turnVoiced', { id: turn.id, gift: 'bậy' });
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query("SELECT comment, reading FROM events WHERE nickname = 'Đối Chiếu' ORDER BY id").all();
+    db.close();
+    expect(rows.map(({ comment, reading }) => [comment, reading])).toEqual([
+      ['hello', 'chat'], ['con', 'hand'], ['xin chữ Lộc', 'replaced'], ['xin chữ Phúc', 'fast'], ['xin chữ My', 'read'], ['xin chữ My', 'again'], ['xin chữ Tú', 'another']
+    ]);
+  }, 20000);
+
   it('hàng đầy thì trả lại lượt: khách xin lại được ngay, không tính là đã cho chữ', async () => {
     const before = (await rpc('ongdo.getState')).result;
     live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });

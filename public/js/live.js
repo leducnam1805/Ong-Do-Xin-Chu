@@ -208,14 +208,18 @@ function resetEasel(event) {
   $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
 }
 
-/** Đọc lời tặng. Trả về khi đọc xong, hoặc sau một khoảng vừa đủ để đọc bằng mắt. */
+/**
+ * Đọc một câu. Xong khi đọc hết, hoặc sau một khoảng vừa đủ để đọc bằng mắt.
+ * Trả về read (đã đọc), late (giọng không kịp), error (lỗi giọng) hay off (đang tắt).
+ */
 async function speak(event, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_WAIT_MS) {
-  if (!audio.ttsEnabled) return wait(readingMs);
+  const silent = (reason) => wait(readingMs).then(() => reason);
+  if (!audio.ttsEnabled) return silent('off');
   const voice = await Promise.race([prepared, wait(voiceWaitMs)]);
-  if (!voice?.url) return wait(readingMs);
+  if (!voice?.url) return silent(voice ? 'error' : 'late');
   return Promise.race([
-    new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd })),
-    wait(readingMs + MAX_SPEECH_WAIT_MS)
+    new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd: (played) => onEnd(played === false ? 'error' : 'read') })),
+    wait(readingMs + MAX_SPEECH_WAIT_MS).then(() => 'read')
   ]);
 }
 
@@ -266,12 +270,16 @@ async function perform(event) {
     : event.ttsReply ? `${event.ttsReply} Để lão mài mực, tặng ${event.user} một chữ.`
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
   // Lời với cả phòng có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
+  const report = (heard) => { if (personal && !event.practice) callRpc('ongdo.turnVoiced', { id: event.id, ...heard }); };
   const sayOpening = async () => {
-    if (event.ttsIntro) await speak(event, event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000);
-    if (event.ttsAsk) await speak(event, event.ttsAsk, askReady, 3000);
+    let comment = 'none';
+    if (event.ttsIntro) comment = await speak(event, event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000);
+    if (event.ttsAsk) comment = await speak(event, event.ttsAsk, askReady, 3000);
+    report({ comment });
     if (event.ttsReply) await speak(event, event.ttsReply, replyReady, 1500);
   };
   const introduced = event.ttsIntro || event.ttsAsk || event.ttsReply ? sayOpening() : null;
+  if (!introduced) report({ comment: 'none' });
 
   await until(plan.prepare);
   visitor.classList.add('bowing');
@@ -306,7 +314,8 @@ async function perform(event) {
     if (event.tier >= 3) particles.spawnPetalRain();
   }
   await introduced;
-  await speak(event, event.ttsText, giftReady, plan.hang - plan.give, introduced ? 12000 : undefined);
+  const gift = await speak(event, event.ttsText, giftReady, plan.hang - plan.give, introduced ? 12000 : undefined);
+  report({ gift });
 
   await until(plan.hang);
   if (event.work) {

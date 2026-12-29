@@ -146,6 +146,10 @@ Mỗi buổi live có một file mở được bằng Excel, đặt theo giờ V
 
 Muốn cải thiện live thì lọc cột **Live hiểu** lấy `Không rõ xin chữ gì` và `Bỏ qua, có vẻ đang xin`, rồi thêm từ khóa trong `lib/calligraphy.cjs` hoặc `lib/audience-keywords.cjs`.
 
+### File đối chiếu đã đọc (`..._da-doc.csv`)
+
+Nằm cạnh file bình luận của cùng buổi. Mỗi bình luận một dòng: **Kết quả** là `Đã đọc`, `Chưa đọc`, `Đang chờ` hay `Không tính`, kèm **Nguyên nhân**, giờ đọc và lời tặng chữ có được đọc không. Kết quả do màn hình live báo về, nên "Đã đọc" là câu đó đã phát hết. File được viết lại mỗi 10 giây khi có thay đổi. Buổi live trước khi có tính năng này thì không có file.
+
 Đang live mà mở file bằng Excel thì file bị khóa; đóng Excel lại, server tự ghi bù những dòng còn thiếu. File có tên người xem nên nằm trong `data/`, không lên git.
 
 ## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)
