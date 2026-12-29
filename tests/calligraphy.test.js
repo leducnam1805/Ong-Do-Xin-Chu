@@ -117,7 +117,7 @@ describe('hiểu bình luận', () => {
 
   it('chỉ gõ tên người cũng là xin chữ, câu chuyện trò và lời gọi nhau thì không', () => {
     const asked = {
-      'My': ['My', '美'], 'my đi ông': ['My', '美'], 'xin chữ My': ['My', '美'], 'chinh đi ạ': ['Chinh', ''], 'xin chữ Chinh': ['Chinh', ''], 'Thoa': ['Thoa', ''],
+      'My': ['My', '湄'], 'my đi ông': ['My', '湄'], 'xin chữ My': ['My', '湄'], 'chinh đi ạ': ['Chinh', ''], 'xin chữ Chinh': ['Chinh', ''], 'Thoa': ['Thoa', ''],
       'Thanh trúc': ['Thanh Trúc', '清竹'], 'Thuý': ['Thúy', '翠'], 'kim an': ['Kim An', '金安'], 'Kim Duyện': ['Kim Duyện', ''], 'Vy Vy': ['Vy Vy', ''],
       'Hồ Thị Kim ánh': ['Hồ Thị Kim Ánh', ''], 'chữ ngọc đi thầy ạ': ['Ngọc', '玉'], 'Cháu tên Thanh': ['Thanh', '清'], 'tên thức': ['Thức', ''],
       'Con khánh ly ạ': ['Khánh Ly', '慶璃'], 'Cát Lam đc kh ạ': ['Cát Lam', '吉藍']
@@ -149,10 +149,10 @@ describe('hiểu bình luận', () => {
 
   it('đọc đúng những câu hụt trong buổi live 28/12', () => {
     const asked = {
-      'cho con xin chữ MY, con cảm ơn': ['My', '美'], 'Con xin chữ bình an , mạnh khoẻ ạ': ['Bình An', '平安'], 'Hữu duyên tặng chữ con ạ': ['Hữu Duyên', '友緣'],
+      'cho con xin chữ MY, con cảm ơn': ['My', '湄'], 'Con xin chữ bình an , mạnh khoẻ ạ': ['Bình An', '平安'], 'Hữu duyên tặng chữ con ạ': ['Hữu Duyên', '友緣'],
       'cho con xin chữ Diễm ạ,ông ơi trả lời con đi': ['Diễm', '艷'], 'xin chữ khánh ly vs bích hà': ['Khánh Ly', ''], 'xin chữ Phúc, Lộc, Thọ': ['Phúc Lộc Thọ', '福祿壽'],
       '福禄寿': ['Phúc Lộc Thọ', '福祿壽'], '万事如意': ['Vạn Sự Như Ý', '萬事如意'], '玉明 tên con': ['Ngọc Minh', '玉明'], 'Nhungg': ['Nhung', '絨'], 'Ngaan': ['Ngân', '銀'],
-      'Xin chứ My': ['My', '美'], 'dân thúy': ['Dân Thúy', ''], 'lộc đc k ạ': ['Lộc', '祿'], 'tốt': ['Tốt', ''], 'giỏi': ['Giỏi', '']
+      'Xin chứ My': ['My', '湄'], 'dân thúy': ['Dân Thúy', ''], 'lộc đc k ạ': ['Lộc', '祿'], 'tốt': ['Tốt', ''], 'giỏi': ['Giỏi', '']
     };
     for (const [comment, [name, han]] of Object.entries(asked)) {
       expect({ comment, ...readWish(comment)?.work }).toMatchObject({ comment, name, han });
