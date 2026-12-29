@@ -131,6 +131,14 @@ def read_pace(value) -> float:
     return round(min(1.1, max(0.8, float(value or DEFAULT_PACE))), 2)
 
 
+def mark_used(path: Path) -> None:
+    """Câu vừa dùng lại thì coi như mới, để lib/tts-cache.cjs xóa những câu lâu không đọc trước."""
+    try:
+        os.utime(path)
+    except OSError:
+        pass
+
+
 def main() -> None:
     t0 = time.time()
     model_src = resolve_model_source()
@@ -182,6 +190,7 @@ def main() -> None:
             out_path = CACHE_DIR / out_name
 
             if out_path.is_file() and out_path.stat().st_size > 200:
+                mark_used(out_path)
                 emit({
                     "type": "result",
                     "id": req_id,

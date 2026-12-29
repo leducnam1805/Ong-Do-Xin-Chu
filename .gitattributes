@@ -1,0 +1,4 @@
+# Kho luôn giữ LF; Git trên Windows tự đổi nếu cần.
+* text=auto
+# Excel cần CRLF, giữ nguyên từng byte.
+*.csv -text

@@ -18,6 +18,7 @@ const alerts = [];
 const gifts = [];
 const heard = [];
 const askedBack = [];
+const states = [];
 
 const rpc = async (method, params = {}) => {
   const res = await fetch(`http://localhost:${port}/rpc`, {
@@ -64,6 +65,7 @@ beforeAll(async () => {
     if (method === 'ongdo.attention') alerts.push(params);
     if (method === 'ongdo.giftReceived') gifts.push(params);
     if (method === 'ongdo.heard') heard.push(params);
+    if (method === 'ongdo.state') states.push(params);
     if (method === 'ongdo.askBack') askedBack.push(params);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
@@ -191,6 +193,22 @@ describe('Sân chữ trong một buổi live', () => {
     db.close();
     expect(rows).toEqual([{ work: 'Lộc' }]);
   }, 20000);
+
+  it('đông người, sự kiện tới liên tục thì bảng vàng vẫn được lưu, và cả loạt người vào phòng chỉ báo một lần', async () => {
+    const file = path.join(dir, 'session-state.json');
+    await Bun.sleep(1300); // chờ lần lưu của phép thử trước
+    rmSync(file, { force: true });
+    states.length = 0;
+    for (let i = 0; i < 20; i++) {
+      live('MEMBER', `Vào Phòng ${i}`, {});
+      live('FOLLOW', 'Đông Vui', {});
+      await Bun.sleep(100);
+    }
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    expect(saved.scholars['Đông Vui'].points).toBeGreaterThan(0);
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.length).toBeLessThanOrEqual(3);
+  }, 10000);
 
   it('viết chữ lập trình còn nguyên ký hiệu', async () => {
     live('CHAT', 'Kiệt', { content: 'Em code C++, xin chữ [ ]( )' });
