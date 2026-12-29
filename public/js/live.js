@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const IDLE_PRACTICE_MS = 40000;
 const MAX_SPEECH_WAIT_MS = 9000;
 const MAX_VOICE_WAIT_MS = 8000; // máy yếu cần chừng 1 giây để tạo 1 giây tiếng
-const INVITE = 'Mời các vị xin chữ. Bình luận điều mình mong, lão viết tặng.';
+const INVITE = 'Mời các vị xin chữ. Gõ tên hoặc chữ mình muốn, lão viết tặng.';
 
 if (new URLSearchParams(location.search).get('obs') === '1') document.body.classList.add('obs-mode');
 
@@ -161,6 +161,7 @@ function describe(event) {
   switch (event.type) {
     case 'calligraphy':
       return `${event.user} được chữ ${event.work.name}${event.coins ? ` (${event.giftName || 'quà'}, ${event.coins} xu)` : ''}`;
+    case 'changeWork': return `${event.user} đổi sang chữ ${event.work.name}`;
     case 'grindInk': return `${event.user} mài mực ${event.count} vòng`;
     case 'beatDrum': return `${event.user} gióng trống`;
     case 'announce': return event.title;
@@ -181,6 +182,7 @@ function renderVoices(tts, settings) {
 // 3. DIỄN MỘT LƯỢT XIN CHỮ
 // ---------------------------------------------------------------------------
 let performing = false;
+let current = null; // lượt đang diễn
 let idleTimer = 0;
 let bannerTimer = 0;
 
@@ -319,6 +321,8 @@ async function runQueue() {
   clearTimeout(idleTimer);
   for (let event = queue.next(); event; event = queue.next()) {
     renderQueue();
+    current = event;
+    if (event.type === 'calligraphy' && !event.practice) callRpc('ongdo.turnStarted', { id: event.id });
     try {
       await perform(event);
     } catch (err) {
@@ -329,14 +333,24 @@ async function runQueue() {
     }
   }
   performing = false;
+  current = null;
   $('speechText').textContent = INVITE;
   scheduleIdlePractice();
 }
 
 function enqueue(event) {
-  queue.add(event);
+  const added = queue.add(event);
+  // Tới lượt ngay thì khỏi báo. Người tặng quà đã có thẻ quà.
+  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, 'Lão nghe rồi');
   renderQueue();
   runQueue();
+}
+
+/** Người xem đổi chữ khi chưa tới lượt. Lỡ đã viết rồi thì thôi. */
+function changeWork(event) {
+  if (!queue.change(event.replaces, event)) return;
+  showHeard({ ...event, id: event.replaces }, 'Lão đổi rồi');
+  renderQueue();
 }
 
 // Vắng khách thì ông đồ tự luyện một chữ và giảng nghĩa. Không gắn tên người xem nào.
@@ -361,6 +375,7 @@ function scheduleIdlePractice() {
 
 // Thẻ báo hiện ngay khi có quà, tim hay lượt theo dõi, không đợi tới lượt viết chữ.
 const MAX_CARDS = 3;
+const isHeard = (key) => key.startsWith('heard.');
 const cards = new Map(); // khóa -> { node, timer }
 
 /** Trang đang bị che (người trực đứng ở trang quản trị) thì giữ thẻ tới khi trang hiện lại. */
@@ -381,7 +396,9 @@ function showCard(key, { user, avatar, icon, text, note = '', tier = 0, ms = 500
     card = { node: el('div'), timer: 0 };
     cards.set(key, card);
     $('cards').append(card.node);
-    for (const [old, { node, timer }] of [...cards].slice(0, -MAX_CARDS)) {
+    // Chật chỗ thì bỏ thẻ cũ nhất, thẻ "lão nghe rồi" nhường thẻ quà.
+    const crowd = [...cards].slice(0, -1).sort(([a], [b]) => isHeard(b) - isHeard(a));
+    for (const [old, { node, timer }] of crowd.slice(0, Math.max(0, cards.size - MAX_CARDS))) {
       clearTimeout(timer);
       node.remove();
       cards.delete(old);
@@ -395,6 +412,24 @@ function showCard(key, { user, avatar, icon, text, note = '', tier = 0, ms = 500
   words.append(el('b', '', user), el('span', '', text));
   card.node.replaceChildren(face, words, ...(note ? [el('span', 'card-note', note)] : []));
   keepCard(key, ms);
+}
+
+/** Báo người xem biết ông đồ đã nghe, sẽ viết chữ gì và còn mấy người trước họ. */
+function showHeard({ id, user, avatar, work }, opening) {
+  const ahead = queue.ahead(id);
+  if (ahead < 0) return;
+  const before = ahead + (current && current.type === 'calligraphy' && !current.practice ? 1 : 0);
+  showCard(`heard.${id}`, {
+    user, avatar, text: `${opening}, chữ ${work.name}. ${before ? `Còn ${before} người nữa tới lượt.` : 'Sắp tới lượt rồi.'}`, ms: 6000
+  });
+}
+
+/** Người đã có lượt lại xin tiếp: nhắc họ đang ở đâu, thay vì im lặng. */
+function answerRepeat({ id, user, avatar, work, started, minutesLeft }) {
+  if (queue.ahead(id) >= 0) return showHeard({ id, user, avatar, work: { name: work } }, 'Lão nhớ rồi');
+  if (!started) return;
+  const text = current?.id === id ? `Lão đang viết chữ ${work} tặng đây.` : `Lão đã tặng chữ ${work}. Xin chữ khác sau ${minutesLeft} phút nữa nhé.`;
+  showCard(`heard.${id}`, { user, avatar, text, ms: 6000 });
 }
 
 // Tim của cả phòng dồn vào một thẻ, số tăng dần chừng nào còn người thả.
@@ -427,6 +462,9 @@ function handleEvent(event) {
     case 'announce':
     case 'thanks':
       enqueue(event);
+      break;
+    case 'changeWork':
+      changeWork(event);
       break;
     case 'grindInk':
       audio.playInkGrind(0.35);
@@ -474,6 +512,8 @@ function connect() {
       handleEvent(params.event);
     } else if (method === 'ongdo.giftReceived') {
       showGift(params);
+    } else if (method === 'ongdo.heard') {
+      answerRepeat(params);
     } else if (method === 'ongdo.viewerCount') {
       const label = $('liveStatusText');
       label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);

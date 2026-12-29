@@ -30,6 +30,19 @@ describe('hàng chờ xin chữ', () => {
     expect(queue.length).toBe(61);
   });
 
+  it('đổi chữ của lượt đang chờ mà giữ nguyên chỗ, và đếm đúng số người trước', () => {
+    const queue = new TurnQueue();
+    for (const user of ['a', 'b', 'c']) queue.add({ ...free(user), id: user, points: 10 });
+    queue.add({ type: 'announce', user: 'Cả Nhà' });
+    queue.add({ ...gift('quà', 2), id: 'quà' });
+    expect(queue.ahead('b')).toBe(2);
+    expect(queue.change('b', { type: 'changeWork', id: 'moi', user: 'b', tier: 0, points: 0, work: { id: 'my', size: 1 } })).toBe(true);
+    expect(queue.free[1]).toMatchObject({ id: 'b', type: 'calligraphy', points: 10, work: { id: 'my' } });
+    expect(queue.change('quà', free('quà'))).toBe(false);
+    expect(queue.ahead('không có')).toBe(-1);
+    expect(drain(queue)).toEqual(['Cả Nhà', 'quà', 'a', 'b', 'c']);
+  });
+
   it('lời với cả phòng đi trước quà và không tính là người chờ', () => {
     const queue = new TurnQueue();
     queue.add(gift('lon', 4));
