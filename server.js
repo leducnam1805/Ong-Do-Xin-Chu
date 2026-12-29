@@ -8,12 +8,12 @@ const { WebSocketServer } = require('ws');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent, ControlAction } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
 const { LiveHistory, eventTime } = require('./lib/live-history.cjs');
-const { WORKS, GROUP_LABELS, BY_ID, readWish, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
+const { WORKS, GROUP_LABELS, BY_ID, readWish, isRaisingHand, isInDistress, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
 const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs');
 const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
-const { giftLabel, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
+const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { CommentFiles } = require('./lib/comment-files.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 
@@ -54,6 +54,7 @@ class ZeroTTSManager {
     this.model = 'zeroweight-ai/ZeroTTS';
     this.pending = new Map();
     this.inflight = new Map();
+    this.finished = new Map(); // câu đã tạo giọng -> kết quả của worker
     this.reqCounter = 0;
     this.buffer = '';
     if (process.env.DISABLE_ZEROTTS_WORKER === '1') {
@@ -174,6 +175,9 @@ class ZeroTTSManager {
     if (this.inflight.has(dedupKey)) {
       return this.inflight.get(dedupKey);
     }
+    // Worker làm từng câu một, nên câu đã có sẵn mà hỏi lại worker thì phải đợi câu đang tạo dở.
+    const finished = this.finished.get(dedupKey);
+    if (finished && fs.existsSync(path.join(TTS_CACHE_DIR, finished.file))) return Promise.resolve(finished);
 
     const promise = new Promise((resolve) => {
       if (!this.proc || !this.ready) {
@@ -188,6 +192,12 @@ class ZeroTTSManager {
       this.pending.set(id, { resolve, timer });
       const payload = JSON.stringify({ id, text: cleanText, voice, pace }) + '\n';
       this.proc.stdin.write(payload);
+    }).then((result) => {
+      if (result.ok && result.file) {
+        this.finished.set(dedupKey, result);
+        trimMap(this.finished, 2000);
+      }
+      return result;
     }).finally(() => {
       this.inflight.delete(dedupKey);
     });
@@ -408,6 +418,8 @@ function getPublicState() {
 // 4. CÁC VIỆC DIỄN RA TRONG SÂN CHỮ
 // ============================================================================
 const freeTurns = new Map();    // người xem -> lượt miễn phí gần nhất: { at, id, wish, work, historyId, started }
+const historyRows = new Map();  // mã lượt -> dòng trong lịch sử, để ghi giờ viết
+const askedBack = new Map();    // người xem -> lúc ông đồ hỏi lại gần nhất
 const lastWishes = new Map();   // người xem -> điều mong gần nhất, dùng khi họ tặng quà
 let lastCommunalWorkAt = 0;
 const announceTurns = new Map(); // loại lời với cả phòng -> lượt kế tiếp, để chữ và thơ đổi luân phiên
@@ -533,6 +545,7 @@ const Rituals = {
       // Viết xong thì ông đồ đọc lời tặng.
       ttsIntro: composeIntro(),
       ttsAsk: ask,
+      ttsReply: wish?.greets && !params.remembered ? replyToGreeting() : '', // đáp ngay sau lời chúc
       ttsAskVoice: ask ? askVoice : '',
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
@@ -545,11 +558,15 @@ const Rituals = {
       };
       if (historyId) liveHistory.changeCalligraphy(historyId, given);
       else historyId = liveHistory.recordCalligraphy(given);
+      if (historyId && !replaces) {
+        historyRows.set(result.event.id, historyId);
+        trimMap(historyRows, 2000);
+      }
     }
     if (params.free) {
       const key = userKey(sanitizeUserName(params.user), params.uniqueId);
       freeTurns.delete(key);
-      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, historyId, started: false });
+      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, started: false });
       trimMap(freeTurns, 5000);
     }
     return result;
@@ -623,6 +640,7 @@ const Rituals = {
     const { settings, tiktok } = state;
     state = { ...structuredClone(DEFAULT_STATE), settings, tiktok, sessionRoomId: roomId };
     freeTurns.clear();
+    askedBack.clear();
     lastWishes.clear();
     lastCommunalWorkAt = 0;
     resetLikeThanks();
@@ -657,7 +675,7 @@ function understandComment(raw) {
   if (isBlockedSpamOrToxic(raw)) return { blocked: true, distress, moderation: distress ? null : moderate(raw), wish: null };
   const clean = sanitizeWishText(raw);
   const wish = readWish(clean, raw);
-  return { clean, distress, wish, shown: wish ? presentWish(raw, wish) : '' };
+  return { clean, distress, wish, hand: !wish && !distress && isRaisingHand(clean), shown: wish ? presentWish(raw, wish) : '' };
 }
 
 /** Khóa người vừa nhập lời vi phạm. Chủ kênh thì không, để khỏi tự khóa mình khi thử. */
@@ -673,7 +691,7 @@ function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
 
 function parseViewerComment(commentText, user, uniqueId, avatar, { live = false, userId = '', at } = {}) {
   const raw = String(commentText || '').trim();
-  const { distress, moderation, wish, shown: comment } = understandComment(raw);
+  const { distress, moderation, wish, hand, shown: comment } = understandComment(raw);
   if (distress) {
     broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: raw.slice(0, 200) });
   }
@@ -684,17 +702,21 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
     return live ? null : { refused: `${moderation.label}: ${lock ? 'người xem thật sẽ bị khóa nick' : 'chỉ bỏ qua bình luận, không khóa nick'}.` };
   }
   if (blockList.has({ uniqueId, userId })) return null;
-  if (!wish) return null;
-
   const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
+  if (hand) answerRaisedHand(key, { user, uniqueId, avatar }, now);
+  if (!wish) return null;
+
   if (now - (commentCooldownMap.get(key) || 0) < 3500) return null;
   commentCooldownMap.delete(key);
   commentCooldownMap.set(key, now);
   trimMap(commentCooldownMap, 600);
 
-  lastWishes.delete(key);
-  lastWishes.set(key, { wish, comment });
+  // Lời chúc ông đồ không thay chữ mà họ đã xin trước đó.
+  if (!(wish.greets && !wish.work && lastWishes.has(key))) {
+    lastWishes.delete(key);
+    lastWishes.set(key, { wish, comment });
+  }
   trimMap(lastWishes, 2000);
 
   const turn = freeTurns.get(key);
@@ -706,17 +728,32 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
     Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, replaces: turn });
     return null;
   }
-  // Không thêm lượt, nhưng báo cho người xem biết ông đồ đã nghe. Màn hình live biết còn mấy người trước họ.
+  remindOfTurn(turn, { user, uniqueId, avatar }, now, wish.greets);
+  return null;
+}
+
+/** Không thêm lượt, nhưng báo cho người xem biết ông đồ đã nghe. Màn hình live biết còn mấy người trước họ. */
+function remindOfTurn(turn, { user, uniqueId, avatar }, now, greets = false) {
   broadcastNotification('ongdo.heard', {
     id: turn.id, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', work: turn.work.name,
-    started: turn.started, minutesLeft: Math.ceil((turn.at + FREE_TURN_MS - now) / 60000)
+    greets, started: turn.started, minutesLeft: Math.ceil((turn.at + FREE_TURN_MS - now) / 60000)
   });
-  return null;
+}
+
+/** Người chỉ gõ "con", "em": đang có lượt thì nhắc, chưa có thì hỏi muốn chữ gì. Mỗi người nhiều nhất một lần mỗi phút. */
+function answerRaisedHand(key, viewer, now) {
+  if (now - (askedBack.get(key) || 0) < 60000) return;
+  askedBack.delete(key);
+  askedBack.set(key, now);
+  trimMap(askedBack, 600);
+  const turn = freeTurns.get(key);
+  if (turn && now - turn.at < FREE_TURN_MS) remindOfTurn(turn, viewer, now);
+  else broadcastNotification('ongdo.askBack', { user: sanitizeUserName(viewer.user || viewer.uniqueId), avatar: viewer.avatar || '' });
 }
 
 /** Điều vừa nói có khác lượt đang chờ không. "Xin chữ" trống không đổi gì; điều mong cùng nhóm thì giữ chữ đã chọn. */
 function wantsAnother(turn, wish) {
-  if (wish.kind === 'ask' || turn.wish.distress) return false;
+  if (wish.kind === 'ask' || turn.wish.distress || (wish.greets && !wish.work)) return false;
   if (wish.work) return wish.work.id !== turn.work.id;
   return wish.group !== turn.wish.group;
 }
@@ -724,6 +761,34 @@ function wantsAnother(turn, wish) {
 /** Màn hình live báo đã bắt đầu viết một lượt: từ lúc này không đổi chữ được nữa. */
 function markTurnStarted(id) {
   for (const turn of freeTurns.values()) if (turn.id === id) turn.started = true;
+  if (historyRows.has(id)) liveHistory.markStarted(historyRows.get(id));
+  return true;
+}
+
+/** Màn hình live báo hàng đã đầy nên không nhận lượt này: trả lại lượt, để lát nữa họ xin lại được. */
+function returnTurn(id) {
+  const found = [...freeTurns].find(([, turn]) => turn.id === id && !turn.started);
+  if (!found) return false;
+  const [key, turn] = found;
+  freeTurns.delete(key);
+  state.worksGiven -= 1;
+  state.recentWorks = state.recentWorks.filter((item) => item !== turn.recent);
+  const scholar = state.scholars[key];
+  if (scholar) {
+    scholar.works = scholar.works.filter((work) => work !== turn.work.id);
+    scholar.points -= turn.points;
+    state.totalPoints -= turn.points;
+  }
+  if (turn.historyId) liveHistory.removeCalligraphy(turn.historyId);
+  historyRows.delete(id);
+  saveState();
+  broadcastNotification('ongdo.state', getPublicState());
+  return true;
+}
+
+/** Màn hình live báo đã viết xong nét cuối. */
+function markTurnWritten(id) {
+  if (historyRows.has(id)) liveHistory.markWritten(historyRows.get(id));
   return true;
 }
 
@@ -1165,6 +1230,10 @@ async function handleRpcCall(method, params = {}) {
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
     case 'ongdo.turnStarted':
       return markTurnStarted(params.id);
+    case 'ongdo.queueFull':
+      return returnTurn(params.id);
+    case 'ongdo.turnWritten':
+      return markTurnWritten(params.id);
     case 'ongdo.blockedUsers':
       return blockList.users;
     case 'ongdo.lockUser': {

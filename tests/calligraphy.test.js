@@ -4,7 +4,7 @@ import calligraphy from '../lib/calligraphy.cjs';
 import keywords from '../lib/audience-keywords.cjs';
 import { layoutWork } from '../public/js/calligraphy-layout.js';
 
-const { WORKS, GROUPS, BY_ID, readWish, paperTier, pickWork, composeSpeech, pickBlessing, isInDistress, AUDIENCES, CODE_WORKS } = calligraphy;
+const { WORKS, GROUPS, BY_ID, readWish, isRaisingHand, paperTier, pickWork, composeSpeech, pickBlessing, isInDistress, AUDIENCES, CODE_WORKS } = calligraphy;
 const load = (kind) => JSON.parse(readFileSync(new URL(`../public/assets/${kind}/strokes.json`, import.meta.url), 'utf8'));
 const strokes = load('han');
 const latin = load('latin');
@@ -109,7 +109,7 @@ describe('hiểu bình luận', () => {
   it('chỉ gõ đúng một chữ trong kho thì được chữ đó, câu chuyện trò thì không', () => {
     const asked = { 'thuận': 'thuan', 'Phúc': 'phuc', 'an': 'an', 'học': 'hoc', 'phúc ạ': 'phuc', 'loc': 'loc', 'dạ Nhẫn đi ông': 'nhan' };
     for (const [comment, id] of Object.entries(asked)) expect(readWish(comment)?.work?.id).toBe(id);
-    for (const comment of ['em', 'tốt', 'anh', 'an cơm chưa', 'tin nhắn', 'chào thầy', 'ông ơi', 'cảm ơn ông', 'ông viết chữ đẹp quá']) {
+    for (const comment of ['em', 'tốt quá', 'yêu ông', 'không có tiền', 'anh', 'an cơm chưa', 'tin nhắn', 'chào thầy', 'ông ơi', 'cảm ơn ông', 'ông viết chữ đẹp quá']) {
       expect(readWish(comment)).toBeNull();
     }
     for (const comment of ['thì đỗ', 'thi giỏi']) expect(readWish(comment)).toMatchObject({ group: 'exam' });
@@ -145,6 +145,61 @@ describe('hiểu bình luận', () => {
     }
     // Quà lớn không đổi chữ người ta đã chọn sang chữ khác.
     for (const tier of [1, 2, 3, 4]) expect(pickWork(readWish('xin chữ Tú'), tier).name).toBe('Tú');
+  });
+
+  it('đọc đúng những câu hụt trong buổi live 28/12', () => {
+    const asked = {
+      'cho con xin chữ MY, con cảm ơn': ['My', '美'], 'Con xin chữ bình an , mạnh khoẻ ạ': ['Bình An', '平安'], 'Hữu duyên tặng chữ con ạ': ['Hữu Duyên', '友緣'],
+      'cho con xin chữ Diễm ạ,ông ơi trả lời con đi': ['Diễm', '艷'], 'xin chữ khánh ly vs bích hà': ['Khánh Ly', ''], 'xin chữ Phúc, Lộc, Thọ': ['Phúc Lộc Thọ', '福祿壽'],
+      '福禄寿': ['Phúc Lộc Thọ', '福祿壽'], '万事如意': ['Vạn Sự Như Ý', '萬事如意'], '玉明 tên con': ['Ngọc Minh', '玉明'], 'Nhungg': ['Nhung', '絨'], 'Ngaan': ['Ngân', '銀'],
+      'Xin chứ My': ['My', '美'], 'dân thúy': ['Dân Thúy', ''], 'lộc đc k ạ': ['Lộc', '祿'], 'tốt': ['Tốt', ''], 'giỏi': ['Giỏi', '']
+    };
+    for (const [comment, [name, han]] of Object.entries(asked)) {
+      expect({ comment, ...readWish(comment)?.work }).toMatchObject({ comment, name, han });
+    }
+    for (const [comment, group] of [['Tiền vào như nước', 'work'], ['điểm 10', 'exam'], ['Vạn sự', 'peace']]) expect(readWish(comment)).toMatchObject({ kind: 'wish', group });
+    for (const comment of ['Xin chữ Xin chữ', 'cin chữ', 'con xin viết ạ', 'xin chư']) expect(readWish(comment)).toMatchObject({ kind: 'ask' });
+    for (const comment of ['你好', 'xin chứ sao', 'hellooo']) expect(readWish(comment)).toBeNull();
+  });
+
+  it('đọc đúng những tên hụt trong buổi live 29/12', () => {
+    const asked = {
+      'kim em': 'Kim Em', 'kim em ạ': 'Kim Em', 'hằng ny': 'Hằng Ny', 'kiên binh': 'Kiên Binh', 'kiên binh aa': 'Kiên Binh', 'kiên binh ậ': 'Kiên Binh', 'chữ kiên binh ahaa': 'Kiên Binh',
+      'Binh': 'Binh', 'Ben': 'Ben', 'Vt lại chữ linh ddi ạ': 'Linh', 'Hạnh phục ạ': 'Hạnh Phúc'
+    };
+    for (const [comment, name] of Object.entries(asked)) expect({ comment, name: readWish(comment)?.work?.name }).toEqual({ comment, name });
+    expect(readWish('Xin 10 điểm')).toMatchObject({ kind: 'wish', group: 'exam' });
+    for (const comment of ['anh em', 'thương em', 'yêu em', 'chị em', 'binh sĩ', 'viết lại đi', 'kim em coi trời']) expect({ comment, wish: readWish(comment) }).toEqual({ comment, wish: null });
+  });
+
+  it('gõ hụt chữ "chữ" thì vẫn là xin chữ, không viết ra "Chứ"', () => {
+    for (const comment of ['xin chứ', 'xin chử', 'xin chư', 'Xin chữ chứ', 'xin chữ chữ', 'xin chuwx', 'cho con xin chứ ạ', 'cho em xin chữ chứ ông ơi', 'xin ông chứ', 'viết cho con chứ ạ', 'xin một chứ', 'xinchữ', 'xin chu chu']) {
+      expect({ comment, ...readWish(comment) }).toMatchObject({ comment, kind: 'ask', work: null });
+    }
+    for (const comment of ['xin chứ sao', 'xin chưa', 'con xin chưa được', 'chứ']) expect(readWish(comment)).toBeNull();
+    for (const comment of ['xin chứ Lộc', 'xin chữ chứ Lộc', 'xin chuwx Lộc']) expect(readWish(comment)?.work?.name).toBe('Lộc');
+  });
+
+  it('chúc ông đồ thì được cảm ơn và được chữ, chúc người khác thì không nhầm', () => {
+    for (const comment of ['Con chúc ông mạnh khỏe', 'con chuc ong manh khoe', 'chúc lão hạnh phúc', 'chúc thầy vui vẻ ạ', 'Chúc ông đồ năm mới an khang', 'chúc ông luôn trẻ',
+      'mong ông luôn khỏe', 'ông giữ gìn sức khỏe nhé', 'chúc mừng năm mới thầy ạ', 'chúc ông mau hết bệnh']) {
+      const wish = readWish(comment);
+      expect({ comment, greets: wish?.greets }).toEqual({ comment, greets: true });
+      expect(pickWork(wish, 0).name).toBeTruthy();
+    }
+    expect(pickWork(readWish('Con chúc ông mạnh khỏe'), 0).name).toBe('Thọ');
+    expect(readWish('chúc ông mạnh khỏe, cho con xin chữ My')).toMatchObject({ greets: true, work: { name: 'My' } });
+    for (const comment of ['chúc ông bà con mạnh khỏe', 'chúc ông nội sống lâu', 'chúc thầy cô mạnh khỏe', 'xin chữ chúc ông mạnh khỏe', 'mong ông viết cho con chữ An',
+      'chúc cả nhà năm mới vui vẻ', 'ông khỏe không', 'chúc ông mau chết', 'chúc ông ế khách', 'xin chữ An']) {
+      expect({ comment, greets: readWish(comment)?.greets }).toEqual({ comment, greets: undefined });
+    }
+  });
+
+  it('nhận ra người giơ tay mà chưa nói muốn chữ gì', () => {
+    for (const comment of ['con', 'Em', 'me', 'Cháu đi ạ', 'cho con nữa', 'cho em xin', 'emmm', 'ông viết cho cháu với']) {
+      expect({ comment, hand: isRaisingHand(comment), wish: readWish(comment) }).toEqual({ comment, hand: true, wish: null });
+    }
+    for (const comment of ['em nhớ thầy', 'con cảm ơn ạ', 'em học', 'anh', 'hello', '']) expect(isRaisingHand(comment)).toBe(false);
   });
 
   it('không viết từ tục, từ xúc phạm dù được xin đích danh', () => {
@@ -319,6 +374,12 @@ describe('kho chữ', () => {
       expect(work.blessings.length).toBeGreaterThanOrEqual(3);
       expect(new Set(work.blessings).size).toBe(work.blessings.length);
     }
+  });
+
+  it('tên riêng có khoảng 20 lời tặng khác nhau, không hứa hẹn', () => {
+    const { blessings } = readWish('My').work;
+    expect(new Set(blessings).size).toBeGreaterThanOrEqual(20);
+    for (const line of blessings) expect(line).not.toMatch(/linh thiêng|linh nghiệm|chắc chắn|ắt sẽ|đảm bảo|sẽ đỗ|giải hạn|vận hạn|công đức|phật/i);
   });
 
   it('mọi lời đọc đều dưới 160 ký tự với tên dài nhất', () => {

@@ -61,6 +61,8 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 
 - Xin chữ mà chưa tới lượt thì hiện thẻ "Lão nghe rồi" kèm chữ sẽ viết và số người còn chờ. Xin lại trong 10 phút thì thẻ nhắc đang chờ, đang viết hay đã tặng.
 - Chưa tới lượt mà xin sang chữ khác thì chữ được đổi, giữ nguyên chỗ trong hàng và vẫn là một lượt. Đang viết hoặc đã viết xong thì không đổi nữa.
+- Chúc chính ông đồ ("Con chúc ông mạnh khỏe") thì ông đồ cảm ơn trước rồi tặng một chữ hợp với lời chúc. Chúc ông bà, thầy cô hay người nhà thì vẫn là xin chữ như thường.
+- Chỉ gõ "con", "em", "cho con với" thì hiện thẻ hỏi "Con muốn xin chữ gì? Gõ tên con cũng được.", mỗi người nhiều nhất một lần mỗi phút. Gõ chữ Hán (福禄寿) cũng được nếu các chữ đó có trong kho.
 - Một chuỗi quà liên tiếp chỉ tính là một lượt, theo tổng số xu.
 - Chữ lập trình không có bản hai hay bốn chữ. Quà từ 20 xu thì tờ giấy có thêm một dòng ví dụ khai báo.
 - Người xem cho biết mình là ai ("em làm kế toán", "xin chữ cho mẹ") thì ông đồ chọn trong các chữ mà danh sách đối tượng gợi ý. Nếu họ nói rõ điều mong thì điều mong được ưu tiên.
@@ -138,7 +140,7 @@ Mỗi buổi live có một file mở được bằng Excel, đặt theo giờ V
 | Cột | Nội dung |
 | :--- | :--- |
 | Thời gian, Tên người xem, ID TikTok, Bình luận | Bình luận nguyên văn |
-| Live hiểu | `Hiểu rõ`; `Chỉ nói xin chữ`; `Không rõ xin chữ gì` (xin chữ kèm điều live chưa hiểu); `Bỏ qua, có vẻ đang xin`; `Trò chuyện`; `Cần quan tâm` (lời tuyệt vọng); `Bị lọc` |
+| Live hiểu | `Hiểu rõ`; `Chỉ nói xin chữ`; `Không rõ xin chữ gì` (xin chữ kèm điều live chưa hiểu); `Bỏ qua, có vẻ đang xin`; `Giơ tay, chưa nói chữ gì`; `Trò chuyện`; `Cần quan tâm` (lời tuyệt vọng); `Bị lọc` |
 | Điều mong, Đối tượng | Live xếp người xin vào nhóm nào |
 | Chữ đã cho, Ghi chú | Chữ miễn phí ông đồ đã tặng cho bình luận đó, hoặc lý do chưa cho |
 
@@ -154,7 +156,7 @@ Khi đã kết nối một phòng live, server tự ghi mọi sự kiện vào S
 
 - `sessions`: mỗi dòng là một phiên live (`room_id`, `username`, `started_at`, `ended_at`). Kết nối lại cùng phiên thì ghi tiếp vào dòng cũ. `ended_at` trống nếu server tắt khi live chưa kết thúc.
 - `events`: mỗi dòng là một sự kiện, cột `type` gồm `comment`, `gift`, `like`, `follow`, `share`, `join`, `viewers`. Một chuỗi combo quà là một dòng. `quantity` là số quà, số tim hoặc số người xem; `coins` là tổng xu.
-- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, riêng chữ lập trình là `code`, `work` là mã bức chữ, `tier` là hạng giấy, `coins`, `event_id` là bình luận được chữ, trống nếu là quà).
+- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, riêng chữ lập trình là `code`, `work` là mã bức chữ, `tier` là hạng giấy, `coins`, `event_id` là bình luận được chữ, trống nếu là quà, `started_at` và `written_at` là lúc bắt đầu lượt và lúc viết xong; trừ `created_at` là ra thời gian khách chờ).
 - Thời gian là mili giây UTC (Unix epoch).
 
 ```sql

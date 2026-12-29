@@ -203,7 +203,7 @@ function resetEasel(event) {
   writer.clear();
   easel.classList.remove('named', 'sealed', 'hanging', 'busy');
   easel.dataset.tier = event?.tier ?? 0;
-  easel.dataset.size = event?.work?.kind ? 'code' : event?.work?.size ?? 1;
+  easel.dataset.size = event?.work?.kind ? 'code' : { 3: 4 }[event?.work?.size] ?? event?.work?.size ?? 1; // ba chữ viết trên giấy ngang của bức bốn chữ
   const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500], code: [2000, 760] }[easel.dataset.size];
   $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
 }
@@ -230,13 +230,15 @@ async function perform(event) {
   const prepareAsk = (item) => (audio.ttsEnabled && item.ttsAsk ? audio.fetchZeroTtsAudio(item.ttsAsk, item.ttsAskVoice, 1) : null);
   const introReady = prepareVoice(event, event.ttsIntro);
   const askReady = Promise.resolve(introReady).then(() => prepareAsk(event));
-  const giftReady = askReady.then(() => prepareVoice(event, event.ttsText));
+  const replyReady = askReady.then(() => prepareVoice(event, event.ttsReply));
+  const giftReady = replyReady.then(() => prepareVoice(event, event.ttsText));
   // Xong thì tạo luôn hai câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
   giftReady.then(async () => {
     const [next] = queue.upcoming(1);
     if (!next) return;
     await prepareVoice(next, next.ttsIntro);
     await prepareAsk(next);
+    await prepareVoice(next, next.ttsReply);
     await prepareVoice(next, next.ttsText);
   });
   const begun = performance.now();
@@ -261,13 +263,15 @@ async function perform(event) {
   }
   $('speechText').textContent = event.practice ? 'Vắng khách, lão luyện một chữ cho ấm tay.'
     : event.coins ? `Cảm ơn ${event.user} đã tặng ${event.giftLabel}. Để lão mài mực.`
+    : event.ttsReply ? `${event.ttsReply} Để lão mài mực, tặng ${event.user} một chữ.`
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
   // Lời với cả phòng có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
   const sayOpening = async () => {
     if (event.ttsIntro) await speak(event, event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000);
     if (event.ttsAsk) await speak(event, event.ttsAsk, askReady, 3000);
+    if (event.ttsReply) await speak(event, event.ttsReply, replyReady, 1500);
   };
-  const introduced = event.ttsIntro || event.ttsAsk ? sayOpening() : null;
+  const introduced = event.ttsIntro || event.ttsAsk || event.ttsReply ? sayOpening() : null;
 
   await until(plan.prepare);
   visitor.classList.add('bowing');
@@ -289,6 +293,7 @@ async function perform(event) {
       onStroke: (ms) => audio.playBrushStroke(ms / 1000)
     });
     $('master').classList.remove('writing');
+    if (personal && !event.practice) callRpc('ongdo.turnWritten', { id: event.id });
   }
 
   await until(plan.give);
@@ -340,8 +345,14 @@ async function runQueue() {
 
 function enqueue(event) {
   const added = queue.add(event);
+  if (!added && event.type === 'calligraphy') {
+    // Một thẻ dùng chung: lúc đông mà mỗi người một thẻ thì che hết màn hình.
+    showCard('heard.full', { user: event.user, avatar: event.avatar, text: `Đang có ${queue.freeWaiting} người chờ rồi. Con đợi một lát rồi gõ lại nhé.`, ms: 7000 });
+    callRpc('ongdo.queueFull', { id: event.id });
+    return;
+  }
   // Tới lượt ngay thì khỏi báo. Người tặng quà đã có thẻ quà.
-  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, 'Lão nghe rồi');
+  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
   renderQueue();
   runQueue();
 }
@@ -349,7 +360,7 @@ function enqueue(event) {
 /** Người xem đổi chữ khi chưa tới lượt. Lỡ đã viết rồi thì thôi. */
 function changeWork(event) {
   if (!queue.change(event.replaces, event)) return;
-  showHeard({ ...event, id: event.replaces }, 'Lão đổi rồi');
+  showHeard({ ...event, id: event.replaces }, 'Lão đổi rồi,');
   renderQueue();
 }
 
@@ -420,15 +431,15 @@ function showHeard({ id, user, avatar, work }, opening) {
   if (ahead < 0) return;
   const before = ahead + (current && current.type === 'calligraphy' && !current.practice ? 1 : 0);
   showCard(`heard.${id}`, {
-    user, avatar, text: `${opening}, chữ ${work.name}. ${before ? `Còn ${before} người nữa tới lượt.` : 'Sắp tới lượt rồi.'}`, ms: 6000
+    user, avatar, text: `${opening} chữ ${work.name}. ${before ? `Còn ${before} người nữa tới lượt.` : 'Sắp tới lượt rồi.'}`, ms: 6000
   });
 }
 
 /** Người đã có lượt lại xin tiếp: nhắc họ đang ở đâu, thay vì im lặng. */
-function answerRepeat({ id, user, avatar, work, started, minutesLeft }) {
-  if (queue.ahead(id) >= 0) return showHeard({ id, user, avatar, work: { name: work } }, 'Lão nhớ rồi');
+function answerRepeat({ id, user, avatar, work, greets, started, minutesLeft }) {
+  if (queue.ahead(id) >= 0) return showHeard({ id, user, avatar, work: { name: work } }, greets ? 'Lão cảm ơn con, sẽ viết' : 'Lão nhớ rồi,');
   if (!started) return;
-  const text = current?.id === id ? `Lão đang viết chữ ${work} tặng đây.` : `Lão đã tặng chữ ${work}. Xin chữ khác sau ${minutesLeft} phút nữa nhé.`;
+  const text = greets ? `Lão cảm ơn con. ${current?.id === id ? 'Lão đang viết' : 'Lão đã tặng con'} chữ ${work} rồi đó.` : current?.id === id ? `Lão đang viết chữ ${work} tặng đây.` : `Lão đã tặng chữ ${work}. Xin chữ khác sau ${minutesLeft} phút nữa nhé.`;
   showCard(`heard.${id}`, { user, avatar, text, ms: 6000 });
 }
 
@@ -514,6 +525,8 @@ function connect() {
       showGift(params);
     } else if (method === 'ongdo.heard') {
       answerRepeat(params);
+    } else if (method === 'ongdo.askBack') {
+      showCard(`heard.${params.user}`, { ...params, text: 'Con muốn xin chữ gì? Gõ tên con cũng được.', ms: 7000 });
     } else if (method === 'ongdo.viewerCount') {
       const label = $('liveStatusText');
       label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);

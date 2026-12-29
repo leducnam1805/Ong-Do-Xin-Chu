@@ -17,6 +17,7 @@ const events = [];
 const alerts = [];
 const gifts = [];
 const heard = [];
+const askedBack = [];
 
 const rpc = async (method, params = {}) => {
   const res = await fetch(`http://localhost:${port}/rpc`, {
@@ -63,6 +64,7 @@ beforeAll(async () => {
     if (method === 'ongdo.attention') alerts.push(params);
     if (method === 'ongdo.giftReceived') gifts.push(params);
     if (method === 'ongdo.heard') heard.push(params);
+    if (method === 'ongdo.askBack') askedBack.push(params);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
   await rpc('live.connect', { username: 'kenh_thu' });
@@ -94,6 +96,26 @@ describe('Sân chữ trong một buổi live', () => {
     expect(turnsOf('Tú')).toHaveLength(0);
   });
 
+  it('chúc ông đồ thì được cảm ơn rồi tặng chữ, và không mất chữ đã xin trước', async () => {
+    live('CHAT', 'Chúc Ông', { content: 'Con chúc ông mạnh khỏe' });
+    const turn = await waitFor(() => turnsOf('Chúc Ông')[0]);
+    expect(turn).toMatchObject({ work: { name: 'Thọ' } });
+    expect(turn.ttsReply).toContain('cảm ơn con');
+    live('CHAT', 'Xin Trước', { content: 'My' });
+    expect((await waitFor(() => turnsOf('Xin Trước')[0])).ttsReply).toBe('');
+    await Bun.sleep(3600);
+    live('CHAT', 'Xin Trước', { content: 'chúc ông mạnh khỏe' });
+    expect(await waitFor(() => heard.find(({ user }) => user === 'Xin Trước'))).toMatchObject({ work: 'My', greets: true });
+  }, 15000);
+
+  it('chỉ gõ "con" thì được hỏi lại một lần, không chiếm lượt', async () => {
+    live('CHAT', 'Giơ Tay', { content: 'con ạ' });
+    live('CHAT', 'Giơ Tay', { content: 'con' });
+    live('CHAT', 'Giơ Tay', { content: 'My' });
+    expect(await waitFor(() => turnsOf('Giơ Tay')[0])).toMatchObject({ work: { name: 'My' } });
+    expect(askedBack.filter(({ user }) => user === 'Giơ Tay')).toHaveLength(1);
+  });
+
   it('chưa tới lượt thì đổi được chữ, đã viết thì chỉ nhắc', async () => {
     const pause = () => Bun.sleep(3600); // server bỏ qua hai lời xin của một người cách nhau dưới 3,5 giây
     const changesOf = () => events.filter((event) => event.type === 'changeWork' && event.user === 'Đổi Ý');
@@ -110,6 +132,7 @@ describe('Sân chữ trong một buổi live', () => {
     live('CHAT', 'Đổi Ý', { content: 'Thanh trúc' });
     expect(await waitFor(() => heardOf()[0])).toMatchObject({ id: turn.id, work: 'Thanh Trúc', started: false, minutesLeft: 10 });
     await rpc('ongdo.turnStarted', { id: turn.id });
+    await rpc('ongdo.turnWritten', { id: turn.id });
     await pause();
     live('CHAT', 'Đổi Ý', { content: 'xin chữ Lộc' });
     expect(await waitFor(() => heardOf()[1])).toMatchObject({ work: 'Thanh Trúc', started: true });
@@ -117,9 +140,28 @@ describe('Sân chữ trong một buổi live', () => {
     expect(turnsOf('Đổi Ý')).toHaveLength(1);
     expect((await rpc('ongdo.getState')).result.worksGiven).toBe(given + 1);
     const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
-    const rows = db.query("SELECT c.work, e.comment FROM calligraphy c JOIN events e ON e.id = c.event_id WHERE c.nickname = 'Đổi Ý'").all();
+    const rows = db.query("SELECT c.work, e.comment, c.started_at >= c.created_at AS started, c.written_at >= c.started_at AS written FROM calligraphy c JOIN events e ON e.id = c.event_id WHERE c.nickname = 'Đổi Ý'").all();
     db.close();
-    expect(rows).toEqual([{ work: 'Thanh Trúc', comment: 'Thanh trúc' }]);
+    expect(rows).toEqual([{ work: 'Thanh Trúc', comment: 'Thanh trúc', started: 1, written: 1 }]);
+  }, 20000);
+
+  it('hàng đầy thì trả lại lượt: khách xin lại được ngay, không tính là đã cho chữ', async () => {
+    const before = (await rpc('ongdo.getState')).result;
+    live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });
+    const turn = await waitFor(() => turnsOf('Tới Muộn')[0]);
+    expect((await rpc('ongdo.queueFull', { id: turn.id })).result).toBe(true);
+    expect((await rpc('ongdo.queueFull', { id: turn.id })).result).toBe(false);
+    const after = (await rpc('ongdo.getState')).result;
+    expect([after.worksGiven, after.totalPoints]).toEqual([before.worksGiven, before.totalPoints]);
+    await Bun.sleep(3600);
+    live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });
+    const again = await waitFor(() => turnsOf('Tới Muộn')[1]);
+    await rpc('ongdo.turnStarted', { id: again.id });
+    expect((await rpc('ongdo.queueFull', { id: again.id })).result).toBe(false); // đã viết thì không trả lại
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query("SELECT work FROM calligraphy WHERE nickname = 'Tới Muộn'").all();
+    db.close();
+    expect(rows).toEqual([{ work: 'Lộc' }]);
   }, 20000);
 
   it('viết chữ lập trình còn nguyên ký hiệu', async () => {
