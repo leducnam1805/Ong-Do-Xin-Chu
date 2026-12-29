@@ -351,7 +351,7 @@ describe('Sân chữ trong một buổi live', () => {
     await rpc('ongdo.comment', { user: 'Người Thử', uniqueId: 'thu.file', comment: 'xin chữ an' });
     const text = await waitFor(() => {
       if (!existsSync(folder)) return null;
-      const name = readdirSync(folder, { recursive: true }).find((file) => String(file).endsWith('.csv'));
+      const name = readdirSync(folder, { recursive: true }).find((file) => /_\d\dh\d\d\.csv$/.test(file));
       const content = name ? readFileSync(path.join(folder, String(name)), 'utf8') : '';
       return content.includes('Người Ghi File') && content;
     }, 5000);
