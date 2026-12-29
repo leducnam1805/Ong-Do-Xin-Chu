@@ -52,6 +52,19 @@ export class TurnQueue {
     return true;
   }
 
+  /** Đổi chữ của một lượt miễn phí đang chờ, giữ nguyên chỗ. Trả về false nếu lượt đó không còn trong hàng. */
+  change(id, event) {
+    const at = this.free.findIndex((item) => item.id === id);
+    if (at < 0) return false;
+    this.free[at] = { ...event, id, type: 'calligraphy', points: this.free[at].points };
+    return true;
+  }
+
+  /** Số người sẽ được viết trước lượt này, không tính lượt đang viết; -1 nếu không có trong hàng. */
+  ahead(id) {
+    return this.upcoming(Infinity).findIndex((event) => event.id === id);
+  }
+
   next() {
     return this.priority.shift()?.event ?? this.free.shift() ?? null;
   }

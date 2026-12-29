@@ -407,7 +407,7 @@ function getPublicState() {
 // ============================================================================
 // 4. CÁC VIỆC DIỄN RA TRONG SÂN CHỮ
 // ============================================================================
-const freeTurnAt = new Map();   // người xem -> lúc nhận lượt miễn phí gần nhất
+const freeTurns = new Map();    // người xem -> lượt miễn phí gần nhất: { at, id, wish, work, historyId, started }
 const lastWishes = new Map();   // người xem -> điều mong gần nhất, dùng khi họ tặng quà
 let lastCommunalWorkAt = 0;
 const announceTurns = new Map(); // loại lời với cả phòng -> lượt kế tiếp, để chữ và thơ đổi luân phiên
@@ -477,15 +477,18 @@ function viewerVoice(scholar) {
 
 const Rituals = {
   /** Ông đồ cho một người một chữ. Bình luận là tier 0; quà đổi khổ giấy và thứ tự chờ. */
+  /** params.replaces: lượt miễn phí chưa viết của chính người này, nay đổi sang chữ khác và giữ nguyên chỗ trong hàng. */
   requestCalligraphy(params = {}) {
+    const { replaces } = params;
     const coins = Math.max(0, Number(params.coins) || 0);
     const tier = paperTier(coins);
     const wish = params.workId && BY_ID.has(params.workId)
       ? { kind: 'named', group: BY_ID.get(params.workId).group, work: BY_ID.get(params.workId) }
       : params.wish || readWish(params.comment);
-    const points = tier === 0 ? 10 : Math.max(20, coins * (coins >= 100 ? 50 : coins >= 10 ? 30 : 20));
+    const points = replaces ? 0 : tier === 0 ? 10 : Math.max(20, coins * (coins >= 100 ? 50 : coins >= 10 ? 30 : 20));
     const scholar = recordScholar(params.user, params.uniqueId, params.avatar, points);
 
+    if (replaces) scholar.works = scholar.works.filter((id) => id !== replaces.work.id);
     const work = pickWork(wish, tier, scholar.works);
     scholar.works = [...scholar.works.filter((id) => id !== work.id), work.id].slice(-10);
     const blessing = pickBlessing(work, wish);
@@ -503,11 +506,17 @@ const Rituals = {
       return reading && `${thanks} ${reading}`.length <= 160 ? `${thanks} ${reading}` : thanks;
     };
 
-    state.worksGiven += 1;
-    state.recentWorks = [{ ...publicWork(work), user: scholar.name, tier }, ...state.recentWorks].slice(0, 5);
+    const shown = { ...publicWork(work), user: scholar.name, tier };
+    if (replaces) {
+      state.recentWorks = state.recentWorks.map((item) => (item === replaces.recent ? shown : item));
+    } else {
+      state.worksGiven += 1;
+      state.recentWorks = [shown, ...state.recentWorks].slice(0, 5);
+    }
 
     const result = publish({
-      type: 'calligraphy',
+      type: replaces ? 'changeWork' : 'calligraphy',
+      ...(replaces && { replaces: replaces.id }),
       user: scholar.name,
       uniqueId: scholar.uniqueId,
       avatar: scholar.avatar,
@@ -528,11 +537,20 @@ const Rituals = {
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
+    let historyId = replaces?.historyId ?? null;
     if (params.live) {
-      liveHistory.recordCalligraphy({
+      const given = {
         uniqueId: params.uniqueId, nickname: params.user, comment: params.comment,
         group: wish?.group, work: work.name, tier, coins
-      });
+      };
+      if (historyId) liveHistory.changeCalligraphy(historyId, given);
+      else historyId = liveHistory.recordCalligraphy(given);
+    }
+    if (params.free) {
+      const key = userKey(sanitizeUserName(params.user), params.uniqueId);
+      freeTurns.delete(key);
+      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, historyId, started: false });
+      trimMap(freeTurns, 5000);
     }
     return result;
   },
@@ -604,7 +622,7 @@ const Rituals = {
   newSession(roomId = null) {
     const { settings, tiktok } = state;
     state = { ...structuredClone(DEFAULT_STATE), settings, tiktok, sessionRoomId: roomId };
-    freeTurnAt.clear();
+    freeTurns.clear();
     lastWishes.clear();
     lastCommunalWorkAt = 0;
     resetLikeThanks();
@@ -679,11 +697,34 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   lastWishes.set(key, { wish, comment });
   trimMap(lastWishes, 2000);
 
-  if (now - (freeTurnAt.get(key) ?? -Infinity) < FREE_TURN_MS) return null;
-  freeTurnAt.delete(key);
-  freeTurnAt.set(key, now);
-  trimMap(freeTurnAt, 5000);
-  return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live });
+  const turn = freeTurns.get(key);
+  if (!turn || now - turn.at >= FREE_TURN_MS) {
+    return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true });
+  }
+  if (wish.distress) return null;
+  if (!turn.started && wantsAnother(turn, wish)) {
+    Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, replaces: turn });
+    return null;
+  }
+  // Không thêm lượt, nhưng báo cho người xem biết ông đồ đã nghe. Màn hình live biết còn mấy người trước họ.
+  broadcastNotification('ongdo.heard', {
+    id: turn.id, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', work: turn.work.name,
+    started: turn.started, minutesLeft: Math.ceil((turn.at + FREE_TURN_MS - now) / 60000)
+  });
+  return null;
+}
+
+/** Điều vừa nói có khác lượt đang chờ không. "Xin chữ" trống không đổi gì; điều mong cùng nhóm thì giữ chữ đã chọn. */
+function wantsAnother(turn, wish) {
+  if (wish.kind === 'ask' || turn.wish.distress) return false;
+  if (wish.work) return wish.work.id !== turn.work.id;
+  return wish.group !== turn.wish.group;
+}
+
+/** Màn hình live báo đã bắt đầu viết một lượt: từ lúc này không đổi chữ được nữa. */
+function markTurnStarted(id) {
+  for (const turn of freeTurns.values()) if (turn.id === id) turn.started = true;
+  return true;
 }
 
 /** Quà dùng điều mong gần nhất của người tặng; chưa nói thì pickWork cho chữ mặc định. */
@@ -1122,6 +1163,8 @@ async function handleRpcCall(method, params = {}) {
       return Rituals.newSession(state.tiktok.roomId ? String(state.tiktok.roomId) : null);
     case 'ongdo.comment':
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
+    case 'ongdo.turnStarted':
+      return markTurnStarted(params.id);
     case 'ongdo.blockedUsers':
       return blockList.users;
     case 'ongdo.lockUser': {
