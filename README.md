@@ -8,27 +8,111 @@ Màn hình live dọc 9:16 (`1080×1920`) cho OBS hoặc TikTok Live Studio. Ng�
 
 ## Cài đặt và chạy
 
-Cần [Bun](https://bun.sh/) từ 1.1. Giọng đọc cần thêm Python 3.11 đến 3.14 (bản 3.15 chưa cài được trên Windows) và [`uv`](https://github.com/astral-sh/uv).
+### Cần những gì
 
-```bash
+| Phần mềm | Để làm gì | Tải ở đâu |
+| :--- | :--- | :--- |
+| [Git](https://git-scm.com/install/windows) | Tải mã nguồn và cập nhật bản mới | Trang bên, hoặc lệnh `winget` ở bước 1 |
+| [Bun](https://bun.com/docs/installation) từ 1.1 | Chạy server và cài thư viện JavaScript | Lệnh PowerShell ở bước 1 |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Tạo môi trường Python và cài thư viện giọng đọc | Lệnh PowerShell ở bước 1 |
+| Python 3.12 | Chạy giọng đọc ZeroTTS | uv tự tải ở bước 3, không cần tải riêng |
+
+Bun cần Windows 10 bản 1809 trở lên. Lần chạy đầu cần mạng để tải mô hình giọng đọc, khoảng 870 MB.
+
+Không cần giọng đọc thì bỏ qua uv, Python và bước 3. Live vẫn chạy, lời ông đồ hiện thành chữ.
+
+### Cài trên Windows
+
+**Bước 1. Cài Git, Bun và uv.** Bấm phím Windows, gõ `PowerShell`, mở lên rồi chạy lần lượt từng lệnh:
+
+```powershell
+winget install --id Git.Git -e --source winget
+powershell -c "irm bun.sh/install.ps1|iex"
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+**Đóng PowerShell rồi mở lại** để máy nhận các lệnh mới, sau đó kiểm tra. Mỗi lệnh phải in ra số phiên bản:
+
+```powershell
+git --version
+bun --version
+uv --version
+```
+
+**Bước 2. Tải mã nguồn và cài thư viện JavaScript.** `cd` tới nơi muốn đặt dự án trước, rồi chạy:
+
+```powershell
+git clone https://github.com/leducnam1805/Ong-Do-Xin-Chu.git
+cd Ong-Do-Xin-Chu
 bun install
+```
 
-# Giọng đọc ZeroTTS trên Windows
+Đã có sẵn thư mục dự án thì chỉ cần `cd` vào đó và chạy `bun install`.
+
+**Bước 3. Cài Python và giọng đọc.** Vẫn đứng trong thư mục dự án:
+
+```powershell
+uv python install 3.12
 uv venv --python 3.12 .venv
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+```
 
-# Giọng đọc ZeroTTS trên macOS, Linux
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements.txt
+Không cần kích hoạt `.venv`, server tự tìm Python trong đó. Muốn tự cài Python thì tải bản **Windows installer (64-bit)** ở [python.org](https://www.python.org/downloads/windows/), chọn từ 3.11 đến 3.14. Bản 3.15 chưa dùng được trên Windows vì thư viện `onnxruntime` chưa hỗ trợ.
 
+**Bước 4. Chạy lần đầu.**
+
+```powershell
+$env:HF_HUB_DISABLE_XET = "1"
 bun start
 ```
+
+Dòng đầu tránh lỗi tải mô hình giọng đọc bị treo ở 0 byte trên một số máy. Đợi tới khi cửa sổ hiện `[ZeroTTS] Sẵn sàng` là ông đồ đọc được. Mô hình đã tải xong thì những lần sau chỉ cần:
+
+```powershell
+bun start
+```
+
+Giữ cửa sổ PowerShell mở trong lúc live. Bấm `Ctrl + C` để dừng.
+
+### Cài trên macOS, Linux
+
+Linux cần có sẵn `git`, `curl` và `unzip`.
+
+```bash
+curl -fsSL https://bun.com/install | bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Mở lại terminal rồi chạy tiếp:
+
+```bash
+git clone https://github.com/leducnam1805/Ong-Do-Xin-Chu.git
+cd Ong-Do-Xin-Chu
+bun install
+uv python install 3.12
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+bun start
+```
+
+### Mở trang
 
 | Trang | Địa chỉ |
 | :--- | :--- |
 | Màn hình live và bảng điều khiển | http://localhost:3000 |
 | Nguồn cho OBS (Browser Source `1080 × 1920`) | http://localhost:3000/?obs=1 |
 | Quản trị và thử lệnh RPC | http://localhost:3000/admin |
+
+### Lỗi hay gặp khi cài
+
+| Hiện tượng | Cách xử lý |
+| :--- | :--- |
+| `bun`, `uv` hoặc `git` "is not recognized" | Đóng hết cửa sổ PowerShell rồi mở lại. Riêng Bun, chạy thử `& "$env:USERPROFILE\.bun\bin\bun" --version`; nếu ra số phiên bản thì thêm `%USERPROFILE%\.bun\bin` vào biến `Path` của Windows |
+| Không có lệnh `winget` | Tải Git ở [git-scm.com](https://git-scm.com/install/windows) |
+| Cài giọng đọc báo lỗi ở `onnxruntime` | `.venv` đang dùng Python 3.15 trở lên. Xóa thư mục `.venv` rồi làm lại bước 3 |
+| Màn hình live chạy nhưng không có tiếng, cửa sổ báo `Worker thoát` hoặc `Không chạy được` | Thư viện giọng đọc chưa cài xong. Chạy lại lệnh `uv pip install` ở bước 3 rồi `bun start` |
+| Tải mô hình giọng đọc đứng yên ở 0% | Bấm `Ctrl + C`, chạy lại đủ hai dòng ở bước 4 |
+| Cổng 3000 đang bị dùng | Tắt cửa sổ server cũ, hoặc đổi cổng: `$env:PORT = "3001"` rồi `bun start`, và mở `http://localhost:3001` |
 
 ### Giọng ông đồ
 
