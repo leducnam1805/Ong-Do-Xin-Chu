@@ -32,13 +32,14 @@
               <svg class="ink" id="ink" viewBox="0 0 1000 1000" aria-hidden="true"></svg>
               <div class="brush" id="brush"><img src="/assets/ong-do/but-long.svg" alt="" /></div>
               <div class="invite" id="invite">
-                <span class="invite-small">Bình luận điều mình mong</span>
+                <span class="invite-small">Gõ tên hoặc chữ mình muốn</span>
                 <span class="invite-big">Xin chữ</span>
                 <span class="invite-small">ông đồ viết tặng</span>
               </div>
             </div>
             <div class="colophon">
               <div class="colophon-name" id="workName"></div>
+              <code class="colophon-example" id="workExample"></code>
               <div class="colophon-user" id="workUser"></div>
               <svg class="seal" id="seal" viewBox="0 0 100 100" aria-hidden="true"></svg>
             </div>
@@ -59,11 +60,11 @@
         <footer class="hud">
           <div class="speech" id="speech">
             <span class="speech-who">Ông đồ</span>
-            <p id="speechText">Mời các vị xin chữ. Bình luận điều mình mong, lão viết tặng.</p>
+            <p id="speechText">Mời các vị xin chữ. Gõ tên hoặc chữ mình muốn, lão viết tặng.</p>
           </div>
           <div class="hud-row">
             <ul class="how-to">
-              <li><b>Bình luận</b> “xin chữ thi đỗ”, “cầu bình an”</li>
+              <li><b>Bình luận</b> “xin chữ thi đỗ”, “code Java xin chữ”</li>
               <li><b>Thả tim</b> mài mực <span class="ink-meter"><i id="inkFill"></i></span></li>
               <li><b>Quà</b> đổi giấy: viền vàng, rắc vàng, đại tự</li>
             </ul>
@@ -74,6 +75,28 @@
           </div>
         </footer>
 
+        <!-- Hũ lộc, hiện khi có quà từ 100 xu -->
+        <div class="luck-jar" id="luckJar" aria-hidden="true">
+          <svg class="jar" viewBox="0 0 400 420">
+            <defs>
+              <linearGradient id="jarGold" x1="0" x2="1">
+                <stop offset="0" stop-color="#b86f12"/><stop offset=".3" stop-color="#ffd766"/><stop offset=".62" stop-color="#f0a92b"/><stop offset="1" stop-color="#99570c"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="200" cy="402" rx="130" ry="14" fill="#2a0f0a" opacity=".35"/>
+            <path d="M126 92C40 128 22 218 52 300C72 356 112 394 140 398H260C288 394 328 356 348 300C378 218 360 128 274 92Z" fill="url(#jarGold)" stroke="#7a3f08" stroke-width="7"/>
+            <path d="M78 176C62 226 74 290 102 328" fill="none" stroke="#fff1b8" stroke-width="14" stroke-linecap="round" opacity=".75"/>
+            <path d="M44 268H356M52 300H348" stroke="#a8610f" stroke-width="5" opacity=".6"/>
+            <path d="M112 62H288L280 100H120Z" fill="url(#jarGold)" stroke="#7a3f08" stroke-width="7" stroke-linejoin="round"/>
+            <path d="M108 70C104 30 140 14 200 14S296 30 292 70Q200 92 108 70Z" fill="#c22a1c" stroke="#7a1209" stroke-width="6"/>
+            <path d="M116 100Q200 122 284 100" fill="none" stroke="#c22a1c" stroke-width="13"/>
+            <path d="M200 132L302 234L200 336L98 234Z" fill="#c22a1c" stroke="#ffe08a" stroke-width="7"/>
+            <g id="jarGlyph"></g>
+          </svg>
+          <div class="jar-title"><b>Nổ hũ lộc</b><span id="jarGiver"></span></div>
+        </div>
+
+        <div class="cards" id="cards" aria-live="polite"></div>
         <div class="banner" id="banner"><span id="bannerTitle"></span></div>
       </main>
     </div>
@@ -81,6 +104,14 @@
     <!-- BẢNG ĐIỀU KHIỂN (ẨN KHI ?obs=1) -->
     <aside class="dock" id="dock">
       <div class="dock-head"><h1>Điều khiển buổi live</h1><a href="/admin" target="_blank">Trang quản trị</a></div>
+
+      <!-- Chỉ người trực live thấy; khung hình phát đi không có phần này -->
+      <section class="attention-box" id="attention" role="alert" hidden>
+        <h2>Có người cần được hỏi han ngay</h2>
+        <p>Hãy trả lời riêng họ và chỉ tới người thân hoặc nơi hỗ trợ gần nhất.</p>
+        <div id="attentionList"></div>
+        <button class="btn" id="btnClearAttention">Đã trả lời</button>
+      </section>
 
       <section>
         <h2>Âm thanh</h2>
@@ -118,14 +149,15 @@
 
       <section>
         <h2>Thử như người xem</h2>
-        <input type="text" id="inputName" value="Minh" aria-label="Tên người xem" />
+        <input type="text" id="inputName" value="Ngọc Lan" aria-label="Tên người xem" />
         <input type="text" id="inputComment" value="Con xin chữ thi đỗ đại học" aria-label="Bình luận" />
         <div class="grid-2">
           <button class="btn primary" id="btnAsk">Gửi bình luận</button>
           <button class="btn" id="btnLike">Thả 50 tim</button>
+          <button class="btn" id="btnFollow">Follow hoặc chia sẻ</button>
           <button class="btn" data-coins="1">Quà 1 xu</button>
           <button class="btn" data-coins="10">Quà 10 xu</button>
-          <button class="btn" data-coins="30">Quà 30 xu</button>
+          <button class="btn" data-coins="20">Quà 20 xu</button>
           <button class="btn" data-coins="100">Quà 100 xu</button>
         </div>
         <p class="hint" id="askHint"></p>

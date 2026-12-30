@@ -1,21 +1,25 @@
 # Sân chữ ông đồ cho TikTok Live
 
-Màn hình live dọc 9:16 (`1080×1920`) cho OBS hoặc TikTok Live Studio. Người xem bình luận điều mình mong, ông đồ chọn một chữ hợp, viết từng nét trên giấy đỏ, đọc lời chúc rồi treo chữ lên dây. Chữ viết là chữ Hán, kèm tên quốc ngữ bên dưới.
+Màn hình live dọc 9:16 (`1080×1920`) cho OBS hoặc TikTok Live Studio. Người xem bình luận điều mình mong, ông đồ chọn một chữ hợp, viết từng nét trên giấy đỏ, đọc lời chúc rồi treo chữ lên dây. Chữ viết là chữ Hán, kèm tên quốc ngữ bên dưới. Lập trình viên thì xin được cả chữ khai báo như `const`, `def`, `=>`.
+
+| Viết chữ | Bức đại tự | Đông người chờ |
+| :---: | :---: | :---: |
+| ![Ông đồ viết chữ](docs/demo/viet-chu.png) | ![Bức đại tự bốn chữ](docs/demo/dai-tu.png) | ![Nhiều người chờ xin chữ](docs/demo/xep-hang.png) |
 
 ## Cài đặt và chạy
 
-Cần [Bun](https://bun.sh/) từ 1.1. Giọng đọc cần thêm Python 3.10 trở lên và [`uv`](https://github.com/astral-sh/uv).
+Cần [Bun](https://bun.sh/) từ 1.1. Giọng đọc cần thêm Python 3.11 đến 3.14 (bản 3.15 chưa cài được trên Windows) và [`uv`](https://github.com/astral-sh/uv).
 
 ```bash
 bun install
 
 # Giọng đọc ZeroTTS trên Windows
-uv venv .venv
-uv pip install --python .venv\Scripts\python.exe zerotts pillow
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 # Giọng đọc ZeroTTS trên macOS, Linux
-uv venv .venv
-uv pip install --python .venv/bin/python zerotts pillow
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
 
 bun start
 ```
@@ -26,6 +30,10 @@ bun start
 | Nguồn cho OBS (Browser Source `1080 × 1920`) | http://localhost:3000/?obs=1 |
 | Quản trị và thử lệnh RPC | http://localhost:3000/admin |
 
+### Giọng ông đồ
+
+Giọng mặc định là `huuduc` (Hữu Đức: nam, lớn tuổi, trầm, điềm đạm), đọc chậm lại một chút cho ra dáng ông cụ ngoài bảy mươi. Đổi giọng, nhịp đọc và âm lượng ở trang quản trị, mục **Giọng ông đồ**: nghe thử trước, ưng thì bấm lưu; trang live dùng từ lượt kế tiếp và lần chạy sau vẫn giữ.
+
 Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang tự xếp hàng và tự phát tiếng.
 
 | Biến môi trường | Tác dụng |
@@ -33,6 +41,8 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | `TIKTOK_USER` | Tự kết nối kênh này khi khởi động |
 | `DISABLE_TIKTOK_AUTOCONNECT=1` | Không tự kết nối |
 | `DISABLE_ZEROTTS_WORKER=1` | Chạy không có giọng đọc, lời ông đồ vẫn hiện thành chữ |
+| `ELDER_PACE` | Nhịp đọc mặc định, `0.8` đến `1.1`, không đặt thì là `0.94`; số nhỏ hơn thì chậm và trầm hơn, `1` là giữ nguyên. Nhịp đã lưu ở trang quản trị được ưu tiên hơn |
+| `TTS_CACHE_MB` | Dung lượng tối đa của giọng đã tạo trong `data/tts-cache/`, mặc định `1024`. Lúc khởi động, vượt mức thì xóa những câu lâu không dùng nhất; cần lại thì tự tạo lại |
 | `PORT` | Cổng, mặc định `3000` |
 | `DATA_DIR` | Nơi lưu dữ liệu, mặc định `data/` |
 
@@ -41,6 +51,8 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | Sự kiện | Kết quả | Điểm bút |
 | :--- | :--- | :---: |
 | Bình luận điều mong, ví dụ "xin chữ thi đỗ", "cầu bình an", "xin chữ Nhẫn" | Một chữ trên giấy đỏ trơn. Mỗi người một lượt miễn phí trong 10 phút | `+10` |
+| Bình luận xin đích danh một chữ, ví dụ "xin chữ Tú", "xin chữ Bình An", "xin chữ Nguyễn", "xin nisa", hoặc chỉ gõ tên: "Tú ạ", "My", "Thanh trúc" | Đúng chữ đó: chữ Hán nếu có trong kho (`lib/name-words.cjs`), không thì chữ quốc ngữ. Tên gõ trơn chỉ nhận khi mọi tiếng đều hay dùng đặt tên; tên bị bỏ sót thì thêm vào `GIVEN`, câu chuyện trò bị nhầm thành tên thì thêm vào `NOT_NAMES` trong cùng file. Từ tục và từ xúc phạm không được viết | `+10` |
+| Bình luận xin chữ lập trình, ví dụ "Em code Java, xin chữ final", "Dev Python xin chữ khai báo hàm", "xin chữ vòng lặp for", "xin chữ if else" | Chữ lập trình của ngôn ngữ đó, tính như một lượt miễn phí | `+10` |
 | Quà từ 1 xu | Chữ trên giấy viền vàng, được viết trước lượt miễn phí | `+20` / xu |
 | Quà từ 5 xu | Giấy rắc vàng | `+20` / xu, từ 10 xu là `+30` / xu |
 | Quà từ 20 xu | Bức hai chữ | `+30` / xu |
@@ -48,39 +60,113 @@ Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang t�
 | Thả tim | Mài mực. Đủ 1.000 tim thì đầy nghiên và ông đồ viết tặng cả phòng một bức | `+1` / tim |
 | Follow, chia sẻ | Gióng trống | `+10` |
 
+- Xin chữ mà chưa tới lượt thì hiện thẻ "Lão nghe rồi" kèm chữ sẽ viết và số người còn chờ. Xin lại trong 10 phút thì thẻ nhắc đang chờ, đang viết hay đã tặng.
+- Chưa tới lượt mà xin sang chữ khác thì chữ được đổi, giữ nguyên chỗ trong hàng và vẫn là một lượt. Đang viết hoặc đã viết xong thì không đổi nữa.
+- Chúc chính ông đồ ("Con chúc ông mạnh khỏe") thì ông đồ cảm ơn trước rồi tặng một chữ hợp với lời chúc. Chúc ông bà, thầy cô hay người nhà thì vẫn là xin chữ như thường.
+- Chỉ gõ "con", "em", "cho con với" thì hiện thẻ hỏi "Con muốn xin chữ gì? Gõ tên con cũng được.", mỗi người nhiều nhất một lần mỗi phút. Gõ chữ Hán (福禄寿) cũng được nếu các chữ đó có trong kho.
 - Một chuỗi quà liên tiếp chỉ tính là một lượt, theo tổng số xu.
+- Chữ lập trình không có bản hai hay bốn chữ. Quà từ 20 xu thì tờ giấy có thêm một dòng ví dụ khai báo.
+- Người xem cho biết mình là ai ("em làm kế toán", "xin chữ cho mẹ") thì ông đồ chọn trong các chữ mà danh sách đối tượng gợi ý. Nếu họ nói rõ điều mong thì điều mong được ưu tiên.
+- Khi có lời tuyệt vọng, bảng điều khiển hiện khung báo cho người trực live. Khung này không có ở nguồn OBS.
 - Người tặng quà được viết đúng điều mong đã bình luận gần nhất.
-- Khi có từ 5 người chờ lượt miễn phí, mỗi lượt miễn phí rút còn khoảng 8 giây.
+- Khi có hơn 5 người chờ lượt miễn phí, ông đồ viết nhanh hơn nhưng vẫn đọc đủ ý nghĩa của chữ, mỗi lượt khoảng 12 đến 17 giây.
+- Chữ được chọn theo đúng điều người xem xin, và lời đọc luôn nói chữ đó nghĩa là gì. Với chữ lập trình, lời đọc nói từ khóa dùng để làm gì và của ngôn ngữ nào, ví dụ "để khai báo hàm trong Python".
+- Quà, tim và lượt theo dõi hiện thẻ báo ngay khi tới, không đợi tới lượt viết. Quà càng lớn thẻ càng nổi, từ 20 xu có mưa hoa, từ 100 xu thì hũ lộc rung lên rồi vỡ, tiền đồng và lì xì bay khắp màn hình (`public/js/luck-jar.js`, chỉ là hình và tiếng, không quay thưởng). Một chuỗi quà chỉ nổ một hũ. Ông đồ cảm ơn từng người tặng quà; tim thì gộp lại, cảm ơn nhiều nhất 90 giây một lần và bỏ qua khi hơn 5 người chờ. Tên quà tiếng Việt nằm trong `lib/thanks.cjs`.
+- Bình luận được đọc bằng giọng của người xem: tên nữ được chọn ngẫu nhiên một giọng nữ, tên nam một giọng nam, giữ nguyên cả buổi và không trùng giọng ông đồ. Tắt, bỏ bớt giọng hoặc nghe thử ở trang quản trị, mục **Giọng người xem**. Đoán theo tên bằng danh sách trong `lib/viewer-voice.cjs`; tên dùng cho cả hai giới, biệt danh, tên shop thì ông đồ đọc hộ.
+- Tới lượt ai thì ông đồ đọc bình luận của người đó trong lúc viết, rồi mới đọc lời tặng. Bình luận có link, số điện thoại, lời tục hoặc lời tuyệt vọng thì không đọc; danh sách từ không đọc nằm trong `lib/read-aloud.cjs`.
 - Vắng khách 40 giây thì ông đồ tự luyện một chữ và giảng nghĩa, không gắn tên người xem nào.
 - Ba người nhiều điểm bút nhất mang danh hiệu Trạng nguyên, Bảng nhãn, Thám hoa. Sang phòng live mới thì bảng tính lại từ đầu.
 
-Muốn đổi chữ, lời chúc hoặc từ khóa, sửa `lib/calligraphy.cjs`. Nếu thêm chữ Hán mới thì chạy `bun install --no-save hanzi-writer-data@2.0.1` rồi `node scripts/build-strokes.mjs` để lấy dữ liệu nét.
+### Sửa danh sách đối tượng và chữ lập trình
+
+Danh sách nằm ở `docs/DANH-SACH-DOI-TUONG-XIN-CHU.xlsx`. Sửa xong thì chạy:
+
+```bash
+bun install --no-save read-excel-file@9.3.32
+node scripts/build-audiences.mjs
+bun test
+```
+
+Đối tượng mới cần thêm từ khóa nhận ra trong `lib/audience-keywords.cjs`; ngôn ngữ mới cần thêm tên gọi trong `lib/code-words.cjs`. `bun test` báo tên mục còn thiếu.
+
+### Sửa chữ Hán
+
+Muốn đổi chữ, lời chúc hoặc từ khóa điều mong, sửa `lib/calligraphy.cjs`. Nếu thêm chữ Hán mới thì chạy `bun install --no-save hanzi-writer-data@2.0.1` rồi `node scripts/build-strokes.mjs` để lấy dữ liệu nét.
+
+### Nhạc nền
+
+Nhạc nền là `public/assets/nhac/nhac-tet.mp3`, bản nhạc Tết không lời do dự án tự soạn bằng `scripts/build-nhac-tet.mjs`, không lấy từ bài hát hay bản thu nào. Sửa giai điệu trong script rồi chạy `node scripts/build-nhac-tet.mjs` (cần `ffmpeg`).
+
+Muốn dùng bài khác thì chép file mp3 đè lên file đó rồi tải lại trang. Chỉ dùng bài mà bạn có quyền phát trên live, vì TikTok có thể tắt tiếng buổi live dùng nhạc có bản quyền.
+
+## Lọc bình luận và khóa nick
+
+Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](https://www.tiktok.com/community-guidelines), vì người phát live chịu trách nhiệm cả về những gì công cụ hiện và đọc lên. Danh sách từ nằm trong `lib/moderation.cjs`.
+
+| Loại | Xử lý |
+| :--- | :--- |
+| Lời tục, tình dục; chửi bới, xúc phạm; thù ghét, kỳ thị; đe dọa | Không viết, không đọc, và khóa nick ngay từ lần đầu |
+| Quảng cáo cờ bạc, hàng cấm, lừa đảo; từ có nhiều nghĩa như "vl" | Bỏ qua bình luận, không khóa. "Xin chữ cho chồng bỏ lô đề" vẫn được chữ |
+| Link, số điện thoại | Vẫn cho chữ nhưng không hiện, không đọc bình luận |
+| Lời tuyệt vọng, kể cả khi kèm lời tục | Không khóa, báo người trực live |
+
+- Nick bị khóa thì bình luận, tim, follow không còn tác dụng và tên không lên bảng vàng. Quà của họ vẫn được cảm ơn và viết một chữ chung, vì họ đã trả tiền.
+- Xem, khóa tay và mở khóa ở trang quản trị, mục **Nick bị khóa**. Danh sách lưu trong `data/nick-bi-khoa.json`, giữ qua các buổi live.
+- Chủ kênh không bị khóa. Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
+- Phần mềm chỉ đọc được phòng live, không đuổi được người khỏi phòng. Việc đó làm trong ứng dụng TikTok: bấm vào bình luận hoặc tên người đó rồi chọn **Chặn**, hoặc thêm từ khóa trong **Cài đặt bình luận** của phòng live.
 
 ## JSON-RPC 2.0 (`POST /rpc`, `ws://localhost:3000/ws`)
 
 ```bash
 curl -X POST http://localhost:3000/rpc \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"temple.comment","params":{"user":"Minh","comment":"xin chữ thi đỗ"}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"ongdo.comment","params":{"user":"Minh","comment":"xin chữ thi đỗ"}}'
 ```
 
-- `temple.getState`: trạng thái sân chữ.
-- `temple.comment`: như một bình luận của người xem (`user`, `uniqueId`, `comment`).
-- `temple.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
-- `temple.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
-- `temple.grindInk` (`user`, `count`), `temple.beatDrum` (`user`).
-- `temple.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`).
-- `temple.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `temple.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`), `temple.speak` (`text`, `voice`), `temple.ttsStatus`.
+- `ongdo.getState`: trạng thái sân chữ.
+- `ongdo.comment`: như một bình luận của người xem (`user`, `uniqueId`, `comment`).
+- `ongdo.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
+- `ongdo.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
+- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`).
+- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
+- `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
 
-## 🗂️ Lịch Sử Live (`data/live-history.sqlite`)
+## File bình luận theo buổi (`data/binh-luan/`)
+
+Mỗi buổi live có một file mở được bằng Excel, đặt theo giờ Việt Nam lúc live bắt đầu kết nối, ví dụ `data/binh-luan/2026/12/2026-12-28_20h05.csv`. Bình luận được ghi vào file sau khoảng 2 giây. Bình luận thử và giả lập không được ghi.
+
+| Cột | Nội dung |
+| :--- | :--- |
+| Thời gian, Tên người xem, ID TikTok, Bình luận | Bình luận nguyên văn |
+| Live hiểu | `Hiểu rõ`; `Chỉ nói xin chữ`; `Không rõ xin chữ gì` (xin chữ kèm điều live chưa hiểu); `Bỏ qua, có vẻ đang xin`; `Giơ tay, chưa nói chữ gì`; `Trò chuyện`; `Cần quan tâm` (lời tuyệt vọng); `Bị lọc` |
+| Điều mong, Đối tượng | Live xếp người xin vào nhóm nào |
+| Chữ đã cho, Ghi chú | Chữ miễn phí ông đồ đã tặng cho bình luận đó, hoặc lý do chưa cho |
+
+Muốn cải thiện live thì lọc cột **Live hiểu** lấy `Không rõ xin chữ gì` và `Bỏ qua, có vẻ đang xin`, rồi thêm từ khóa trong `lib/calligraphy.cjs` hoặc `lib/audience-keywords.cjs`.
+
+### Ông đồ đã đọc gì (`..._ong-do-da-doc.csv`) và bảng đối chiếu (`..._doi-chieu.csv`)
+
+Hai file nằm cạnh file bình luận của cùng buổi, được viết lại mỗi 10 giây khi có thay đổi.
+
+- `..._ong-do-da-doc.csv`: mọi câu live đã đọc, theo thứ tự đọc: giờ, loại câu, đọc cho ai, nguyên văn, đã đọc hay phải bỏ và vì sao. Lưu trong bảng `spoken` của `live-history.sqlite`.
+- `..._doi-chieu.csv`: mỗi bình luận một dòng. **Kết quả** là `Đã đọc`, `Chưa đọc`, `Đang chờ` hay `Không tính`, kèm **Nguyên nhân**, giờ đọc và câu đã đọc lên.
+
+Kết quả do màn hình live báo về khi câu phát hết. Buổi live trước khi có tính năng này thì không có hai file.
+
+Đang live mà mở file bằng Excel thì file bị khóa; đóng Excel lại, server tự ghi bù những dòng còn thiếu. File có tên người xem nên nằm trong `data/`, không lên git.
+
+## Lịch sử live (`data/live-history.sqlite`)
+
+Đang live mà rớt kết nối TikTok thì server tự nối lại sau 2 giây, rồi thưa dần tới mỗi phút, trong 30 phút. Buổi live kết thúc hoặc bấm **Ngắt** thì không nối lại.
 
 Khi đã kết nối một phòng live, server tự ghi mọi sự kiện vào SQLite để phân tích sau. Dữ liệu giả lập và lệnh gọi qua RPC không được ghi.
 
 - `sessions`: mỗi dòng là một phiên live (`room_id`, `username`, `started_at`, `ended_at`). Kết nối lại cùng phiên thì ghi tiếp vào dòng cũ. `ended_at` trống nếu server tắt khi live chưa kết thúc.
 - `events`: mỗi dòng là một sự kiện, cột `type` gồm `comment`, `gift`, `like`, `follow`, `share`, `join`, `viewers`. Một chuỗi combo quà là một dòng. `quantity` là số quà, số tim hoặc số người xem; `coins` là tổng xu.
-- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, `work` là mã bức chữ, `tier` là hạng giấy, `coins`).
+- `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, riêng chữ lập trình là `code`, `work` là mã bức chữ, `tier` là hạng giấy, `coins`, `event_id` là bình luận được chữ, trống nếu là quà, `started_at` và `written_at` là lúc bắt đầu lượt và lúc viết xong; trừ `created_at` là ra thời gian khách chờ).
 - Thời gian là mili giây UTC (Unix epoch).
 
 ```sql
@@ -100,21 +186,40 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ```text
 ├── server.js                     # HTTP, WebSocket, JSON-RPC và kết nối TikTok Live
 ├── tts_worker.py                 # Tiến trình giọng đọc ZeroTTS
+├── requirements.txt              # Thư viện Python của giọng đọc
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
+│   ├── name-words.cjs            # Tên người và từ ghép: chữ Hán, từ dễ nhầm với tên
+│   ├── read-aloud.cjs            # Đọc bình luận: phiên âm và lọc trước khi đọc to
+│   ├── moderation.cjs            # Lời nào bị lọc, lời nào khóa nick
+│   ├── block-list.cjs            # Danh sách nick bị khóa
+│   ├── viewer-voice.cjs          # Chọn giọng nữ, nam theo tên người xem
+│   ├── tts-cache.cjs             # Dọn giọng đã tạo khi quá dung lượng
+│   ├── tiktok-gift-payload.cjs   # Đọc tin quà của TikTok, tính chuỗi quà
+│   ├── thanks.cjs                # Lời cảm ơn quà và tim, tên quà tiếng Việt
+│   ├── announcements.cjs         # Lời với cả phòng: chữ tặng chung và thơ lục bát
+│   ├── audience-keywords.cjs     # Từ khóa nhận ra từng đối tượng và lời tặng riêng
+│   ├── code-words.cjs            # Đọc bình luận xin chữ lập trình
+│   ├── comment-text.cjs          # Chuẩn hóa và so khớp bình luận
+│   ├── audiences.json, code-words.json  # Tạo từ file Excel, không sửa tay
+│   ├── comment-files.cjs         # Ghi bình luận ra file CSV theo buổi
 │   └── live-history.cjs          # Ghi lịch sử live vào SQLite
 ├── public/
 │   ├── index.html, admin.html
 │   ├── css/ong-do.css
 │   ├── js/live.js                # Diễn từng lượt xin chữ
 │   ├── js/calligraphy-queue.js   # Thứ tự lượt và nhịp thời gian
+│   ├── js/calligraphy-layout.js  # Xếp chữ lên tờ giấy
 │   ├── js/calligraphy-stage.js   # Vẽ chữ theo từng nét
+│   ├── js/luck-jar.js            # Hũ lộc cho quà từ 100 xu
 │   ├── js/audio.js, particles.js
-│   └── assets/ong-do/, assets/han/
-├── scripts/build-strokes.mjs     # Lấy dữ liệu nét cho các chữ trong kho
+│   └── assets/ong-do/, assets/han/, assets/latin/, assets/nhac/
+├── docs/                         # File Excel danh sách, chính sách TikTok, ảnh minh họa
+├── scripts/build-strokes.mjs     # Lấy dữ liệu nét cho các chữ Hán trong kho
+├── scripts/build-latin.mjs       # Dựng nét bút lông cho chữ Latin và ký hiệu
+├── scripts/build-audiences.mjs   # Đọc file Excel danh sách đối tượng
+├── scripts/build-nhac-tet.mjs    # Soạn bản nhạc Tết làm nhạc nền
 └── data/                         # Lịch sử live, trạng thái buổi, bộ đệm giọng đọc
 ```
 
-Phần ngôi chùa 3D cũ (`temple-3d*.js`, `gift-*.js`, `character-state-machine.js`, `live.css` và ảnh Phật) vẫn còn trong thư mục nhưng màn hình mới không dùng tới.
-
-Dữ liệu nét chữ lấy từ [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data), theo giấy phép Arphic Public License kèm tại `public/assets/han/ARPHICPL.TXT`.
+Dữ liệu nét chữ lấy từ [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data), theo giấy phép Arphic Public License kèm tại `public/assets/han/ARPHICPL.TXT`. Nét chữ Latin dựng từ bộ chữ Hershey (dữ liệu phạm vi công cộng trong gói [hersheytext](https://github.com/techninja/hersheytextjs)).

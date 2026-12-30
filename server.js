@@ -3,20 +3,32 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const cors = require('cors');
 const { WebSocketServer } = require('ws');
-const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
+const { TikTokLiveConnection, WebcastEvent, ControlEvent, ControlAction } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
-const { LiveHistory } = require('./lib/live-history.cjs');
-const { WORKS, GROUP_LABELS, BY_ID, readWish, paperTier, pickWork, pickBlessing, composeSpeech, publicWork } = require('./lib/calligraphy.cjs');
+const { LiveHistory, eventTime } = require('./lib/live-history.cjs');
+const { WORKS, GROUP_LABELS, BY_ID, readWish, isRaisingHand, isInDistress, soundsLikeAsking, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
+const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs');
+const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
+const { BlockList } = require('./lib/block-list.cjs');
+const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
+const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
+const { CommentFiles, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
+const { composeAnnouncement } = require('./lib/announcements.cjs');
+const { trimCache } = require('./lib/tts-cache.cjs');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const TTS_CACHE_DIR = path.join(DATA_DIR, 'tts-cache');
 const STATE_FILE = path.join(DATA_DIR, 'session-state.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'live-history.sqlite');
+const COMMENT_DIR = path.join(DATA_DIR, 'binh-luan');
+const BLOCKED_FILE = path.join(DATA_DIR, 'nick-bi-khoa.json');
+
+const TTS_CACHE_MB = Number(process.env.TTS_CACHE_MB) || 1024;
 
 fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+trimCache(TTS_CACHE_DIR, TTS_CACHE_MB * 1024 * 1024);
 
 // ============================================================================
 // 1. NHỊP CỦA BUỔI CHO CHỮ
@@ -26,20 +38,26 @@ const INK_GOAL = 1000;                    // số tim để đầy một nghiên
 const COMMUNAL_WORK_MS = 10 * 60 * 1000;  // bức chữ tặng cả phòng cách nhau ít nhất 10 phút
 const GIFT_IDLE_MS = 5000;                // chuỗi quà ngưng 5 giây thì coi là xong
 const EVERYONE = 'Cả Nhà';
+const DEFAULT_VOICE = 'huuduc';           // Hữu Đức: nam, lớn tuổi, trầm, điềm đạm
+/** Nhịp đọc: càng nhỏ càng chậm và trầm, 1 là giọng gốc. */
+const readPace = (value) => Math.round(Math.min(1.1, Math.max(0.8, Number(value) || 0.94)) * 100) / 100;
+const DEFAULT_PACE = readPace(process.env.ELDER_PACE);
+const currentPace = () => state.settings.ttsPace ?? DEFAULT_PACE;
 
 // ============================================================================
-// 2. ZEROTTS PYTHON WORKER MANAGER (VOICE: MAI CHI)
+// 2. ZEROTTS PYTHON WORKER MANAGER
 // ============================================================================
 class ZeroTTSManager {
   constructor() {
     this.proc = null;
     this.ready = false;
     this.status = 'starting';
-    this.voice = 'maichi';
-    this.voices = ['maichi'];
+    this.voice = DEFAULT_VOICE;
+    this.voices = [DEFAULT_VOICE];
     this.model = 'zeroweight-ai/ZeroTTS';
     this.pending = new Map();
     this.inflight = new Map();
+    this.finished = new Map(); // câu đã tạo giọng -> kết quả của worker
     this.reqCounter = 0;
     this.buffer = '';
     if (process.env.DISABLE_ZEROTTS_WORKER === '1') {
@@ -61,7 +79,7 @@ class ZeroTTSManager {
   startWorker() {
     const pyBin = this.resolvePythonBin();
     const scriptPath = path.join(__dirname, 'tts_worker.py');
-    console.log(`[ZeroTTS] Khởi chạy worker với ${pyBin} (Giọng mặc định: Mai Chi)...`);
+    console.log(`[ZeroTTS] Khởi chạy worker với ${pyBin} (giọng mặc định: Hữu Đức)...`);
 
     this.status = 'loading';
     this.proc = spawn(pyBin, [scriptPath], {
@@ -113,8 +131,8 @@ class ZeroTTSManager {
       } else if (msg.type === 'ready') {
         this.ready = true;
         this.status = 'ready';
-        this.voice = msg.voice || 'maichi';
-        this.voices = msg.voices || ['maichi'];
+        this.voice = msg.voice || DEFAULT_VOICE;
+        this.voices = msg.voices || [DEFAULT_VOICE];
         this.model = msg.model || this.model;
         console.log(`[ZeroTTS] Sẵn sàng sau ${msg.loadSec}s! Giọng: ${this.voice} (${this.voices.join(', ')})`);
         broadcastNotification('tts.status', this.getStatus());
@@ -140,21 +158,29 @@ class ZeroTTSManager {
       ready: this.ready,
       status: this.status,
       engine: 'ZeroTTS (zeroweight-ai/ZeroTTS)',
-      voice: state.settings.ttsVoice || this.voice || 'maichi',
+      voice: state.settings.ttsVoice || this.voice || DEFAULT_VOICE,
       voices: this.voices,
+      pace: currentPace(),
+      defaultVoice: DEFAULT_VOICE,
+      groups: VOICE_GROUPS,
+      defaultPace: DEFAULT_PACE,
       model: this.model
     };
   }
 
-  synthesize(text, voiceOverride) {
+  synthesize(text, voiceOverride, paceOverride) {
     const cleanText = String(text || '').trim();
     if (!cleanText) return Promise.resolve({ ok: false, error: 'Empty text' });
-    const voice = (voiceOverride || state.settings.ttsVoice || 'maichi').toLowerCase();
-    const dedupKey = `${voice}::${cleanText}`;
+    const voice = (voiceOverride || state.settings.ttsVoice || DEFAULT_VOICE).toLowerCase();
+    const pace = paceOverride ? readPace(paceOverride) : currentPace();
+    const dedupKey = `${voice}::${pace}::${cleanText}`;
 
     if (this.inflight.has(dedupKey)) {
       return this.inflight.get(dedupKey);
     }
+    // Worker làm từng câu một, nên câu đã có sẵn mà hỏi lại worker thì phải đợi câu đang tạo dở.
+    const finished = this.finished.get(dedupKey);
+    if (finished && fs.existsSync(path.join(TTS_CACHE_DIR, finished.file))) return Promise.resolve(finished);
 
     const promise = new Promise((resolve) => {
       if (!this.proc || !this.ready) {
@@ -167,8 +193,14 @@ class ZeroTTSManager {
       }, 30000);
 
       this.pending.set(id, { resolve, timer });
-      const payload = JSON.stringify({ id, text: cleanText, voice }) + '\n';
+      const payload = JSON.stringify({ id, text: cleanText, voice, pace }) + '\n';
       this.proc.stdin.write(payload);
+    }).then((result) => {
+      if (result.ok && result.file) {
+        this.finished.set(dedupKey, result);
+        trimMap(this.finished, 2000);
+      }
+      return result;
     }).finally(() => {
       this.inflight.delete(dedupKey);
     });
@@ -192,12 +224,10 @@ const DEFAULT_STATE = {
   recentWorks: [],
   recentEvents: [],
   settings: {
-    ttsEnabled: true,
-    ttsVoice: 'maichi',
-    bgMusicEnabled: true,
-    sfxEnabled: true,
-    autoSim: false,
-    autoSimIntervalMs: 9500
+    ttsVoice: DEFAULT_VOICE,
+    viewerVoiceOn: true,        // tên rõ nữ, nam thì người xem tự nói bình luận
+    viewerVoicesOff: [],        // giọng không dùng cho người xem
+    autoSim: false
   },
   tiktok: {
     connected: false,
@@ -205,7 +235,10 @@ const DEFAULT_STATE = {
     username: '',
     roomId: null,
     viewerCount: 0,
-    lastError: null
+    lastError: null,
+    connectedAt: null, // lúc nối được gần nhất
+    droppedAt: null,   // lúc rớt giữa buổi; còn giá trị nghĩa là chưa nối lại được
+    endedAt: null      // lúc TikTok báo buổi live kết thúc
   }
 };
 
@@ -229,9 +262,10 @@ function loadState() {
 let state = loadState();
 
 let saveTimer = null;
+/** Lưu nhiều nhất mỗi 1,2 giây một lần. Không hẹn lại từ đầu khi có việc mới, vì lúc đông thì sẽ không bao giờ tới giờ lưu. */
 function saveState() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
+  saveTimer ??= setTimeout(() => {
+    saveTimer = null;
     const toSave = {
       sessionRoomId: state.sessionRoomId,
       totalPoints: state.totalPoints,
@@ -243,16 +277,24 @@ function saveState() {
       recentWorks: state.recentWorks,
       settings: { ...state.settings, autoSim: false }
     };
-    fs.promises.writeFile(STATE_FILE, JSON.stringify(toSave, null, 2), 'utf8').catch((e) => {
+    try {
+      // Ghi ra file nháp rồi mới thay, để tắt máy giữa chừng không làm hỏng bảng vàng.
+      const draft = `${STATE_FILE}.tmp`;
+      fs.writeFileSync(draft, JSON.stringify(toSave), 'utf8');
+      fs.renameSync(draft, STATE_FILE);
+    } catch (e) {
       console.error('[State] Lỗi lưu file:', e.message);
-    });
+    }
   }, 1200);
 }
+
+const blockList = new BlockList(BLOCKED_FILE);
 
 const HONORS = ['Trạng nguyên', 'Bảng nhãn', 'Thám hoa'];
 
 function getLeaderboard(limit = 6) {
   return Object.values(state.scholars)
+    .filter((s) => !blockList.has(s))
     .sort((a, b) => b.points - a.points)
     .slice(0, limit)
     .map((s, index) => ({
@@ -264,20 +306,20 @@ function getLeaderboard(limit = 6) {
       points: s.points
     }));
 }
-// Bộ lọc chặn ký tự lạ (Cuneiform 𒐫, Zalgo, Braille, ký tự spam) & từ ngữ phản cảm
+// Ký tự lạ (Cuneiform 𒐫, Zalgo, Braille, ký tự spam). Từ ngữ phản cảm nằm trong lib/moderation.cjs.
 const WEIRD_SPAM_RE = /[\u{12000}-\u{1254F}\uFDFD\u2800-\u28FF\u2580-\u259F]|[\u0300-\u036F]{3,}/u;
 const BRACKET_EMOTE_RE = /\[[^\]]{1,24}\]/g;
 const ALLOWED_VI_TEXT_RE = /[^0-9a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ\s.,!?]/g;
 const ALLOWED_VI_NAME_RE = /[^0-9a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ\s._-]/g;
+// Lời xin chữ lập trình giữ thêm ký hiệu như "=>", "C++". Trang live chỉ hiện nó bằng textContent.
+const ALLOWED_CODE_TEXT_RE = /[^\x20-\x7EÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]/g;
 const VI_LETTER_RE = /[a-zA-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ]/g;
-const BAD_WORDS_RE = /(đá dái|địt|lồn|cặc|đm|vcl|vl|yamate|i cư|lừa đảo|lừa à|te-le gram|telegram|bố là trùm)/i;
 
 function isBlockedSpamOrToxic(raw) {
   if (!raw) return true;
   const s = String(raw);
   if (WEIRD_SPAM_RE.test(s)) return true;
-  if (BAD_WORDS_RE.test(s)) return true;
-  return false;
+  return Boolean(moderate(s));
 }
 
 function sanitizeUserName(rawName) {
@@ -291,7 +333,7 @@ function sanitizeUserName(rawName) {
     .trim()
     .slice(0, 26);
 
-  if (!normalized || BAD_WORDS_RE.test(normalized)) {
+  if (!normalized || moderate(rawName)) {
     return 'Sĩ Tử Hữu Duyên';
   }
   const letters = normalized.match(VI_LETTER_RE) || [];
@@ -314,10 +356,18 @@ function sanitizeWishText(rawWish) {
     .replace(/^[.,!?\s-]+|[.,!?\s-]+$/g, '')
     .slice(0, 120);
 
-  if (!cleaned || BAD_WORDS_RE.test(cleaned)) return '';
+  if (!cleaned || moderate(cleaned)) return '';
   const letters = cleaned.match(VI_LETTER_RE) || [];
   if (letters.length < 2) return '';
   return cleaned;
+}
+
+/** Lời mong để hiện trong bong bóng của người xin và lưu lại cho lượt quà sau. */
+function presentWish(raw, wish) {
+  if (hasContact(raw)) return ''; // không phơi link, số điện thoại lên màn hình
+  if (wish?.group !== 'code') return sanitizeWishText(raw);
+  const cleaned = String(raw || '').normalize('NFC').replace(ALLOWED_CODE_TEXT_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return isBlockedSpamOrToxic(cleaned) ? '' : cleaned;
 }
 
 const userKey = (user, uniqueId) => String(uniqueId || user || '').slice(0, 40);
@@ -365,22 +415,25 @@ function getPublicState() {
     recentEvents: state.recentEvents.slice(0, 15),
     settings: state.settings,
     tiktok: state.tiktok,
-    tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: 'maichi' }
+    tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: DEFAULT_VOICE }
   };
 }
 
 // ============================================================================
 // 4. CÁC VIỆC DIỄN RA TRONG SÂN CHỮ
 // ============================================================================
-const freeTurnAt = new Map();   // người xem -> lúc nhận lượt miễn phí gần nhất
+const freeTurns = new Map();    // người xem -> lượt miễn phí gần nhất: { at, id, wish, work, historyId, started }
+const historyRows = new Map();  // mã lượt -> dòng trong lịch sử, để ghi giờ viết
+const askedBack = new Map();    // người xem -> lúc ông đồ hỏi lại gần nhất
 const lastWishes = new Map();   // người xem -> điều mong gần nhất, dùng khi họ tặng quà
 let lastCommunalWorkAt = 0;
+const announceTurns = new Map(); // loại lời với cả phòng -> lượt kế tiếp, để chữ và thơ đổi luân phiên
 
 function publish(event) {
   const entry = pushEventLog(event);
   saveState();
   const result = { event: entry, state: getPublicState() };
-  broadcastNotification('temple.event', result);
+  broadcastNotification('ongdo.event', result);
   return result;
 }
 
@@ -388,46 +441,138 @@ function clampCount(value, max) {
   return Math.max(1, Math.min(max, Math.floor(Number(value)) || 1));
 }
 
+// Tim tới liên tục, nên ông đồ gộp lại rồi cảm ơn một lần, không đọc tên từng người.
+const LIKE_THANKS_MS = 90000;
+const LIKE_THANKS_MIN = 20;
+let likesToThank = new Map();
+let likeThanksAt = 0;
+let likeThanksTimer = null;
+
+function resetLikeThanks() {
+  clearTimeout(likeThanksTimer);
+  likeThanksTimer = null;
+  likesToThank = new Map();
+}
+
+function countLikes(name, count, everyMs) {
+  likesToThank.set(name, (likesToThank.get(name) || 0) + count);
+  const total = [...likesToThank.values()].reduce((sum, value) => sum + value, 0);
+  if (likeThanksTimer || total < LIKE_THANKS_MIN) return;
+  likeThanksTimer = setTimeout(() => {
+    const text = composeLikeThanks(likesToThank);
+    resetLikeThanks();
+    likeThanksAt = Date.now();
+    publish({ type: 'thanks', user: EVERYONE, text, ttsText: text, ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE });
+  }, Math.max(1500, likeThanksAt + everyMs - Date.now()));
+}
+
+/** Báo ngay khi quà tới. Lượt viết chữ có thể còn phải chờ người trước, hoặc chờ hết chuỗi quà. */
+function showGift({ key, user, uniqueId, avatar, giftName, coins }) {
+  broadcastNotification('ongdo.giftReceived', {
+    key, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', gift: giftLabel(giftName), coins, tier: paperTier(coins)
+  });
+}
+
+let lastViewerVoice = '';
+
+/**
+ * Giọng của người xem theo tên, giữ nguyên trong cả buổi. Không bao giờ trùng giọng ông đồ.
+ * Rỗng khi tên không rõ, đang tắt, hoặc không còn giọng nào: ông đồ đọc hộ.
+ */
+function viewerVoice(scholar) {
+  const { viewerVoiceOn, viewerVoicesOff, ttsVoice } = state.settings;
+  if (!viewerVoiceOn) return '';
+  scholar.voice = pickVoice(scholar.name, {
+    voices: zeroTts.ready ? zeroTts.voices : undefined,
+    except: [DEFAULT_VOICE, ttsVoice, ...viewerVoicesOff],
+    current: scholar.voice,
+    previous: lastViewerVoice
+  });
+  lastViewerVoice = scholar.voice || lastViewerVoice;
+  return scholar.voice;
+}
+
 const Rituals = {
   /** Ông đồ cho một người một chữ. Bình luận là tier 0; quà đổi khổ giấy và thứ tự chờ. */
+  /** params.replaces: lượt miễn phí chưa viết của chính người này, nay đổi sang chữ khác và giữ nguyên chỗ trong hàng. */
   requestCalligraphy(params = {}) {
+    const { replaces } = params;
     const coins = Math.max(0, Number(params.coins) || 0);
     const tier = paperTier(coins);
     const wish = params.workId && BY_ID.has(params.workId)
       ? { kind: 'named', group: BY_ID.get(params.workId).group, work: BY_ID.get(params.workId) }
       : params.wish || readWish(params.comment);
-    const points = tier === 0 ? 10 : Math.max(20, coins * (coins >= 100 ? 50 : coins >= 10 ? 30 : 20));
+    const points = replaces ? 0 : tier === 0 ? 10 : Math.max(20, coins * (coins >= 100 ? 50 : coins >= 10 ? 30 : 20));
     const scholar = recordScholar(params.user, params.uniqueId, params.avatar, points);
 
+    if (replaces) scholar.works = scholar.works.filter((id) => id !== replaces.work.id);
     const work = pickWork(wish, tier, scholar.works);
     scholar.works = [...scholar.works.filter((id) => id !== work.id), work.id].slice(-10);
-    const blessing = pickBlessing(work);
-    const speech = composeSpeech(scholar.name, work, blessing);
+    const blessing = pickBlessing(work, wish);
+    const shownWish = wish?.distress ? '' : presentWish(params.comment, wish);
 
-    state.worksGiven += 1;
-    state.recentWorks = [{ user: scholar.name, han: work.han, name: work.name, tier }, ...state.recentWorks].slice(0, 5);
+    // Quà dùng lại điều mong đã nói từ trước thì không đọc lại bình luận cũ.
+    const comment = params.remembered ? '' : shownWish;
+    const askVoice = viewerVoice(scholar);
+    const ask = askVoice ? composeAsk(comment, { wish, work }) : '';
+
+    const composeIntro = () => {
+      const reading = ask ? '' : composeReading(scholar.name, comment, { wish, work });
+      if (!coins) return reading;
+      const thanks = composeGiftThanks(scholar.name, params.giftName, tier);
+      return reading && `${thanks} ${reading}`.length <= 160 ? `${thanks} ${reading}` : thanks;
+    };
+
+    const shown = { ...publicWork(work), user: scholar.name, tier };
+    if (replaces) {
+      state.recentWorks = state.recentWorks.map((item) => (item === replaces.recent ? shown : item));
+    } else {
+      state.worksGiven += 1;
+      state.recentWorks = [shown, ...state.recentWorks].slice(0, 5);
+    }
 
     const result = publish({
-      type: 'calligraphy',
+      type: replaces ? 'changeWork' : 'calligraphy',
+      ...(replaces && { replaces: replaces.id }),
       user: scholar.name,
       uniqueId: scholar.uniqueId,
       avatar: scholar.avatar,
-      wish: sanitizeWishText(params.comment),
+      wish: shownWish, // không phơi lời tuyệt vọng lên màn hình
       work: publicWork(work),
       tier,
       coins,
       giftName: params.giftName || '',
+      giftLabel: coins ? giftLabel(params.giftName) : '',
       points,
       blessing,
-      ttsText: speech.full,
-      ttsShort: speech.short,
-      ttsVoice: state.settings.ttsVoice || 'maichi'
+      meaning: explainWork(work, blessing),
+      // Trong lúc viết: ông đồ cảm ơn quà, rồi người xem nói điều mình xin (hoặc ông đồ đọc hộ).
+      // Viết xong thì ông đồ đọc lời tặng.
+      ttsIntro: composeIntro(),
+      ttsAsk: ask,
+      ttsReply: wish?.greets && !params.remembered ? replyToGreeting() : '', // đáp ngay sau lời chúc
+      ttsAskVoice: ask ? askVoice : '',
+      ttsText: composeSpeech(scholar.name, work, blessing),
+      ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
+    let historyId = replaces?.historyId ?? null;
     if (params.live) {
-      liveHistory.recordCalligraphy({
+      const given = {
         uniqueId: params.uniqueId, nickname: params.user, comment: params.comment,
         group: wish?.group, work: work.name, tier, coins
-      });
+      };
+      if (historyId) liveHistory.changeCalligraphy(historyId, given);
+      else historyId = liveHistory.recordCalligraphy(given);
+      if (historyId && !replaces) {
+        historyRows.set(result.event.id, historyId);
+        trimMap(historyRows, 2000);
+      }
+    }
+    if (params.free) {
+      const key = userKey(sanitizeUserName(params.user), params.uniqueId);
+      freeTurns.delete(key);
+      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, started: false });
+      trimMap(freeTurns, 5000);
     }
     return result;
   },
@@ -444,7 +589,10 @@ const Rituals = {
     }
     const result = publish({ type: 'grindInk', user: scholar.name, count, points: count, full });
     if (full && Date.now() - lastCommunalWorkAt >= COMMUNAL_WORK_MS) {
+      resetLikeThanks(); // lời đầy nghiên đã cảm ơn cả nhà
       this.announce({ kind: 'ink' });
+    } else {
+      countLikes(scholar.name, count, params.manual ? 10000 : LIKE_THANKS_MS);
     }
     return result;
   },
@@ -459,39 +607,20 @@ const Rituals = {
   /** Lời ông đồ nói với cả phòng: khai bút, đầy mực, xướng danh, khép buổi. */
   announce(params = {}) {
     const top = getLeaderboard(3);
-    const lines = {
-      opening: {
-        title: 'Khai bút', workId: 'an-khang',
-        text: 'Hôm nay lão khai bút. Ai muốn xin chữ thì bình luận điều mình mong.'
-      },
-      ink: {
-        title: 'Nghiên đã đầy mực', workId: 'phong-dieu',
-        text: 'Mực đã đầy nghiên, cảm ơn cả nhà. Lão viết một bức tặng chung mọi người.'
-      },
-      honors: {
-        title: 'Xướng danh bảng vàng',
-        text: top.length
-          ? top.map((s) => `${s.title} ${s.name.replace(/[._-]+/g, ' ')}`).join(', ') + '. Lão chúc mừng các vị.'
-          : 'Bảng vàng còn trống. Mời các vị xin chữ để ghi tên.'
-      },
-      closing: {
-        title: 'Khép buổi', workId: 'phong-dieu',
-        text: 'Lão xin gác bút. Chúc cả nhà mưa thuận gió hòa, hẹn gặp lại buổi sau.'
-      }
-    };
-    const kind = lines[params.kind] ? params.kind : 'opening';
-    const line = lines[kind];
-    const work = line.workId ? BY_ID.get(line.workId) : null;
-    if (work) lastCommunalWorkAt = Date.now();
+    const turn = announceTurns.get(params.kind) ?? Math.floor(Math.random() * 6);
+    const { kind, title, text, work, verse, meaning, giftText } = composeAnnouncement(params.kind, top, turn);
+    announceTurns.set(kind, turn + 1);
+    lastCommunalWorkAt = Date.now();
     return publish({
-      type: 'announce', kind, user: EVERYONE, title: line.title, text: line.text,
+      type: 'announce', kind, user: EVERYONE, title, text,
       honors: kind === 'honors' ? top : [],
-      work: work ? publicWork(work) : null,
-      tier: work ? 4 : 0,
-      blessing: line.text,
-      ttsText: line.text,
-      ttsShort: line.text,
-      ttsVoice: state.settings.ttsVoice || 'maichi'
+      work: publicWork(work),
+      tier: 4,
+      blessing: verse,
+      meaning,
+      ttsIntro: text,      // đọc ngay khi bắt đầu viết
+      ttsText: giftText,   // đọc khi viết xong: tặng chữ, nghĩa của chữ và câu thơ
+      ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
   },
 
@@ -500,11 +629,14 @@ const Rituals = {
       ...state.settings,
       ...params
     };
+    // Nhịp để trống là theo mặc định, nên không lưu thành số: đổi ELDER_PACE sau này vẫn có tác dụng.
+    if (params.ttsPace) state.settings.ttsPace = readPace(params.ttsPace);
+    else if ('ttsPace' in params) delete state.settings.ttsPace;
     if (typeof params.autoSim === 'boolean') {
       configureAutoSim(params.autoSim);
     }
     saveState();
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
   },
 
@@ -512,11 +644,14 @@ const Rituals = {
   newSession(roomId = null) {
     const { settings, tiktok } = state;
     state = { ...structuredClone(DEFAULT_STATE), settings, tiktok, sessionRoomId: roomId };
-    freeTurnAt.clear();
+    freeTurns.clear();
+    askedBack.clear();
     lastWishes.clear();
     lastCommunalWorkAt = 0;
+    resetLikeThanks();
+    likeThanksAt = 0;
     saveState();
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
   }
 };
@@ -538,42 +673,168 @@ let tiktokConn = null;
 
 const commentCooldownMap = new Map();
 
-function parseViewerComment(commentText, user, uniqueId, avatar, { live = false } = {}) {
+/** Ông đồ hiểu một bình luận thế nào. File bình luận cũng dùng hàm này, nên ghi đúng điều live đã hiểu. */
+function understandComment(raw) {
+  // Người đang tuyệt vọng có thể văng tục. Họ cần được hỏi han, không bị khóa.
+  const distress = isInDistress(raw);
+  if (isBlockedSpamOrToxic(raw)) return { blocked: true, distress, moderation: distress ? null : moderate(raw), wish: null };
+  const clean = sanitizeWishText(raw);
+  const wish = readWish(clean, raw);
+  return { clean, distress, wish, hand: !wish && !distress && isRaisingHand(clean), shown: wish ? presentWish(raw, wish) : '' };
+}
+
+/** Khóa người vừa nhập lời vi phạm. Chủ kênh thì không, để khỏi tự khóa mình khi thử. */
+function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
+  if (uniqueId && uniqueId.toLowerCase() === state.tiktok.username.toLowerCase()) return;
+  if (blockList.has({ uniqueId, userId })) return;
+  const locked = blockList.lock({ uniqueId, userId, name: user, reason, comment, at });
+  if (!locked) return;
+  lastWishes.delete(userKey(sanitizeUserName(user), uniqueId));
+  console.log(`[Khóa nick] @${locked.uniqueId}: ${reason}`);
+  broadcastNotification('ongdo.state', getPublicState());
+}
+
+function parseViewerComment(commentText, user, uniqueId, avatar, { live = false, userId = '', at } = {}) {
   const raw = String(commentText || '').trim();
-  if (!raw || isBlockedSpamOrToxic(raw)) return null;
-
-  const cleanComment = sanitizeWishText(raw);
-  const wish = readWish(cleanComment);
-  if (!wish) return null;
-
+  const { blocked, clean, distress, moderation, wish, hand, shown: comment } = understandComment(raw);
+  // Ghi vì sao bình luận này không được đọc. Được lượt thì màn hình live sẽ báo sau.
+  const unread = (reason) => { if (live) liveHistory.markReading(liveHistory.lastCommentId, reason); };
+  if (distress) {
+    broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: raw.slice(0, 200) });
+  }
+  if (moderation) {
+    unread('blocked');
+    const lock = moderation.action === 'lock';
+    if (live && lock) lockViewer({ user, uniqueId, userId, comment: raw, reason: moderation.label, at });
+    // Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
+    return live ? null : { refused: `${moderation.label}: ${lock ? 'người xem thật sẽ bị khóa nick' : 'chỉ bỏ qua bình luận, không khóa nick'}.` };
+  }
+  if (blockList.has({ uniqueId, userId })) {
+    unread('locked');
+    return null;
+  }
   const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
-  if (now - (commentCooldownMap.get(key) || 0) < 3500) return null;
+  if (hand) answerRaisedHand(key, { user, uniqueId, avatar }, now);
+  if (!wish) {
+    unread(distress ? 'distress' : blocked ? 'blocked' : hand ? 'hand' : soundsLikeAsking(clean) ? 'missed' : 'chat');
+    return null;
+  }
+
+  if (now - (commentCooldownMap.get(key) || 0) < 3500) {
+    unread('fast');
+    return null;
+  }
   commentCooldownMap.delete(key);
   commentCooldownMap.set(key, now);
   trimMap(commentCooldownMap, 600);
 
-  lastWishes.delete(key);
-  lastWishes.set(key, { wish, comment: cleanComment });
+  // Lời chúc ông đồ không thay chữ mà họ đã xin trước đó.
+  if (!(wish.greets && !wish.work && lastWishes.has(key))) {
+    lastWishes.delete(key);
+    lastWishes.set(key, { wish, comment });
+  }
   trimMap(lastWishes, 2000);
 
-  if (now - (freeTurnAt.get(key) ?? -Infinity) < FREE_TURN_MS) return null;
-  freeTurnAt.delete(key);
-  freeTurnAt.set(key, now);
-  trimMap(freeTurnAt, 5000);
-  return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment: cleanComment, wish, live });
+  const turn = freeTurns.get(key);
+  if (!turn || now - turn.at >= FREE_TURN_MS) {
+    return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true });
+  }
+  if (wish.distress) {
+    unread('distress');
+    return null;
+  }
+  if (!turn.started && wantsAnother(turn, wish)) {
+    Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, replaces: turn });
+    return null;
+  }
+  unread(wantsAnother(turn, wish) ? 'another' : 'again');
+  remindOfTurn(turn, { user, uniqueId, avatar }, now, wish.greets);
+  return null;
+}
+
+/** Không thêm lượt, nhưng báo cho người xem biết ông đồ đã nghe. Màn hình live biết còn mấy người trước họ. */
+function remindOfTurn(turn, { user, uniqueId, avatar }, now, greets = false) {
+  broadcastNotification('ongdo.heard', {
+    id: turn.id, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', work: turn.work.name,
+    greets, started: turn.started, minutesLeft: Math.ceil((turn.at + FREE_TURN_MS - now) / 60000)
+  });
+}
+
+/** Người chỉ gõ "con", "em": đang có lượt thì nhắc, chưa có thì hỏi muốn chữ gì. Mỗi người nhiều nhất một lần mỗi phút. */
+function answerRaisedHand(key, viewer, now) {
+  if (now - (askedBack.get(key) || 0) < 60000) return;
+  askedBack.delete(key);
+  askedBack.set(key, now);
+  trimMap(askedBack, 600);
+  const turn = freeTurns.get(key);
+  if (turn && now - turn.at < FREE_TURN_MS) remindOfTurn(turn, viewer, now);
+  else broadcastNotification('ongdo.askBack', { user: sanitizeUserName(viewer.user || viewer.uniqueId), avatar: viewer.avatar || '' });
+}
+
+/** Điều vừa nói có khác lượt đang chờ không. "Xin chữ" trống không đổi gì; điều mong cùng nhóm thì giữ chữ đã chọn. */
+function wantsAnother(turn, wish) {
+  if (wish.kind === 'ask' || turn.wish.distress || (wish.greets && !wish.work)) return false;
+  if (wish.work) return wish.work.id !== turn.work.id;
+  return wish.group !== turn.wish.group;
+}
+
+/** Màn hình live báo đã bắt đầu viết một lượt: từ lúc này không đổi chữ được nữa. */
+function markTurnStarted(id) {
+  for (const turn of freeTurns.values()) if (turn.id === id) turn.started = true;
+  if (historyRows.has(id)) liveHistory.markStarted(historyRows.get(id));
+  return true;
+}
+
+/** Màn hình live báo hàng đã đầy nên không nhận lượt này: trả lại lượt, để lát nữa họ xin lại được. */
+function returnTurn(id) {
+  const found = [...freeTurns].find(([, turn]) => turn.id === id && !turn.started);
+  if (!found) return false;
+  const [key, turn] = found;
+  freeTurns.delete(key);
+  state.worksGiven -= 1;
+  state.recentWorks = state.recentWorks.filter((item) => item !== turn.recent);
+  const scholar = state.scholars[key];
+  if (scholar) {
+    scholar.works = scholar.works.filter((work) => work !== turn.work.id);
+    scholar.points -= turn.points;
+    state.totalPoints -= turn.points;
+  }
+  if (turn.historyId) liveHistory.removeCalligraphy(turn.historyId);
+  historyRows.delete(id);
+  saveState();
+  broadcastNotification('ongdo.state', getPublicState());
+  return true;
+}
+
+/** Màn hình live báo một câu đã đọc được hay chưa, kèm nguyên văn câu đó. */
+function recordSpoken({ id, kind, user, text, result, ago }) {
+  if (!id || !text || !SPOKEN_KINDS[kind] || !SPOKEN_RESULTS[result]) return false;
+  liveHistory.recordSpoken({
+    turnId: String(id), kind, user: String(user || '').slice(0, 80), text: String(text).slice(0, 600), result,
+    ago: Math.min(120000, Math.max(0, Number(ago) || 0)), calligraphyId: historyRows.get(id)
+  });
+  return true;
+}
+
+/** Màn hình live báo đã viết xong nét cuối. */
+function markTurnWritten(id) {
+  if (historyRows.has(id)) liveHistory.markWritten(historyRows.get(id));
+  return true;
 }
 
 /** Quà dùng điều mong gần nhất của người tặng; chưa nói thì pickWork cho chữ mặc định. */
-function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = false }) {
+function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = false, shown = false }) {
+  if (!shown) showGift({ key: `${Date.now()}.${Math.random()}`, user, uniqueId, avatar, giftName, coins: Math.max(1, Number(coins) || 1) });
   const spoken = comment && !isBlockedSpamOrToxic(comment) ? sanitizeWishText(comment) : '';
-  const wish = readWish(spoken);
+  const wish = readWish(spoken, comment);
   const remembered = lastWishes.get(userKey(sanitizeUserName(user), uniqueId));
   return Rituals.requestCalligraphy({
     user, uniqueId, avatar, giftName, live,
     coins: Math.max(1, Number(coins) || 1),
     wish: wish || remembered?.wish,
-    comment: wish ? spoken : remembered?.comment
+    remembered: !wish,
+    comment: wish ? presentWish(comment, wish) : remembered?.comment
   });
 }
 
@@ -583,6 +844,8 @@ function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = 
  */
 const openGiftStreaks = new Map();
 
+const nameOfStreak = ({ count, giftName }) => (count > 1 ? `${count}x ${giftName}` : giftName);
+
 function finishGiftStreak(groupId) {
   const streak = openGiftStreaks.get(groupId);
   if (!streak) return;
@@ -591,8 +854,9 @@ function finishGiftStreak(groupId) {
   giveForGift({
     ...streak.sender,
     coins: streak.coins,
-    giftName: streak.count > 1 ? `${streak.count}x ${streak.giftName}` : streak.giftName,
-    live: true
+    giftName: nameOfStreak(streak),
+    live: true,
+    shown: true
   });
 }
 
@@ -603,6 +867,7 @@ function addToGiftStreak(groupId, sender, giftName, count, coins) {
   clearTimeout(streak.timer);
   streak.timer = setTimeout(() => finishGiftStreak(groupId), GIFT_IDLE_MS);
   openGiftStreaks.set(groupId, streak);
+  showGift({ ...sender, key: String(groupId), giftName: nameOfStreak(streak), coins: streak.coins });
 }
 
 function finishAllGiftStreaks() {
@@ -621,7 +886,9 @@ function isNewMessage(data) {
   if (seenMessages.size > 5000) seenMessages.delete(seenMessages.values().next().value);
   return true;
 }
-const liveHistory = new LiveHistory(HISTORY_FILE);
+const commentFiles = new CommentFiles(COMMENT_DIR, understandComment, { isLocked: (uniqueId) => blockList.has({ uniqueId }) });
+const liveHistory = new LiveHistory(HISTORY_FILE, { onComment: () => commentFiles.schedule(), onReading: (sessionId) => commentFiles.scheduleReadings(sessionId) });
+commentFiles.start(liveHistory);
 
 async function resolveTikTokUsername(rawInput) {
   let input = String(rawInput || '').trim();
@@ -659,10 +926,57 @@ function extractUserFromEvent(data) {
     u.avatarMedium?.urlList?.[0] ||
     data?.profilePictureUrl ||
     '';
-  return { user, uniqueId, avatar };
+  const userId = u.id && String(u.id) !== '0' ? String(u.id) : '';
+  return { user, uniqueId, avatar, userId };
 }
 
-async function connectTikTokLive(usernameOrUrl) {
+// Rớt kết nối giữa buổi thì tự nối lại, thưa dần; quá 30 phút vẫn không được thì thôi.
+const RECONNECT_DELAYS_MS = [2000, 5000, 10000, 20000, 30000, 60000];
+const RECONNECT_LIMIT_MS = 30 * 60 * 1000;
+let reconnectTimer = null;
+let reconnectTurn = 0; // đổi mỗi khi người trực live bấm Kết nối hoặc Ngắt, để lượt tự nối cũ dừng lại
+
+function cancelReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  return ++reconnectTurn;
+}
+
+function scheduleReconnect(channel, attempt = 0, since = Date.now()) {
+  cancelReconnect();
+  if (Date.now() - since > RECONNECT_LIMIT_MS) {
+    console.warn(`[TikTok Live] Đã thôi tự nối lại @${channel}, hãy bấm Kết nối.`);
+    return;
+  }
+  const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)];
+  state.tiktok.connecting = true;
+  console.log(`[TikTok Live] Tự nối lại @${channel} sau ${delay / 1000} giây`);
+  broadcastNotification('ongdo.state', getPublicState());
+  reconnectTimer = setTimeout(async () => {
+    const connecting = connectTikTokLive(channel, state.tiktok.droppedAt);
+    const turn = reconnectTurn;
+    try {
+      await connecting;
+    } catch (err) {
+      console.warn(`[TikTok Live] Chưa nối lại được @${channel}:`, err.message);
+      if (turn === reconnectTurn) scheduleReconnect(channel, attempt + 1, since);
+    }
+  }, delay);
+}
+
+/** Lý do không nối được, nói cho người trực live hiểu. Câu gốc nằm ở cửa sổ server. */
+function connectErrorText(err) {
+  const text = `${err?.name || ''} ${err?.message || err || ''}`;
+  if (/offline|isn't online/i.test(text)) return 'Kênh này chưa phát live.';
+  if (/RateLimit|too many connections/i.test(text)) return 'Đã nối quá nhiều lần, hãy chờ vài phút rồi thử lại.';
+  if (/Room ?ID|SIGI_STATE|LiveRoom/i.test(text)) return 'Không tìm thấy phòng live. Hãy kiểm tra tên kênh và xem kênh có đang phát live không.';
+  if (/timed? ?out|ENOTFOUND|ECONN|EAI_AGAIN|Failed to connect|Unable to connect|fetch failed/i.test(text)) return 'Không tới được TikTok. Hãy kiểm tra mạng rồi thử lại.';
+  return err?.message || 'Không thể kết nối phòng Live (kiểm tra tài khoản đang phát Live chưa)';
+}
+
+/** @param {number|null} droppedAt lúc rớt, khi đây là lượt tự nối lại */
+async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
+  cancelReconnect();
   const cleanUser = await resolveTikTokUsername(usernameOrUrl);
   if (!cleanUser) {
     throw new Error('Không tìm thấy @username hợp lệ từ dữ liệu nhập vào');
@@ -670,10 +984,11 @@ async function connectTikTokLive(usernameOrUrl) {
 
   finishAllGiftStreaks();
   if (tiktokConn) {
+    const previous = tiktokConn;
+    tiktokConn = null; // bỏ trước khi đóng, để việc đóng này không bị coi là rớt kết nối
     try {
-      await tiktokConn.disconnect();
+      await previous.disconnect();
     } catch (_) {}
-    tiktokConn = null;
   }
   // A reconnect starts a new streak session; never carry cumulative counts
   // across rooms/connections even if TikTok reuses a group ID.
@@ -686,9 +1001,12 @@ async function connectTikTokLive(usernameOrUrl) {
     username: cleanUser,
     roomId: null,
     viewerCount: 0,
-    lastError: null
+    lastError: null,
+    connectedAt: null,
+    droppedAt,
+    endedAt: null
   };
-  broadcastNotification('temple.state', getPublicState());
+  broadcastNotification('ongdo.state', getPublicState());
 
   const connection = new TikTokLiveConnection(cleanUser, {
     processInitialData: true,
@@ -712,24 +1030,35 @@ async function connectTikTokLive(usernameOrUrl) {
     state.tiktok.connecting = false;
     state.tiktok.roomId = roomState?.roomId || tiktokConn?.roomId || null;
     state.tiktok.lastError = null;
+    state.tiktok.connectedAt = Date.now();
+    state.tiktok.droppedAt = null;
     console.log(`[TikTok Live] Đã kết nối phòng @${cleanUser} (roomId: ${state.tiktok.roomId})`);
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
   });
 
-  connection.on(ControlEvent.DISCONNECTED, () => {
+  let ended = false;
+  connection.on(WebcastEvent.STREAM_END, ({ action } = {}) => {
+    ended = action === ControlAction.CONTROL_ACTION_STREAM_ENDED;
+  });
+
+  connection.on(ControlEvent.DISCONNECTED, ({ code, reason } = {}) => {
     if (!isCurrentConnection()) return;
+    const dropped = state.tiktok.connected && !ended;
     giftComboTracker.clear();
     state.tiktok.connected = false;
     state.tiktok.connecting = false;
-    console.log(`[TikTok Live] Đã ngắt kết nối @${cleanUser}`);
-    broadcastNotification('temple.state', getPublicState());
+    console.log(`[TikTok Live] ${ended ? 'Buổi live đã kết thúc' : 'Mất kết nối'} @${cleanUser} (mã ${code ?? 'không rõ'}${reason ? `, ${reason}` : ''})`);
+    if (ended) state.tiktok.endedAt = Date.now();
+    if (dropped) state.tiktok.droppedAt = Date.now();
+    if (dropped) scheduleReconnect(cleanUser);
+    else broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(ControlEvent.ERROR, (err) => {
     if (!isCurrentConnection()) return;
     state.tiktok.lastError = err?.message || String(err);
     console.warn('[TikTok Live Warning]', state.tiktok.lastError);
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
   });
 
   connection.on(WebcastEvent.ROOM_USER, (data) => {
@@ -737,35 +1066,38 @@ async function connectTikTokLive(usernameOrUrl) {
     const viewerCount = Number(data?.total ?? data?.viewerCount ?? 0);
     if (viewerCount > 0) {
       state.tiktok.viewerCount = viewerCount;
-      broadcastNotification('temple.viewerCount', { viewerCount });
+      broadcastNotification('ongdo.viewerCount', { viewerCount });
     }
   });
 
   connection.on(WebcastEvent.MEMBER, (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
+    if (blockList.has({ uniqueId, userId })) return;
     recordScholar(user, uniqueId, avatar, 1);
-    broadcastNotification('temple.state', getPublicState());
+    broadcastStateSoon();
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
     const commentText = data?.content || data?.comment || '';
     console.log(`[TikTok Chat] ${user}: ${commentText}`);
-    parseViewerComment(commentText, user, uniqueId, avatar, { live: true });
+    parseViewerComment(commentText, user, uniqueId, avatar, { live: true, userId, at: eventTime(data, Date.now()) });
   });
 
   connection.on(WebcastEvent.LIKE, (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
+    if (blockList.has({ uniqueId, userId })) return;
     const likeCount = Math.min(15, Math.max(1, Number(data?.count ?? data?.likeCount ?? 1)));
     Rituals.grindInk({ user, uniqueId, avatar, count: likeCount });
   });
 
   const handleSocialEvent = (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
-    const { user, uniqueId, avatar } = extractUserFromEvent(data);
+    const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
+    if (blockList.has({ uniqueId, userId })) return;
     Rituals.beatDrum({ user, uniqueId, avatar });
   };
   connection.on(WebcastEvent.FOLLOW, handleSocialEvent);
@@ -824,48 +1156,56 @@ async function connectTikTokLive(usernameOrUrl) {
     state.tiktok.connected = true;
     state.tiktok.connecting = false;
     state.tiktok.roomId = roomState?.roomId || tiktokConn?.roomId || null;
-    broadcastNotification('temple.state', getPublicState());
+    broadcastNotification('ongdo.state', getPublicState());
     return state.tiktok;
   } catch (err) {
-    const message = err?.message || 'Không thể kết nối phòng Live (kiểm tra tài khoản đang phát Live chưa)';
+    console.warn(`[TikTok Live] Không nối được @${cleanUser}:`, err?.message || err);
+    const message = connectErrorText(err);
     if (isCurrentConnection()) {
       giftComboTracker.clear();
       state.tiktok.connected = false;
       state.tiktok.connecting = false;
       state.tiktok.lastError = message;
-      broadcastNotification('temple.state', getPublicState());
+      broadcastNotification('ongdo.state', getPublicState());
     }
     throw new Error(message);
   }
 }
 
 function disconnectTikTokLive() {
+  cancelReconnect();
   finishAllGiftStreaks();
   if (tiktokConn) {
-    try {
-      tiktokConn.disconnect();
-    } catch (_) {}
+    const previous = tiktokConn;
     tiktokConn = null;
+    previous.disconnect().catch(() => {});
   }
   giftComboTracker.clear();
   state.tiktok.connected = false;
   state.tiktok.connecting = false;
   state.tiktok.viewerCount = 0;
-  broadcastNotification('temple.state', getPublicState());
+  state.tiktok.lastError = null;
+  state.tiktok.droppedAt = null;
+  broadcastNotification('ongdo.state', getPublicState());
   return state.tiktok;
 }
 
 // ============================================================================
 // 6. AUTO-SIMULATION ENGINE (CHẾ ĐỘ TỰ ĐỘNG GIẢ LẬP ĐÔNG NGƯỜI XEM)
 // ============================================================================
+const SIM_EVERY_MS = 9500;
 let autoSimTimer = null;
 const SIM_VIEWERS = [
-  { user: 'Ngọc Anh', uniqueId: 'sim.ngocanh', wish: 'Cầu cho bố mẹ luôn mạnh khỏe' },
-  { user: 'Minh Quân', uniqueId: 'sim.minhquan', wish: 'Mong công việc thuận lợi, buôn bán đông khách' },
-  { user: 'Thảo Vy', uniqueId: 'sim.thaovy', wish: 'Con xin chữ thi đỗ đại học' },
-  { user: 'Hoàng Nam', uniqueId: 'sim.hoangnam', wish: 'Xin chữ Nhẫn ạ' },
-  { user: 'Thanh Hà', uniqueId: 'sim.thanhha', wish: 'Mong gia đình bình an, mưa thuận gió hòa' },
-  { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', wish: 'Cầu tình duyên năm mới' }
+  { user: 'Ngọc Anh', uniqueId: 'sim.ngocanh', comment: 'Cầu cho bố mẹ luôn mạnh khỏe' },
+  { user: 'Minh Quân', uniqueId: 'sim.minhquan', comment: 'Mong công việc thuận lợi, buôn bán đông khách' },
+  { user: 'Thảo Vy', uniqueId: 'sim.thaovy', comment: 'Con xin chữ thi đỗ đại học' },
+  { user: 'Hoàng Nam', uniqueId: 'sim.hoangnam', comment: 'Xin chữ Nhẫn ạ' },
+  { user: 'Thanh Hà', uniqueId: 'sim.thanhha', comment: 'Mong gia đình bình an, mưa thuận gió hòa' },
+  { user: 'Đức Thịnh', uniqueId: 'sim.ducthinh', comment: 'Cầu tình duyên năm mới' },
+  { user: 'Tuấn Kiệt', uniqueId: 'sim.tuankiet', comment: 'Em code JavaScript, xin chữ const' },
+  { user: 'Khánh Linh', uniqueId: 'sim.khanhlinh', comment: 'Dev Python xin chữ khai báo hàm' },
+  { user: 'Gia Huy', uniqueId: 'sim.giahuy', comment: 'Em code Java, xin chữ vòng lặp for' },
+  { user: 'Bảo Trâm', uniqueId: 'sim.baotram', comment: 'Shop em xin chữ nổ đơn' }
 ];
 
 function runSingleSimulationStep() {
@@ -873,14 +1213,14 @@ function runSingleSimulationStep() {
   const roll = Math.random();
   if (roll < 0.6) {
     // Bỏ qua giới hạn 10 phút để màn hình thử luôn có việc.
-    Rituals.requestCalligraphy({ ...viewer, comment: viewer.wish });
+    Rituals.requestCalligraphy(viewer);
   } else if (roll < 0.75) {
     Rituals.grindInk({ ...viewer, count: 15 });
   } else if (roll < 0.85) {
     Rituals.beatDrum(viewer);
   } else {
     const coins = [1, 5, 30, 100][Math.floor(Math.random() * 4)];
-    giveForGift({ ...viewer, comment: viewer.wish, coins, giftName: 'Quà thử' });
+    giveForGift({ ...viewer, coins, giftName: 'Quà thử' });
   }
 }
 
@@ -893,7 +1233,7 @@ function configureAutoSim(enabled) {
   }
   if (state.settings.autoSim) {
     runSingleSimulationStep();
-    autoSimTimer = setInterval(runSingleSimulationStep, state.settings.autoSimIntervalMs || 9500);
+    autoSimTimer = setInterval(runSingleSimulationStep, SIM_EVERY_MS);
   }
 }
 
@@ -902,26 +1242,46 @@ function configureAutoSim(enabled) {
 // ============================================================================
 async function handleRpcCall(method, params = {}) {
   switch (method) {
-    case 'temple.getState':
+    case 'ongdo.getState':
       return getPublicState();
-    case 'temple.requestCalligraphy':
+    case 'ongdo.requestCalligraphy':
       return Rituals.requestCalligraphy({ ...params, live: false, wish: undefined });
-    case 'temple.grindInk':
-      return Rituals.grindInk(params);
-    case 'temple.beatDrum':
+    case 'ongdo.grindInk':
+      return Rituals.grindInk({ ...params, manual: true });
+    case 'ongdo.beatDrum':
       return Rituals.beatDrum(params);
-    case 'temple.announce':
+    case 'ongdo.announce':
       return Rituals.announce(params);
-    case 'temple.gift':
+    case 'ongdo.gift':
       return giveForGift({ ...params, live: false });
-    case 'temple.updateSettings':
+    case 'ongdo.updateSettings':
       return Rituals.updateSettings(params);
-    case 'temple.newSession':
+    case 'ongdo.newSession':
       return Rituals.newSession(state.tiktok.roomId ? String(state.tiktok.roomId) : null);
-    case 'temple.comment':
+    case 'ongdo.comment':
       return parseViewerComment(params.comment, params.user, params.uniqueId, params.avatar);
-    case 'temple.speak': {
-      const res = await zeroTts.synthesize(params.text, params.voice || 'maichi');
+    case 'ongdo.turnStarted':
+      return markTurnStarted(params.id);
+    case 'ongdo.queueFull':
+      return returnTurn(params.id);
+    case 'ongdo.turnWritten':
+      return markTurnWritten(params.id);
+    case 'ongdo.spoken':
+      return recordSpoken(params);
+    case 'ongdo.blockedUsers':
+      return blockList.users;
+    case 'ongdo.lockUser': {
+      const uniqueId = await resolveTikTokUsername(params.uniqueId);
+      if (!/^[\w.]+$/.test(uniqueId)) throw new Error('Tên tài khoản chỉ gồm chữ không dấu, số, dấu chấm và gạch dưới');
+      lockViewer({ user: '', uniqueId, reason: CATEGORIES.manual });
+      return blockList.users;
+    }
+    case 'ongdo.unlockUser':
+      blockList.unlock(params.uniqueId);
+      broadcastNotification('ongdo.state', getPublicState());
+      return blockList.users;
+    case 'ongdo.speak': {
+      const res = await zeroTts.synthesize(params.text, params.voice, params.pace);
       if (res.ok && params.broadcast !== false) {
         broadcastNotification('tts.play', {
           text: params.text,
@@ -931,7 +1291,7 @@ async function handleRpcCall(method, params = {}) {
       }
       return res;
     }
-    case 'temple.ttsStatus':
+    case 'ongdo.ttsStatus':
       return zeroTts.getStatus();
     case 'live.connect':
       return await connectTikTokLive(params.username);
@@ -940,7 +1300,7 @@ async function handleRpcCall(method, params = {}) {
     case 'live.setAutoSim':
       configureAutoSim(Boolean(params.enabled));
       saveState();
-      broadcastNotification('temple.state', getPublicState());
+      broadcastNotification('ongdo.state', getPublicState());
       return getPublicState();
     default:
       throw new Error(`Không tìm thấy phương thức JSON-RPC: ${method}`);
@@ -951,7 +1311,6 @@ async function handleRpcCall(method, params = {}) {
 // 8. EXPRESS + WEBSOCKET SERVER
 // ============================================================================
 const app = express();
-app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use('/tts-cache', express.static(TTS_CACHE_DIR, { maxAge: '7d' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -986,14 +1345,14 @@ app.post('/rpc', async (req, res) => {
   }
 });
 
-// ZeroTTS HTTP Endpoint (Mai Chi default)
+// ZeroTTS HTTP Endpoint (giọng mặc định: Hữu Đức)
 app.all('/api/tts', async (req, res) => {
   const text = (req.body?.text || req.query?.text || '').trim();
-  const voice = (req.body?.voice || req.query?.voice || state.settings.ttsVoice || 'maichi').trim();
+  const voice = (req.body?.voice || req.query?.voice || state.settings.ttsVoice || DEFAULT_VOICE).trim();
   if (!text) {
     return res.status(400).json({ ok: false, error: 'Thiếu nội dung text cần đọc' });
   }
-  const result = await zeroTts.synthesize(text, voice);
+  const result = await zeroTts.synthesize(text, voice, req.body?.pace || req.query?.pace);
   res.json(result);
 });
 
@@ -1024,11 +1383,20 @@ function broadcastNotification(method, params) {
   }
 }
 
+/** Người vào phòng tới dồn dập, nên gộp lại mỗi giây báo một lần, để màn hình live khỏi vẽ lại liên tục. */
+let stateTimer = null;
+function broadcastStateSoon() {
+  stateTimer ??= setTimeout(() => {
+    stateTimer = null;
+    broadcastNotification('ongdo.state', getPublicState());
+  }, 1000);
+}
+
 wss.on('connection', (ws) => {
   ws.send(
     JSON.stringify({
       jsonrpc: '2.0',
-      method: 'temple.state',
+      method: 'ongdo.state',
       params: getPublicState()
     })
   );

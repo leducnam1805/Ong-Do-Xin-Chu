@@ -3,27 +3,26 @@
  * Tối ưu hóa tối đa cho OBS / TikTok Live treo máy 24/7:
  * - Giới hạn đúng 30 FPS (tiết kiệm 50–75% CPU/GPU so với 60/120Hz)
  * - Tự động tạm dừng khi tab ẩn (document.hidden)
- * - Pre-render toàn bộ Khói, Hạt vàng, Cánh đào ra Offscreen Canvas 1 lần duy nhất
+ * - Pre-render Hạt vàng và Cánh đào ra Offscreen Canvas 1 lần duy nhất
  *   (KHÔNG gọi createRadialGradient, bezierCurveTo hay shadowBlur trong vòng lặp frame!)
  */
-class TempleParticleEngine {
+class InkParticleEngine {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+    // Không bật desynchronized: trên một số máy Windows, Chrome vẽ lớp này thành nền đen che cả sân.
+    this.ctx = canvas.getContext('2d', { alpha: true });
     this.width = 1080;
     this.height = 1920;
     this.canvas.width = this.width;
     this.canvas.height = this.height;
 
-    this.smokeParticles = [];
-    this.lotusPetals = [];
+    this.petals = [];
     this.goldSparks = [];
-    this.soundWaves = [];
     this.floatingTexts = [];
     this.burstParticles = [];
+    this.hearts = [];
+    this.luck = [];
 
-    this.incenseTips = [];
-    this.smokeDensity = 1.0;
     this.time = 0;
     this.lastFrameTime = 0;
     this.frameInterval = 1000 / 30; // Cố định 30 FPS siêu nhẹ CPU
@@ -35,21 +34,7 @@ class TempleParticleEngine {
   }
 
   buildOffscreenSprites() {
-    // 1. Pre-render Smoke Puff Sprite (64x64)
-    this.smokeSprite = document.createElement('canvas');
-    this.smokeSprite.width = 64;
-    this.smokeSprite.height = 64;
-    const sctx = this.smokeSprite.getContext('2d');
-    const sgrad = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    sgrad.addColorStop(0, 'rgba(255, 246, 218, 0.85)');
-    sgrad.addColorStop(0.5, 'rgba(238, 222, 185, 0.4)');
-    sgrad.addColorStop(1, 'rgba(220, 200, 160, 0)');
-    sctx.fillStyle = sgrad;
-    sctx.beginPath();
-    sctx.arc(32, 32, 30, 0, Math.PI * 2);
-    sctx.fill();
-
-    // 2. Pre-render Gold Spark Sprite (16x16)
+    // 1. Pre-render Gold Spark Sprite (16x16)
     this.sparkSprite = document.createElement('canvas');
     this.sparkSprite.width = 16;
     this.sparkSprite.height = 16;
@@ -63,9 +48,68 @@ class TempleParticleEngine {
     gctx.arc(8, 8, 7, 0, Math.PI * 2);
     gctx.fill();
 
-    // 3. Pre-render Pink & Pale Peach Petal Sprites (28x28)
+    // 2. Pre-render Pink & Pale Peach Petal Sprites (28x28)
     this.pinkPetalSprite = this.createPetalSprite('rgba(248, 165, 194, 0.82)');
     this.goldPetalSprite = this.createPetalSprite('rgba(253, 208, 219, 0.9)');
+
+    // 3. Trái tim bay lên khi người xem thả tim (64x64)
+    this.heartSprite = document.createElement('canvas');
+    this.heartSprite.width = 64;
+    this.heartSprite.height = 64;
+    const hctx = this.heartSprite.getContext('2d');
+    hctx.beginPath();
+    hctx.moveTo(32, 56);
+    hctx.bezierCurveTo(-8, 28, 10, 2, 32, 18);
+    hctx.bezierCurveTo(54, 2, 72, 28, 32, 56);
+    hctx.fillStyle = '#f0344f';
+    hctx.fill();
+    hctx.lineWidth = 3;
+    hctx.strokeStyle = '#ffe3e6';
+    hctx.stroke();
+
+    // 4. Tiền đồng lỗ vuông và bao lì xì tung ra từ hũ lộc
+    this.coinSprite = this.createSprite(80, 80, (c) => {
+      c.fillStyle = '#9a5b0c';
+      c.beginPath();
+      c.arc(40, 40, 38, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffcf4a';
+      c.beginPath();
+      c.arc(40, 40, 33, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = '#d18f1c';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.arc(40, 40, 26, 0, Math.PI * 2);
+      c.stroke();
+      c.clearRect(31, 31, 18, 18);
+      c.strokeStyle = '#9a5b0c';
+      c.strokeRect(31, 31, 18, 18);
+    });
+    this.envelopeSprite = this.createSprite(70, 100, (c) => {
+      c.fillStyle = '#d3271b';
+      c.fillRect(2, 2, 66, 96);
+      c.strokeStyle = '#ffd766';
+      c.lineWidth = 4;
+      c.strokeRect(4, 4, 62, 92);
+      c.beginPath();
+      c.moveTo(4, 6);
+      c.lineTo(35, 36);
+      c.lineTo(66, 6);
+      c.stroke();
+      c.fillStyle = '#ffd766';
+      c.beginPath();
+      c.arc(35, 58, 13, 0, Math.PI * 2);
+      c.fill();
+    });
+  }
+
+  createSprite(width, height, draw) {
+    const sprite = document.createElement('canvas');
+    sprite.width = width;
+    sprite.height = height;
+    draw(sprite.getContext('2d'));
+    return sprite;
   }
 
   createPetalSprite(fillStyle) {
@@ -98,11 +142,11 @@ class TempleParticleEngine {
     }
 
     for (let i = 0; i < 9; i++) {
-      this.lotusPetals.push(this.createLotusPetal(true));
+      this.petals.push(this.createPetal(true));
     }
   }
 
-  createLotusPetal(randomY = false) {
+  createPetal(randomY = false) {
     return {
       x: Math.random() * this.width,
       y: randomY ? Math.random() * this.height : -30 - Math.random() * 100,
@@ -116,60 +160,7 @@ class TempleParticleEngine {
     };
   }
 
-  setIncenseTips(tips) {
-    this.incenseTips = Array.isArray(tips) ? tips : [];
-  }
-
-  spawnSmokeFromTips() {
-    if (!this.incenseTips.length || this.smokeParticles.length >= 22) return;
-    if (Math.random() > 0.45 * this.smokeDensity) return;
-
-    const tip = this.incenseTips[Math.floor(Math.random() * this.incenseTips.length)];
-    this.smokeParticles.push({
-      x: tip.x + (Math.random() - 0.5) * 6,
-      y: tip.y,
-      vx: (Math.random() - 0.5) * 0.25,
-      vy: -(2.4 + Math.random() * 1.0),
-      radius: 8 + Math.random() * 5,
-      maxRadius: 28 + Math.random() * 16,
-      alpha: 0.24 + Math.random() * 0.1,
-      age: 0,
-      maxAge: 68 + Math.random() * 25,
-      seed: Math.random() * 50
-    });
-  }
-
-  spawnIncenseBurst(x = 540, y = 890) {
-    for (let i = 0; i < 18; i++) {
-      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.1;
-      const speed = 2.5 + Math.random() * 5.0;
-      this.burstParticles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        r: 2.5 + Math.random() * 3.0,
-        alpha: 1,
-        decay: 0.035 + Math.random() * 0.02,
-        color: i % 2 === 0 ? '#ffdf85' : '#ff9e44'
-      });
-    }
-  }
-
-  spawnBellWave(x = 540, y = 510, count = 2) {
-    for (let i = 0; i < Math.min(count, 2); i++) {
-      this.soundWaves.push({
-        x,
-        y,
-        radius: 34 + i * 24,
-        maxRadius: 420 + i * 50,
-        alpha: 0.72 - i * 0.16,
-        lineWidth: 3 - i * 0.6
-      });
-    }
-  }
-
-  spawnFloatingMerit(text = '', x = 540, y = 940, color = '#ffe082') {
+  spawnFloatingText(text = '', x = 540, y = 940, color = '#ffe082') {
     if (this.floatingTexts.length > 8) this.floatingTexts.shift();
     this.floatingTexts.push({
       text,
@@ -181,9 +172,45 @@ class TempleParticleEngine {
     });
   }
 
-  spawnGrandCeremonyRain() {
+  /** Tim bay lên từ nghiên mực, tan dần trong khoảng hai giây rưỡi. */
+  spawnHearts(count = 8) {
+    for (let i = 0; i < count && this.hearts.length < 60; i++) {
+      this.hearts.push({
+        x: 760 + (Math.random() - 0.5) * 240,
+        y: 1330 + Math.random() * 60,
+        vy: -(6 + Math.random() * 6),
+        size: 44 + Math.random() * 44,
+        phase: Math.random() * Math.PI * 2,
+        wait: Math.floor(Math.random() * 18),
+        life: 1
+      });
+    }
+  }
+
+  /** Hũ lộc vỡ: tiền và lì xì bắn lên từ giữa sân rồi rơi khắp màn hình. */
+  spawnLuckBurst(count = 110) {
+    for (let i = 0; i < count && this.luck.length < 240; i++) {
+      const envelope = i % 5 === 0;
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5;
+      const speed = 10 + Math.random() * 30;
+      this.luck.push({
+        sprite: envelope ? this.envelopeSprite : this.coinSprite,
+        x: 540 + (Math.random() - 0.5) * 160,
+        y: 760 + (Math.random() - 0.5) * 120,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        scale: 0.6 + Math.random() * 0.6,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.24,
+        flip: Math.random() * Math.PI * 2,
+        vflip: envelope ? 0.08 : 0.2 + Math.random() * 0.2
+      });
+    }
+  }
+
+  spawnPetalRain() {
     for (let i = 0; i < 16; i++) {
-      this.lotusPetals.push(this.createLotusPetal(false));
+      this.petals.push(this.createPetal(false));
     }
     for (let i = 0; i < 36; i++) {
       const angle = (Math.PI * 2 * i) / 36;
@@ -225,40 +252,20 @@ class TempleParticleEngine {
       ctx.drawImage(this.sparkSprite, sp.x - sp.size * 0.5, sp.y - sp.size * 0.5, sp.size, sp.size);
     }
 
-    // 2. Khói (dùng drawImage từ smokeSprite đã pre-render)
-    this.spawnSmokeFromTips();
-    for (let i = this.smokeParticles.length - 1; i >= 0; i--) {
-      const p = this.smokeParticles[i];
-      p.age += 1;
-      if (p.age >= p.maxAge || p.y < 495) {
-        this.smokeParticles.splice(i, 1);
-        continue;
-      }
-      const progress = p.age / p.maxAge;
-      const curl = Math.sin(this.time * 1.5 + p.seed + p.y * 0.014) * 0.55;
-      p.x += p.vx + curl * (0.3 + progress * 0.5);
-      p.y += p.vy;
-
-      const r = p.radius + (p.maxRadius - p.radius) * progress;
-      const fade = Math.sin(progress * Math.PI) * p.alpha * (1 - progress * 0.6);
-      ctx.globalAlpha = Math.max(0, fade);
-      ctx.drawImage(this.smokeSprite, p.x - r, p.y - r, r * 2, r * 2);
-    }
-
-    // 3. Cánh đào rơi (dùng drawImage từ petalSprite đã pre-render)
+    // 2. Cánh đào rơi (dùng drawImage từ petalSprite đã pre-render)
     ctx.globalAlpha = 1;
-    for (let i = this.lotusPetals.length - 1; i >= 0; i--) {
-      const petal = this.lotusPetals[i];
+    for (let i = this.petals.length - 1; i >= 0; i--) {
+      const petal = this.petals[i];
       petal.y += petal.vy;
       petal.x += petal.vx + Math.sin(this.time + petal.swayPhase) * 0.7;
       petal.rot += petal.vrot;
 
       if (petal.y > this.height + 35) {
-        if (this.lotusPetals.length > 9) {
-          this.lotusPetals.splice(i, 1);
+        if (this.petals.length > 9) {
+          this.petals.splice(i, 1);
           continue;
         } else {
-          Object.assign(petal, this.createLotusPetal(false));
+          Object.assign(petal, this.createPetal(false));
         }
       }
 
@@ -276,24 +283,7 @@ class TempleParticleEngine {
       ctx.restore();
     }
 
-    // 4. Sóng âm
-    for (let i = this.soundWaves.length - 1; i >= 0; i--) {
-      const w = this.soundWaves[i];
-      w.radius += 10.5;
-      w.alpha *= 0.94;
-      if (w.radius >= w.maxRadius || w.alpha < 0.03) {
-        this.soundWaves.splice(i, 1);
-        continue;
-      }
-      ctx.globalAlpha = w.alpha;
-      ctx.strokeStyle = '#ffd666';
-      ctx.lineWidth = w.lineWidth;
-      ctx.beginPath();
-      ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // 5. Hạt tung lên từ bức chữ lớn
+    // 3. Hạt tung lên từ bức chữ lớn
     for (let i = this.burstParticles.length - 1; i >= 0; i--) {
       const b = this.burstParticles[i];
       b.x += b.vx;
@@ -311,7 +301,43 @@ class TempleParticleEngine {
       ctx.fill();
     }
 
-    // 6. Dòng điểm bay lên (dùng strokeText thay vì shadowBlur tốn CPU)
+    for (let i = this.luck.length - 1; i >= 0; i--) {
+      const piece = this.luck[i];
+      piece.vy = Math.min(24, piece.vy + 0.75);
+      piece.vx *= 0.985;
+      piece.x += piece.vx;
+      piece.y += piece.vy;
+      piece.rot += piece.vrot;
+      piece.flip += piece.vflip;
+      if (piece.y > this.height + 80) {
+        this.luck.splice(i, 1);
+        continue;
+      }
+      const { width, height } = piece.sprite;
+      ctx.globalAlpha = 1;
+      ctx.save();
+      ctx.translate(piece.x, piece.y);
+      ctx.rotate(piece.rot);
+      ctx.scale(piece.scale * Math.max(0.12, Math.abs(Math.cos(piece.flip))), piece.scale);
+      ctx.drawImage(piece.sprite, -width / 2, -height / 2);
+      ctx.restore();
+    }
+
+    for (let i = this.hearts.length - 1; i >= 0; i--) {
+      const heart = this.hearts[i];
+      if (heart.wait-- > 0) continue;
+      heart.y += heart.vy;
+      heart.x += Math.sin(this.time * 2 + heart.phase) * 2;
+      heart.life -= 0.014;
+      if (heart.life <= 0) {
+        this.hearts.splice(i, 1);
+        continue;
+      }
+      ctx.globalAlpha = Math.min(1, heart.life * 2);
+      ctx.drawImage(this.heartSprite, heart.x - heart.size / 2, heart.y - heart.size / 2, heart.size, heart.size);
+    }
+
+    // 4. Dòng điểm bay lên (dùng strokeText thay vì shadowBlur tốn CPU)
     if (this.floatingTexts.length > 0) {
       ctx.font = '800 27px "Be Vietnam Pro", sans-serif';
       ctx.textAlign = 'center';
@@ -336,4 +362,4 @@ class TempleParticleEngine {
   }
 }
 
-window.TempleParticleEngine = TempleParticleEngine;
+window.InkParticleEngine = InkParticleEngine;

@@ -1,0 +1,55 @@
+/**
+ * Hũ lộc cho quà từ 100 xu: hũ hiện ra, rung lên rồi vỡ, tiền đồng và lì xì bay khắp sân.
+ * Chỉ là hình và tiếng để cảm ơn người tặng, không quay số và không trả thưởng.
+ */
+const SHAKE_MS = 1900;
+const TITLE_MS = 3200;
+const GAP_MS = 500;
+const MAX_WAITING = 3;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Trang bị che thì hũ đợi, để người trực mở lại trang live vẫn được xem. */
+const pageVisible = () => new Promise((resolve) => {
+  if (!document.hidden) return resolve();
+  document.addEventListener('visibilitychange', () => resolve(pageVisible()), { once: true });
+});
+
+export class LuckJar {
+  constructor({ node, giver, particles, audio, onBurst }) {
+    Object.assign(this, { node, giver, particles, audio, onBurst });
+    this.waiting = [];
+    this.running = false;
+    this.seen = new Set();
+  }
+
+  /** `key` là mã của lần tặng: một chuỗi quà cập nhật nhiều lần vẫn chỉ nổ một hũ. */
+  add(key, user) {
+    if (this.seen.has(key)) return;
+    this.seen.add(key);
+    if (this.seen.size > 200) this.seen.delete(this.seen.values().next().value);
+    if (this.waiting.length >= MAX_WAITING) return;
+    this.waiting.push(user);
+    this.run();
+  }
+
+  async run() {
+    if (this.running) return;
+    this.running = true;
+    while (this.waiting.length) {
+      await pageVisible();
+      this.giver.textContent = this.waiting.shift();
+      this.node.className = 'luck-jar shaking';
+      this.audio.playJarShake(SHAKE_MS / 1000);
+      await wait(SHAKE_MS);
+      this.node.className = 'luck-jar burst';
+      this.audio.playJarBurst();
+      this.particles.spawnLuckBurst();
+      this.onBurst();
+      await wait(TITLE_MS);
+      this.node.className = 'luck-jar';
+      await wait(GAP_MS);
+    }
+    this.running = false;
+  }
+}
