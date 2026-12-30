@@ -21,7 +21,16 @@ Bun cần Windows 10 bản 1809 trở lên. Lần chạy đầu cần mạng đ�
 
 Không cần giọng đọc thì bỏ qua uv, Python và bước 3. Live vẫn chạy, lời ông đồ hiện thành chữ.
 
+Chỉ làm theo **một** phần đúng với máy của bạn: [Cài trên Windows](#cài-trên-windows) hoặc [Cài trên macOS, Linux](#cài-trên-macos-linux). Lệnh hai bên khác nhau, đừng chép lẫn:
+
+| | Windows | macOS, Linux |
+| :--- | :--- | :--- |
+| Python trong `.venv` | `.venv\Scripts\python.exe` | `.venv/bin/python` |
+| Đặt biến môi trường | `$env:TEN = "giá trị"` (PowerShell) | `export TEN="giá trị"` |
+
 ### Cài trên Windows
+
+Mọi lệnh trong phần này chạy trong **PowerShell**, không phải Command Prompt (cmd). Nhìn đầu dòng để phân biệt: PowerShell là `PS C:\...>`, cmd là `C:\...>` không có chữ `PS`.
 
 **Bước 1. Cài Git, Bun và uv.** Bấm phím Windows, gõ `PowerShell`, mở lên rồi chạy lần lượt từng lệnh:
 
@@ -57,22 +66,35 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 ```
 
+Ba lệnh này lần lượt tải Python 3.12, tạo môi trường riêng trong thư mục `.venv`, rồi cài thư viện giọng đọc vào đó.
+
 Không cần kích hoạt `.venv`, server tự tìm Python trong đó. Muốn tự cài Python thì tải bản **Windows installer (64-bit)** ở [python.org](https://www.python.org/downloads/windows/), chọn từ 3.11 đến 3.14. Bản 3.15 chưa dùng được trên Windows vì thư viện `onnxruntime` chưa hỗ trợ.
 
-**Bước 4. Chạy lần đầu.**
+**Bước 4. Chạy lần đầu.** Chạy cả hai dòng trong cùng một cửa sổ PowerShell:
 
 ```powershell
 $env:HF_HUB_DISABLE_XET = "1"
 bun start
 ```
 
-Dòng đầu tránh lỗi tải mô hình giọng đọc bị treo ở 0 byte trên một số máy. Đợi tới khi cửa sổ hiện `[ZeroTTS] Sẵn sàng` là ông đồ đọc được. Mô hình đã tải xong thì những lần sau chỉ cần:
+Dòng đầu tránh lỗi tải mô hình giọng đọc bị treo ở 0 byte trên một số máy. Chạy xong nó không in ra gì, như vậy là đúng. Nó chỉ có tác dụng trong cửa sổ đang mở, đóng cửa sổ là hết.
+
+Đợi tới khi cửa sổ hiện `[ZeroTTS] Sẵn sàng` là ông đồ đọc được.
+
+**Những lần sau.** Mô hình đã tải xong thì không cần dòng `$env:` nữa. Mở PowerShell, `cd` vào thư mục dự án rồi chạy:
 
 ```powershell
 bun start
 ```
 
 Giữ cửa sổ PowerShell mở trong lúc live. Bấm `Ctrl + C` để dừng.
+
+Nếu đang dùng cmd thì lệnh `$env:...` báo lỗi. Thay bước 4 bằng:
+
+```bat
+set HF_HUB_DISABLE_XET=1
+bun start
+```
 
 ### Cài trên macOS, Linux
 
@@ -111,6 +133,8 @@ bun start
 | Không có lệnh `winget` | Tải Git ở [git-scm.com](https://git-scm.com/install/windows) |
 | Cài giọng đọc báo lỗi ở `onnxruntime` | `.venv` đang dùng Python 3.15 trở lên. Xóa thư mục `.venv` rồi làm lại bước 3 |
 | Màn hình live chạy nhưng không có tiếng, cửa sổ báo `Worker thoát` hoặc `Không chạy được` | Thư viện giọng đọc chưa cài xong. Chạy lại lệnh `uv pip install` ở bước 3 rồi `bun start` |
+| `uv pip install` báo không tìm thấy `.venv/bin/python` | Đó là lệnh của macOS, Linux. Trên Windows dùng `.venv\Scripts\python.exe` như ở bước 3 |
+| Lệnh `$env:...` báo lỗi | Đang ở cmd chứ không phải PowerShell. Mở PowerShell, hoặc dùng `set HF_HUB_DISABLE_XET=1` |
 | Tải mô hình giọng đọc đứng yên ở 0% | Bấm `Ctrl + C`, chạy lại đủ hai dòng ở bước 4 |
 | Cổng 3000 đang bị dùng | Tắt cửa sổ server cũ, hoặc đổi cổng: `$env:PORT = "3001"` rồi `bun start`, và mở `http://localhost:3001` |
 
@@ -119,6 +143,8 @@ bun start
 Giọng mặc định là `huuduc` (Hữu Đức: nam, lớn tuổi, trầm, điềm đạm), đọc chậm lại một chút cho ra dáng ông cụ ngoài bảy mươi. Đổi giọng, nhịp đọc và âm lượng ở trang quản trị, mục **Giọng ông đồ**: nghe thử trước, ưng thì bấm lưu; trang live dùng từ lượt kế tiếp và lần chạy sau vẫn giữ.
 
 Chỉ mở một màn hình live tại một thời điểm, vì mỗi trang tự xếp hàng và tự phát tiếng.
+
+Các biến dưới đây đều không bắt buộc. Đặt biến trước khi chạy `bun start`, trong cùng cửa sổ, ví dụ với PowerShell: `$env:PORT = "3001"`.
 
 | Biến môi trường | Tác dụng |
 | :--- | :--- |
