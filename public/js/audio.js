@@ -278,13 +278,22 @@ class InkAudioEngine {
   // --------------------------------------------------------------------------
   /**
    * Xếp một câu đã có tiếng vào hàng, phát lần lượt.
-   * @param {(played:boolean) => void} [onEnd] gọi khi phát hết (true), hoặc khi câu bị bỏ (false)
+   * @param {{id?:string, onStart?:() => void, onEnd?:(result:'read'|'error'|'off'|'stopped') => void}} [options]
+   *   id: lượt của câu này, để hushTts ngừng đúng câu
    */
-  enqueueTts(url, onEnd = () => {}) {
-    if (!this.ttsEnabled || !url) return onEnd(false);
-    if (this.ttsQueue.length >= 6) this.ttsQueue.shift().onEnd(false);
-    this.ttsQueue.push({ url, onEnd });
+  enqueueTts(url, { id = '', onStart = () => {}, onEnd = () => {} } = {}) {
+    if (!this.ttsEnabled || !url) return onEnd(url ? 'off' : 'error');
+    if (this.ttsQueue.length >= 6) this.ttsQueue.shift().onEnd('error');
+    this.ttsQueue.push({ id, url, onStart, onEnd });
     this.processTtsQueue();
+  }
+
+  /** Ngừng câu đang phát và bỏ các câu đang xếp hàng của lượt này. */
+  hushTts(id) {
+    const dropped = this.ttsQueue.filter((item) => item.id === id);
+    this.ttsQueue = this.ttsQueue.filter((item) => item.id !== id);
+    for (const item of dropped) item.onEnd('stopped');
+    if (this.ttsNow?.id === id) this.stopAudio?.();
   }
 
   async fetchZeroTtsAudio(text, voice = 'huuduc', pace) {
@@ -307,9 +316,11 @@ class InkAudioEngine {
   async processTtsQueue() {
     if (this.ttsPlaying || this.ttsQueue.length === 0) return;
     this.ttsPlaying = true;
-    const { url, onEnd } = this.ttsQueue.shift();
+    const { url, onStart, onEnd } = this.ttsNow = this.ttsQueue.shift();
     this.setBgDucking(true);
+    onStart();
     onEnd(await this.playWavUrl(url));
+    this.ttsNow = null;
     this.ttsPlaying = false;
     if (this.ttsQueue.length === 0) this.setBgDucking(false);
     else setTimeout(() => this.processTtsQueue(), 250);
@@ -317,27 +328,24 @@ class InkAudioEngine {
 
   playWavUrl(url) {
     return new Promise((resolve) => {
+      const finish = (result) => {
+        this.currentAudio = null;
+        this.stopAudio = null;
+        resolve(result);
+      };
       try {
         const audio = new Audio(url);
         this.currentAudio = audio;
+        this.stopAudio = () => {
+          finish('stopped'); // trước khi dừng, vì dừng lúc đang tải làm play() báo lỗi
+          audio.pause();
+        };
         audio.volume = this.ttsVolume;
-        audio.onended = () => {
-          this.currentAudio = null;
-          resolve(true);
-        };
-        audio.onerror = () => {
-          this.currentAudio = null;
-          resolve(false);
-        };
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            this.currentAudio = null;
-            resolve(false);
-          });
-        }
+        audio.onended = () => finish('read');
+        audio.onerror = () => finish('error');
+        audio.play()?.catch?.(() => { if (this.currentAudio === audio) finish('error'); });
       } catch (_) {
-        resolve(false);
+        finish('error');
       }
     });
   }

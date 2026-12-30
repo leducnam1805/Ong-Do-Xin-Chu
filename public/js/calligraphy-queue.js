@@ -4,6 +4,7 @@
  */
 
 export const QUICK_THRESHOLD = 5;
+const RAISED = 8; // dưới lời với cả phòng (9), trên mọi khổ giấy của quà
 
 /** Mốc thời gian (ms) trong một lượt: viết từ `write` đến `give`, treo chữ ở `hang`. */
 const PLANS = Object.freeze({
@@ -54,9 +55,33 @@ export class TurnQueue {
 
   /** Đổi chữ của một lượt miễn phí đang chờ, giữ nguyên chỗ. Trả về false nếu lượt đó không còn trong hàng. */
   change(id, event) {
+    const change = (old) => ({ ...event, id, type: 'calligraphy', points: old.points });
     const at = this.free.findIndex((item) => item.id === id);
-    if (at < 0) return false;
-    this.free[at] = { ...event, id, type: 'calligraphy', points: this.free[at].points };
+    if (at >= 0) {
+      this.free[at] = change(this.free[at]);
+      return true;
+    }
+    // Lượt miễn phí đã được người trực đưa lên trước.
+    const raised = this.priority.find((item) => item.event.id === id && item.event.tier === 0);
+    if (raised) raised.event = change(raised.event);
+    return Boolean(raised);
+  }
+
+  /** Bỏ một lượt đang chờ. */
+  remove(id) {
+    const before = this.length;
+    this.priority = this.priority.filter((item) => item.event.id !== id);
+    this.free = this.free.filter((event) => event.id !== id);
+    return this.length < before;
+  }
+
+  /** Người trực đưa một lượt lên trước cả quà, chỉ sau lời với cả phòng. Màn hình vừa tải lại mà mất lượt đó thì thêm lại. */
+  promote(id, event) {
+    const waiting = this.upcoming(Infinity).find((item) => item.id === id) ?? event;
+    if (!waiting) return false;
+    this.remove(id);
+    const at = this.priority.findIndex((item) => item.rank < RAISED);
+    this.priority.splice(at < 0 ? this.priority.length : at, 0, { rank: RAISED, event: waiting });
     return true;
   }
 

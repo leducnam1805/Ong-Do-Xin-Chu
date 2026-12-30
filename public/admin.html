@@ -53,6 +53,7 @@
     }
     .top-links {
       display: flex;
+      flex-wrap: wrap;
       gap: 12px;
     }
     .btn {
@@ -129,6 +130,28 @@
     .locked-row > div { min-width: 0; overflow-wrap: anywhere; }
     .locked-row a { color: var(--gold-light); font-weight: 700; }
     .locked-row p { margin-top: 4px; color: var(--muted); }
+    .desk { height: 620px; }
+    .desk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(244, 193, 80, 0.2); padding-bottom: 10px; }
+    .desk-head h2 { border: 0; padding: 0; white-space: nowrap; }
+    .desk-head select { width: auto; padding: 7px 10px; }
+    .desk-list { flex: 1; min-height: 0; overflow-y: auto; }
+    .desk-row { padding: 12px 8px 12px 0; border-top: 1px solid rgba(244, 193, 80, 0.2); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .desk-row:first-child { border-top: 0; }
+    .desk-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13px; color: var(--muted); }
+    .desk-meta b { color: var(--gold-light); font-size: 14px; }
+    .desk-status { font-size: 13px; color: var(--muted); }
+    .desk-status[data-kind="wait"] { color: var(--gold); }
+    .desk-status[data-kind="ok"] { color: #a9ecb8; }
+    .desk-status[data-kind="look"] { color: #ffb39f; }
+    .desk-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .desk .note:empty { display: none; }
+    .btn.small { font-family: inherit; padding: 5px 10px; font-size: 13px; border-radius: 8px; }
+    .btn:disabled { opacity: .5; cursor: default; }
+    .composer { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--gold); border-radius: 10px; font-size: 14px; }
+    .now { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; line-height: 1.5; }
+    .now[data-on="true"] { border-color: #5fbf77; }
+    .now > span { min-width: 0; overflow-wrap: anywhere; max-height: 64px; overflow-y: auto; }
+    [hidden] { display: none !important; }
     .note { min-height: 20px; font-size: 13px; color: var(--muted); }
     .action-grid {
       display: grid;
@@ -156,12 +179,42 @@
         <div class="top-sub" id="statusBanner">Đang tải trạng thái...</div>
       </div>
       <div class="top-links">
+        <a class="btn" href="/tong-hop" target="_blank">Bình luận và chính sách</a>
         <a class="btn" href="/?obs=1" target="_blank">Mở màn hình OBS</a>
         <a class="btn gold" href="/" target="_blank">Mở màn hình live</a>
       </div>
     </header>
 
+    <p class="conn" id="deskWarning" role="status" data-kind="bad" hidden></p>
     <div class="grid">
+      <section class="card desk">
+        <div class="desk-head">
+          <h2>Bình luận <span id="commentCount"></span></h2>
+          <select id="commentFilter" aria-label="Lọc bình luận">
+            <option value="all">Tất cả</option>
+            <option value="look">Cần xem lại</option>
+            <option value="waiting">Đang chờ viết chữ</option>
+          </select>
+        </div>
+        <form class="composer" id="composer" hidden>
+          <span id="composerFor"></span>
+          <div class="row">
+            <input type="text" id="composerText" autocomplete="off" />
+            <button class="btn gold" id="composerSend">Gửi</button>
+            <button class="btn" type="button" id="composerCancel">Hủy</button>
+          </div>
+        </form>
+        <p class="note" id="deskNote" role="status"></p>
+        <div class="desk-list" id="commentList" tabindex="0" aria-label="Danh sách bình luận"></div>
+      </section>
+
+      <section class="card desk">
+        <div class="desk-head"><h2>Ông đồ đã nói <span id="spokenCount"></span></h2></div>
+        <div class="now" id="now"><span id="nowText"></span><button class="btn small" id="btnHush" hidden>Ngừng đọc</button></div>
+        <p class="note" id="spokenNote" role="status"></p>
+        <div class="desk-list" id="spokenList" tabindex="0" aria-label="Danh sách câu đã nói"></div>
+      </section>
+
       <section class="card">
         <h2>Phòng TikTok Live</h2>
         <div class="row">
@@ -469,6 +522,192 @@
       if (!name) return $('lockName').focus();
       if (await changeLock('ongdo.lockUser', name, `Đã khóa ${name}.`)) $('lockName').value = '';
     };
+
+    // Bàn của người trực: bình luận và câu đã đọc. Lời người lạ gõ chỉ đưa vào trang bằng textContent.
+    let deskShown = null;
+    let composing = null; // { id, mode }
+
+    function make(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    function smallButton(text, label, onclick) {
+      const button = make('button', 'btn small', text);
+      button.setAttribute('aria-label', label);
+      button.onclick = async () => {
+        button.disabled = true;
+        await onclick();
+        button.disabled = false;
+      };
+      return button;
+    }
+
+    /**
+     * Vẽ một danh sách mới nhất ở trên. Dòng không đổi thì giữ nguyên, để không mất chỗ đang cuộn.
+     * Đang đưa chuột trên danh sách thì chưa chèn dòng mới, để nút không chạy khỏi con trỏ.
+     */
+    function liveList(id, countId, build, emptyText) {
+      const list = $(id);
+      const rows = new Map(); // mã dòng -> { node, signature }
+      let items = [];
+      let held = false;
+      const draw = () => {
+        const fresh = items.filter((item) => !rows.has(item.id)).length;
+        const paused = held && rows.size > 0;
+        $(countId).textContent = paused && fresh ? `(${fresh} dòng mới, đưa chuột ra để xem)` : items.length ? `(${items.length})` : '';
+        const shown = paused ? items.filter((item) => rows.has(item.id)) : items;
+        const keep = new Set(shown.map((item) => item.id));
+        for (const [key, row] of rows) if (!keep.has(key)) { row.node.remove(); rows.delete(key); }
+        if (!shown.length) return void (list.textContent = emptyText());
+        if (!rows.size) list.replaceChildren();
+        let before = list.firstChild;
+        for (const item of shown) {
+          const signature = JSON.stringify(item);
+          const row = rows.get(item.id);
+          if (row?.signature === signature) {
+            if (row.node === before) before = before.nextSibling;
+            else list.insertBefore(row.node, before);
+            continue;
+          }
+          const node = build(item);
+          if (row) {
+            if (row.node === before) before = before.nextSibling;
+            row.node.remove();
+          }
+          list.insertBefore(node, before);
+          rows.set(item.id, { node, signature });
+        }
+      };
+      list.addEventListener('pointerenter', () => { held = true; });
+      list.addEventListener('pointerleave', () => { held = false; draw(); });
+      return (next) => { items = next; draw(); };
+    }
+
+    function rowHead(at, user, more) {
+      const head = make('div', 'desk-meta');
+      head.append(make('span', '', clock(at)), make('b', '', user), ...more.filter(Boolean).map((text) => make('span', '', text)));
+      return head;
+    }
+
+    const drawComments = liveList('commentList', 'commentCount', (item) => {
+      const row = make('div', 'desk-row');
+      const kind = item.look ? 'look' : { waiting: 'wait', writing: 'wait', done: 'ok' }[item.stage] ?? '';
+      const status = make('div', 'desk-status', item.locked ? 'Nick đang bị khóa' : item.status);
+      status.dataset.kind = kind;
+      const actions = make('div', 'desk-actions');
+      const waiting = item.stage === 'waiting';
+      const act = (method, done) => () => deskCall(method, { id: item.id }, done);
+      if (!item.locked) {
+        actions.append(smallButton(waiting ? 'Đổi chữ' : 'Cho chữ', `${waiting ? 'Đổi chữ của' : 'Cho chữ'} ${item.user}`, () => compose(item, 'give')));
+        actions.append(smallButton('Trả lời', `Trả lời ${item.user}`, () => compose(item, 'reply')));
+        if (waiting) {
+          actions.append(
+            smallButton('Lên trước', `Đưa ${item.user} lên trước`, act('promote', `Đã đưa ${item.user} lên trước.`)),
+            smallButton('Bỏ qua', `Bỏ qua lượt của ${item.user}`, act('skip', `Đã bỏ lượt của ${item.user}.`))
+          );
+        }
+        if (item.live && item.uniqueId) actions.append(smallButton('Khóa nick', `Khóa nick ${item.user}`, act('lock', `Đã khóa @${item.uniqueId}. Mở lại ở mục Nick bị khóa.`)));
+      }
+      row.append(rowHead(item.at, item.user, [item.live ? item.uniqueId && `@${item.uniqueId}` : 'lời thử']), make('div', '', item.comment), status, actions);
+      return row;
+    }, () => ({
+      all: 'Chưa có bình luận nào. Bình luận trong phòng live và lời thử bên dưới sẽ hiện ở đây.',
+      look: 'Không có bình luận nào cần xem lại.',
+      waiting: 'Không có ai đang chờ.'
+    })[$('commentFilter').value]);
+
+    const drawSpoken = liveList('spokenList', 'spokenCount', (item) => {
+      const row = make('div', 'desk-row');
+      const outcome = make('div', 'desk-status', item.outcome);
+      outcome.dataset.kind = item.result === 'read' ? 'ok' : 'look';
+      const actions = make('div', 'desk-actions');
+      actions.append(smallButton(item.result === 'read' ? 'Đọc lại' : 'Đọc câu này', `Đọc lên live: ${item.text}`, async () => {
+        $('spokenNote').textContent = 'Đang tạo tiếng, câu mới mất vài giây.';
+        await deskCall('replay', { id: item.id }, 'Đã gửi sang màn hình live.', 'spokenNote');
+      }));
+      row.append(rowHead(item.at, item.user || 'Ông đồ', [item.label]), make('div', '', item.text), outcome, actions);
+      return row;
+    }, () => 'Chưa đọc câu nào từ lúc bật server.');
+
+    function renderDesk() {
+      const filter = $('commentFilter').value;
+      drawComments(deskShown.comments.filter((item) => filter === 'all' || (filter === 'look' ? item.look && !item.locked : item.stage === 'waiting')));
+      drawSpoken(deskShown.spoken);
+      const { speaking } = deskShown;
+      $('now').dataset.on = Boolean(speaking);
+      $('nowText').textContent = speaking ? `Đang đọc: ${speaking.text}` : 'Lúc này không đọc câu nào.';
+      $('btnHush').hidden = !speaking;
+    }
+    function showDesk(view) {
+      $('deskWarning').hidden = view.screens > 0;
+      $('deskWarning').textContent = 'Chưa mở màn hình live nào, nên chữ và tiếng không phát ra. Hãy mở màn hình live hoặc OBS.';
+      if (!view.comments) return;
+      deskShown = view;
+      renderDesk();
+    }
+    async function deskRpc(method, params) {
+      const res = await fetch('/rpc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params })
+      });
+      const { result, error } = await res.json();
+      if (error) throw new Error(error.message);
+      showDesk(result);
+    }
+    async function deskCall(method, params, done, noteId = 'deskNote') {
+      try {
+        await deskRpc(`ongdo.desk.${method}`, params);
+        $(noteId).textContent = done;
+        if (method === 'lock') lockRpc('ongdo.blockedUsers').catch(() => {});
+        return true;
+      } catch (err) {
+        $(noteId).textContent = `Chưa làm được: ${err.message}`;
+        return false;
+      }
+    }
+
+    function compose(item, mode) {
+      composing = { id: item.id, mode, user: item.user };
+      const give = mode === 'give';
+      $('composerFor').textContent = give
+        ? `Chữ cho ${item.user}. Để trống thì ông đồ tự chọn theo bình luận "${item.comment}".`
+        : `Ông đồ trả lời ${item.user}: "${item.comment}"`;
+      $('composerText').value = '';
+      $('composerText').maxLength = give ? 60 : 160;
+      $('composerText').placeholder = give ? 'Ví dụ: Đạt, Trúc, Bình An' : 'Câu ông đồ sẽ đọc trên live';
+      $('composerText').setAttribute('aria-label', give ? 'Chữ muốn cho' : 'Câu trả lời');
+      $('composer').hidden = false;
+      $('composerText').focus();
+    }
+    function closeComposer() {
+      composing = null;
+      $('composer').hidden = true;
+    }
+    $('composerCancel').onclick = closeComposer;
+    $('composer').onsubmit = async (event) => {
+      event.preventDefault();
+      const target = composing;
+      const text = $('composerText').value.trim();
+      if (!target || (target.mode === 'reply' && !text)) return $('composerText').focus();
+      $('composerSend').disabled = true;
+      if (target.mode === 'reply') $('deskNote').textContent = 'Đang tạo tiếng, câu mới mất vài giây.';
+      const ok = target.mode === 'give'
+        ? await deskCall('give', { id: target.id, word: text }, `Đã xếp chữ cho ${target.user}.`)
+        : await deskCall('reply', { id: target.id, text }, `Đã gửi lời đáp ${target.user} sang màn hình live.`);
+      $('composerSend').disabled = false;
+      if (ok && composing === target) closeComposer();
+    };
+    $('commentFilter').onchange = () => deskShown && renderDesk();
+    $('btnHush').onclick = () => deskShown?.speaking && deskCall('hush', { turnId: deskShown.speaking.turnId }, 'Đã cho ngừng đọc lượt này.', 'spokenNote');
+
+    async function refreshDesk() {
+      await deskRpc('ongdo.desk', { version: deskShown?.version }).catch(() => {});
+      setTimeout(refreshDesk, 1500);
+    }
+    refreshDesk();
 
     async function refreshStatus() {
       lockRpc('ongdo.blockedUsers').catch(() => {});
