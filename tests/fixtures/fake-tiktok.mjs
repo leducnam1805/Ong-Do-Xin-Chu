@@ -6,12 +6,13 @@ import { createInterface } from 'node:readline';
 const real = await import('tiktok-live-connector');
 let room = null;
 let failures = 0; // số lần nối sắp tới sẽ thất bại
+let failure = 'mạng chưa có lại';
 
 class FakeConnection extends EventEmitter {
   async connect() {
     if (failures > 0) {
       failures--;
-      throw new Error('mạng chưa có lại');
+      throw new Error(failure);
     }
     this.roomId = 'phong-1';
     this.isConnected = true;
@@ -34,6 +35,10 @@ plugin({
 
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { event, data } = JSON.parse(line);
+  if (event === 'FAIL') {
+    ({ failures, failure } = data);
+    return;
+  }
   if (event === 'DROP') {
     failures = data.failures ?? 0;
     room.isConnected = false;

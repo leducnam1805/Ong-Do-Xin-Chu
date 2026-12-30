@@ -482,12 +482,13 @@
     }
     const clock = (at) => new Date(at).toLocaleTimeString('vi-VN');
     /** Một câu nói rõ live có đang nhận bình luận không, và cần làm gì. */
-    function describeConnection({ connected, connecting, username, lastError, connectedAt, droppedAt, endedAt }) {
+    function describeConnection({ connected, connecting, username, lastError, connectedAt, droppedAt, retryAt, endedAt }) {
       if (connected) return ['ok', `Đã kết nối @${username}${connectedAt ? ` lúc ${clock(connectedAt)}` : ''}. Đang nhận bình luận.`];
       if (droppedAt) {
         const lost = `Mất kết nối @${username} từ ${clock(droppedAt)}, ông đồ không nhận được bình luận.`;
         return ['bad', `${lost} ${connecting ? 'Đang tự nối lại.' : 'Đã thôi tự nối lại, hãy bấm Kết nối.'}`];
       }
+      if (retryAt) return ['bad', `Chưa nối được @${username}: ${lastError} Server tự thử lại lúc ${clock(retryAt)}, bạn không cần bấm lại.`];
       if (connecting) return ['off', `Đang nối @${username}, có thể mất khoảng 20 giây.`];
       if (lastError) return ['bad', `Không kết nối được @${username}: ${lastError}`];
       if (endedAt) return ['off', `Buổi live @${username} đã kết thúc lúc ${clock(endedAt)}.`];
