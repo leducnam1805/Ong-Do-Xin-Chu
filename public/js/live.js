@@ -3,12 +3,14 @@
  * Server quyết định cho chữ gì; trang này xếp hàng, diễn từng lượt và phát tiếng.
  */
 import { TurnQueue, planTurn } from './calligraphy-queue.js';
-import { CalligraphyWriter, drawStaticGlyph } from './calligraphy-stage.js';
+import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraphy-stage.js';
+import { LuckJar } from './luck-jar.js';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_PRACTICE_MS = 40000;
 const MAX_SPEECH_WAIT_MS = 9000;
-const INVITE = 'Mời các vị xin chữ. Bình luận điều mình mong, lão viết tặng.';
+const MAX_VOICE_WAIT_MS = 8000; // máy yếu cần chừng 1 giây để tạo 1 giây tiếng
+const INVITE = 'Mời các vị xin chữ. Gõ tên hoặc chữ mình muốn, lão viết tặng.';
 
 if (new URLSearchParams(location.search).get('obs') === '1') document.body.classList.add('obs-mode');
 
@@ -20,10 +22,12 @@ function fitStage() {
 window.addEventListener('resize', fitStage);
 fitStage();
 
-const particles = new window.TempleParticleEngine($('petalCanvas'));
-const audio = new window.TempleAudioEngine();
-const strokes = await fetch('/assets/han/strokes.json').then((res) => res.json());
-const writer = new CalligraphyWriter($('ink'), $('brush'), strokes);
+const particles = new window.InkParticleEngine($('petalCanvas'));
+const audio = new window.InkAudioEngine();
+const [han, latin] = await Promise.all(['han', 'latin'].map((kind) =>
+  fetch(`/assets/${kind}/strokes.json`).then((res) => res.json())));
+const glyphs = { han, latin };
+const writer = new CalligraphyWriter($('ink'), $('brush'), glyphs);
 const queue = new TurnQueue();
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
@@ -102,26 +106,26 @@ function showAvatar(node, name, url) {
 const hung = [];
 
 function hangWork(event) {
-  hung.unshift({ user: event.user, han: event.work.han, name: event.work.name, tier: event.tier });
+  hung.unshift({ ...event.work, user: event.user, tier: event.tier });
   hung.length = Math.min(hung.length, 5);
   renderHanging();
 }
 
+/** Bức bốn chữ và chữ lập trình dài chiếm hai chỗ trên dây. */
+const isWide = (work) => (work.kind ? work.name.length > 4 : [...work.han].length === 4);
+
 function renderHanging() {
   let room = 5;
-  const shown = hung.filter((item) => (room -= [...item.han].length > 2 ? 2 : 1) >= 0);
+  const shown = hung.filter((item) => (room -= isWide(item) ? 2 : 1) >= 0);
   $('hangingLine').replaceChildren(...shown.map((item) => {
-    const chars = [...item.han];
     const node = el('div', 'hung');
     node.dataset.tier = item.tier;
-    const wide = chars.length === 4;
-    const glyphs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    glyphs.setAttribute('viewBox', wide ? '0 0 400 200' : `0 0 ${chars.length * 100} 100`);
-    chars.forEach((char, i) => {
-      const [x, y, size] = wide ? [i * 100, 50, 100] : [i * 100, 0, 100];
-      if (strokes[char]) drawStaticGlyph(glyphs, strokes[char], x, y, size, '#1c0f0b');
-    });
-    node.append(glyphs, el('div', 'hung-name', item.name), el('div', 'hung-user', item.user));
+    const code = item.kind === 'code';
+    const [w, h] = isWide(item) ? [400, 200] : item.kind ? [120, 100] : [item.han.length * 100, 100];
+    const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    drawing.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    drawStaticWork(drawing, item, glyphs, w, h, '#1c0f0b');
+    node.append(drawing, el('div', 'hung-name', code ? item.lang : item.name), el('div', 'hung-user', item.user));
     return node;
   }));
 }
@@ -157,9 +161,11 @@ function describe(event) {
   switch (event.type) {
     case 'calligraphy':
       return `${event.user} được chữ ${event.work.name}${event.coins ? ` (${event.giftName || 'quà'}, ${event.coins} xu)` : ''}`;
+    case 'changeWork': return `${event.user} đổi sang chữ ${event.work.name}`;
     case 'grindInk': return `${event.user} mài mực ${event.count} vòng`;
     case 'beatDrum': return `${event.user} gióng trống`;
     case 'announce': return event.title;
+    case 'thanks': return event.text;
     default: return event.user || '';
   }
 }
@@ -176,6 +182,7 @@ function renderVoices(tts, settings) {
 // 3. DIỄN MỘT LƯỢT XIN CHỮ
 // ---------------------------------------------------------------------------
 let performing = false;
+let current = null; // lượt đang diễn
 let idleTimer = 0;
 let bannerTimer = 0;
 
@@ -196,28 +203,56 @@ function resetEasel(event) {
   writer.clear();
   easel.classList.remove('named', 'sealed', 'hanging', 'busy');
   easel.dataset.tier = event?.tier ?? 0;
-  easel.dataset.size = event?.work?.size ?? 1;
-  const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500] }[easel.dataset.size];
+  easel.dataset.size = event?.work?.kind ? 'code' : { 3: 4 }[event?.work?.size] ?? event?.work?.size ?? 1; // ba chữ viết trên giấy ngang của bức bốn chữ
+  const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500], code: [2000, 760] }[easel.dataset.size];
   $('ink').setAttribute('viewBox', `0 0 ${w} ${h}`);
 }
 
-/** Đọc lời tặng. Trả về khi đọc xong, hoặc sau một khoảng vừa đủ để đọc bằng mắt. */
-async function speak(event, text, prepared, readingMs) {
-  if (!audio.ttsEnabled) return wait(readingMs);
-  const voice = await Promise.race([prepared, wait(2500)]);
-  if (!voice?.url) return wait(readingMs);
-  return Promise.race([
-    new Promise((onEnd) => audio.enqueueTts(text, { voice: event.ttsVoice, url: voice.url, onEnd })),
-    wait(readingMs + MAX_SPEECH_WAIT_MS)
-  ]);
+/**
+ * Đọc một câu. Xong khi đọc hết, hoặc sau một khoảng vừa đủ để đọc bằng mắt.
+ * Đọc được hay không đều báo server ghi lại nguyên văn: read (đã đọc), late (giọng không kịp), error (lỗi giọng), off (đang tắt).
+ */
+async function speak(event, kind, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_WAIT_MS) {
+  let begun = performance.now();
+  const report = (result) => {
+    callRpc('ongdo.spoken', { id: event.id, kind, user: event.practice ? '' : event.user, text, result, ago: Math.round(performance.now() - begun) });
+  };
+  const silent = (reason) => {
+    report(reason);
+    return wait(readingMs);
+  };
+  if (!audio.ttsEnabled) return silent('off');
+  const voice = await Promise.race([prepared, wait(voiceWaitMs)]);
+  if (!voice?.url) return silent(voice ? 'error' : 'late');
+  begun = performance.now();
+  report(await Promise.race([
+    new Promise((onEnd) => audio.enqueueTts(voice.url, (played) => onEnd(played ? 'read' : 'error'))),
+    wait(readingMs + MAX_SPEECH_WAIT_MS).then(() => 'read')
+  ]));
 }
 
 async function perform(event) {
   const plan = planTurn(event, queue.freeWaiting);
   const quick = plan.mode === 'quick';
-  const spokenText = quick ? event.ttsShort : event.ttsText;
-  // Tạo sẵn giọng đọc trong lúc viết để lời vang lên ngay khi nét cuối khô.
-  const prepared = audio.ttsEnabled ? audio.fetchZeroTtsAudio(spokenText, event.ttsVoice) : null;
+  // Trong lúc viết có câu mở của ông đồ (cảm ơn quà, đọc hộ bình luận, lời với cả phòng) và lời người xem tự nói;
+  // nét cuối khô thì ông đồ nói lời tặng. Máy tạo giọng lần lượt, theo đúng thứ tự sẽ đọc.
+  // Dùng giọng đang chọn, không dùng giọng lúc người đó vào hàng: đổi giọng thì lượt kế tiếp đổi ngay.
+  const prepareVoice = (item, text) => (audio.ttsEnabled && text ? audio.fetchZeroTtsAudio(text, $('selectVoice').value || item.ttsVoice) : null);
+  // Nhịp chậm là của ông đồ, người xem nói bình thường.
+  const prepareAsk = (item) => (audio.ttsEnabled && item.ttsAsk ? audio.fetchZeroTtsAudio(item.ttsAsk, item.ttsAskVoice, 1) : null);
+  const introReady = prepareVoice(event, event.ttsIntro);
+  const askReady = Promise.resolve(introReady).then(() => prepareAsk(event));
+  const replyReady = askReady.then(() => prepareVoice(event, event.ttsReply));
+  const giftReady = replyReady.then(() => prepareVoice(event, event.ttsText));
+  // Xong thì tạo luôn hai câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
+  giftReady.then(async () => {
+    const [next] = queue.upcoming(1);
+    if (!next) return;
+    await prepareVoice(next, next.ttsIntro);
+    await prepareAsk(next);
+    await prepareVoice(next, next.ttsReply);
+    await prepareVoice(next, next.ttsText);
+  });
   const begun = performance.now();
   const until = (mark) => wait(mark - (performance.now() - begun));
 
@@ -226,22 +261,29 @@ async function perform(event) {
   resetEasel(event);
   if (event.work) easel.classList.add('busy');
   if (event.type === 'announce') showBanner(event.title);
-  if (event.tier === 4 && personal) showBanner(`${event.user} xin bức đại tự`);
+  if (event.tier === 4 && personal) showBanner(event.work.kind === 'code' ? `${event.user} xin chữ lập trình` : `${event.user} xin bức đại tự`);
 
   if (personal && !event.practice) {
     $('visitorName').textContent = event.user;
     showAvatar($('visitorAvatar'), event.user, event.avatar);
     $('visitorFigure').innerHTML = scholarSvg(event.user, true);
-    $('wishBubble').textContent = event.wish || (event.giftName ? `Tặng ông đồ ${event.giftName}` : '');
+    $('wishBubble').textContent = [event.coins ? `Tặng ông đồ ${event.giftLabel}` : '', event.wish].filter(Boolean).join('\n');
     visitor.className = 'visitor';
     void visitor.offsetWidth;
     visitor.className = `visitor here${quick ? ' quick' : ''}`;
     audio.playDrum(0.5);
   }
   $('speechText').textContent = event.practice ? 'Vắng khách, lão luyện một chữ cho ấm tay.'
+    : event.coins ? `Cảm ơn ${event.user} đã tặng ${event.giftLabel}. Để lão mài mực.`
+    : event.ttsReply ? `${event.ttsReply} Để lão mài mực, tặng ${event.user} một chữ.`
     : personal ? `${event.user} xin chữ. Để lão mài mực.` : event.text;
-  // Lời với cả phòng nói ngay; lời tặng riêng thì đợi viết xong chữ.
-  const announced = personal ? null : speak(event, spokenText, prepared, 6000);
+  // Lời với cả phòng có cả lúc viết đại tự để chờ giọng, nên chờ lâu hơn: xướng ba cái tên thì câu khá dài.
+  const sayOpening = async () => {
+    if (event.ttsIntro) await speak(event, personal ? 'intro' : 'room', event.ttsIntro, introReady, personal ? 3000 : 6000, personal ? MAX_VOICE_WAIT_MS : 15000);
+    if (event.ttsAsk) await speak(event, 'ask', event.ttsAsk, askReady, 3000);
+    if (event.ttsReply) await speak(event, 'reply', event.ttsReply, replyReady, 1500);
+  };
+  const introduced = event.ttsIntro || event.ttsAsk || event.ttsReply ? sayOpening() : null;
 
   await until(plan.prepare);
   visitor.classList.add('bowing');
@@ -253,13 +295,17 @@ async function perform(event) {
   $('master').classList.remove('nod');
   if (event.work) {
     $('master').classList.add('writing');
-    $('workName').textContent = event.work.name;
+    // Chữ quốc ngữ đã tự đọc được, không cần chú tên bên dưới.
+    $('workName').textContent = { code: event.work.lang, latin: '' }[event.work.kind] ?? event.work.name;
+    // Quà từ 20 xu: chữ lập trình có thêm một dòng ví dụ, thay cho bức hai hay bốn chữ.
+    $('workExample').textContent = event.tier >= 3 ? event.work.example ?? '' : '';
     $('workUser').textContent = event.practice ? '' : `Tặng ${event.user}`;
-    await writer.write(event.work.han, {
+    await writer.write(event.work, {
       duration: plan.give - plan.write - 300,
       onStroke: (ms) => audio.playBrushStroke(ms / 1000)
     });
     $('master').classList.remove('writing');
+    if (personal && !event.practice) callRpc('ongdo.turnWritten', { id: event.id });
   }
 
   await until(plan.give);
@@ -267,11 +313,12 @@ async function perform(event) {
   if (event.work) {
     easel.classList.add('named', 'sealed');
     audio.playStamp();
-    $('speechText').textContent = event.blessing;
-    if (event.points) particles.spawnFloatingMerit(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
-    if (event.tier >= 3) particles.spawnGrandCeremonyRain();
+    $('speechText').textContent = event.meaning ? `Chữ ${event.work.name} ${event.meaning}.${personal ? ' ' : '\n'}${event.blessing}` : event.blessing;
+    if (event.points) particles.spawnFloatingText(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
+    if (event.tier >= 3) particles.spawnPetalRain();
   }
-  await (announced ?? speak(event, spokenText, prepared, plan.hang - plan.give));
+  await introduced;
+  await speak(event, event.practice ? 'practice' : event.type === 'thanks' ? 'room' : 'gift', event.ttsText, giftReady, plan.hang - plan.give, introduced ? 12000 : undefined);
 
   await until(plan.hang);
   if (event.work) {
@@ -291,6 +338,8 @@ async function runQueue() {
   clearTimeout(idleTimer);
   for (let event = queue.next(); event; event = queue.next()) {
     renderQueue();
+    current = event;
+    if (event.type === 'calligraphy' && !event.practice) callRpc('ongdo.turnStarted', { id: event.id });
     try {
       await perform(event);
     } catch (err) {
@@ -301,14 +350,30 @@ async function runQueue() {
     }
   }
   performing = false;
+  current = null;
   $('speechText').textContent = INVITE;
   scheduleIdlePractice();
 }
 
 function enqueue(event) {
-  queue.add(event);
+  const added = queue.add(event);
+  if (!added && event.type === 'calligraphy') {
+    // Một thẻ dùng chung: lúc đông mà mỗi người một thẻ thì che hết màn hình.
+    showCard('heard.full', { user: event.user, avatar: event.avatar, text: `Đang có ${queue.freeWaiting} người chờ rồi. Con đợi một lát rồi gõ lại nhé.`, ms: 7000 });
+    callRpc('ongdo.queueFull', { id: event.id });
+    return;
+  }
+  // Tới lượt ngay thì khỏi báo. Người tặng quà đã có thẻ quà.
+  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
   renderQueue();
   runQueue();
+}
+
+/** Người xem đổi chữ khi chưa tới lượt. Lỡ đã viết rồi thì thôi. */
+function changeWork(event) {
+  if (!queue.change(event.replaces, event)) return;
+  showHeard({ ...event, id: event.replaces }, 'Lão đổi rồi,');
+  renderQueue();
 }
 
 // Vắng khách thì ông đồ tự luyện một chữ và giảng nghĩa. Không gắn tên người xem nào.
@@ -325,21 +390,108 @@ function scheduleIdlePractice() {
     const blessing = work.blessings[Math.floor(Math.random() * work.blessings.length)];
     const text = `Lão luyện chữ ${work.name}. ${blessing}`;
     enqueue({
-      type: 'calligraphy', practice: true, user: 'Ông đồ', tier: 0, work, blessing,
-      ttsText: text, ttsShort: text, ttsVoice: $('selectVoice').value || 'maichi'
+      id: `luyen_${Date.now()}`, type: 'calligraphy', practice: true, user: 'Ông đồ', tier: 0, work, blessing,
+      ttsText: text, ttsVoice: $('selectVoice').value || 'huuduc'
     });
   }, IDLE_PRACTICE_MS);
+}
+
+// Thẻ báo hiện ngay khi có quà, tim hay lượt theo dõi, không đợi tới lượt viết chữ.
+const MAX_CARDS = 3;
+const isHeard = (key) => key.startsWith('heard.');
+const cards = new Map(); // khóa -> { node, timer }
+
+/** Trang đang bị che (người trực đứng ở trang quản trị) thì giữ thẻ tới khi trang hiện lại. */
+function keepCard(key, ms) {
+  const card = cards.get(key);
+  clearTimeout(card.timer);
+  card.timer = setTimeout(() => {
+    if (document.hidden) return keepCard(key, 3000);
+    cards.delete(key);
+    card.node.classList.add('gone');
+    setTimeout(() => card.node.remove(), 400);
+  }, ms);
+}
+
+function showCard(key, { user, avatar, icon, text, note = '', tier = 0, ms = 5000 }) {
+  let card = cards.get(key);
+  if (!card) {
+    card = { node: el('div'), timer: 0 };
+    cards.set(key, card);
+    $('cards').append(card.node);
+    // Chật chỗ thì bỏ thẻ cũ nhất, thẻ "lão nghe rồi" nhường thẻ quà.
+    const crowd = [...cards].slice(0, -1).sort(([a], [b]) => isHeard(b) - isHeard(a));
+    for (const [old, { node, timer }] of crowd.slice(0, Math.max(0, cards.size - MAX_CARDS))) {
+      clearTimeout(timer);
+      node.remove();
+      cards.delete(old);
+    }
+  }
+  card.node.className = 'card-in';
+  card.node.dataset.tier = tier;
+  const face = el('span', 'card-face', icon || '');
+  if (!icon) showAvatar(face, user, avatar);
+  const words = el('div', 'card-words');
+  words.append(el('b', '', user), el('span', '', text));
+  card.node.replaceChildren(face, words, ...(note ? [el('span', 'card-note', note)] : []));
+  keepCard(key, ms);
+}
+
+/** Báo người xem biết ông đồ đã nghe, sẽ viết chữ gì và còn mấy người trước họ. */
+function showHeard({ id, user, avatar, work }, opening) {
+  const ahead = queue.ahead(id);
+  if (ahead < 0) return;
+  const before = ahead + (current && current.type === 'calligraphy' && !current.practice ? 1 : 0);
+  showCard(`heard.${id}`, {
+    user, avatar, text: `${opening} chữ ${work.name}. ${before ? `Còn ${before} người nữa tới lượt.` : 'Sắp tới lượt rồi.'}`, ms: 6000
+  });
+}
+
+/** Người đã có lượt lại xin tiếp: nhắc họ đang ở đâu, thay vì im lặng. */
+function answerRepeat({ id, user, avatar, work, greets, started, minutesLeft }) {
+  if (queue.ahead(id) >= 0) return showHeard({ id, user, avatar, work: { name: work } }, greets ? 'Lão cảm ơn con, sẽ viết' : 'Lão nhớ rồi,');
+  if (!started) return;
+  const text = greets ? `Lão cảm ơn con. ${current?.id === id ? 'Lão đang viết' : 'Lão đã tặng con'} chữ ${work} rồi đó.` : current?.id === id ? `Lão đang viết chữ ${work} tặng đây.` : `Lão đã tặng chữ ${work}. Xin chữ khác sau ${minutesLeft} phút nữa nhé.`;
+  showCard(`heard.${id}`, { user, avatar, text, ms: 6000 });
+}
+
+// Tim của cả phòng dồn vào một thẻ, số tăng dần chừng nào còn người thả.
+let likes = { names: new Set(), total: 0 };
+function showLikes({ user, count }) {
+  if (!cards.has('likes')) likes = { names: new Set(), total: 0 };
+  likes.names.add(user);
+  likes.total += count;
+  const others = likes.names.size - 1;
+  showCard('likes', {
+    user: others ? `${user} và ${others} người nữa` : user, icon: '❤️', text: 'thả tim mài mực cho ông đồ', note: `+${likes.total}`
+  });
+  particles.spawnHearts(Math.min(24, 4 + Math.round(count / 3)));
+}
+
+drawStaticGlyph($('jarGlyph'), han['祿'], 145, 179, 110, '#ffe08a');
+const luckJar = new LuckJar({ node: $('luckJar'), giver: $('jarGiver'), particles, audio, onBurst: courtBow });
+
+function showGift({ key, user, avatar, gift, coins, tier }) {
+  showCard(`gift.${key}`, { user, avatar, text: `tặng ông đồ ${gift}`, note: `${coins} xu`, tier, ms: 4000 + tier * 1500 });
+  if (tier >= 4) return luckJar.add(key, user);
+  if (tier >= 2) audio.playDrum(0.6 + tier * 0.1);
+  else audio.playStamp();
+  if (tier === 3) particles.spawnPetalRain();
 }
 
 function handleEvent(event) {
   switch (event?.type) {
     case 'calligraphy':
     case 'announce':
+    case 'thanks':
       enqueue(event);
+      break;
+    case 'changeWork':
+      changeWork(event);
       break;
     case 'grindInk':
       audio.playInkGrind(0.35);
-      particles.spawnFloatingMerit(`${event.user} mài mực +${event.count}`, 760, 1290, '#fdf0d8');
+      showLikes(event);
       if (event.full) {
         courtBow();
         showBanner('Nghiên đã đầy mực');
@@ -348,7 +500,7 @@ function handleEvent(event) {
     case 'beatDrum':
       audio.playDrum(1);
       setTimeout(() => audio.playDrum(0.8), 260);
-      particles.spawnFloatingMerit(`${event.user} gióng trống +10`, 320, 1290, '#ffe3a1');
+      showCard(`drum.${event.user}`, { user: event.user, text: 'vừa theo dõi hoặc chia sẻ, gióng một hồi trống', icon: '🥁' });
       break;
   }
 }
@@ -371,24 +523,36 @@ function connect() {
       return;
     }
     const { method, params } = message;
-    if (method === 'temple.state') {
+    if (method === 'ongdo.state') {
       if (!restored || !params.recentWorks.length) {
         hung.splice(0, hung.length, ...params.recentWorks);
         renderHanging();
         restored = true;
       }
       updateState(params);
-    } else if (method === 'temple.event') {
+    } else if (method === 'ongdo.event') {
       updateState(params.state);
       handleEvent(params.event);
-    } else if (method === 'temple.viewerCount') {
+    } else if (method === 'ongdo.giftReceived') {
+      showGift(params);
+    } else if (method === 'ongdo.heard') {
+      answerRepeat(params);
+    } else if (method === 'ongdo.askBack') {
+      showCard(`heard.${params.user}`, { ...params, text: 'Con muốn xin chữ gì? Gõ tên con cũng được.', ms: 7000 });
+    } else if (method === 'ongdo.viewerCount') {
       const label = $('liveStatusText');
       label.textContent = label.textContent.replace(/· .*$/, `· ${params.viewerCount.toLocaleString('vi-VN')} người xem`);
+    } else if (method === 'ongdo.attention') {
+      const note = el('div', 'attention');
+      note.append(el('b', '', `${params.user}${params.uniqueId ? ` (@${params.uniqueId})` : ''}`), el('span', '', params.comment));
+      $('attentionList').prepend(note);
+      while ($('attentionList').childElementCount > 5) $('attentionList').lastChild.remove();
+      $('attention').hidden = false;
     } else if (method === 'tts.status') {
       $('ttsStatus').textContent = params.ready ? '' : `Giọng đọc: ${params.status}.`;
       renderVoices(params, { ttsVoice: params.voice });
     } else if (method === 'tts.play' && params.url) {
-      audio.enqueueTts(params.text, { voice: params.voice, url: params.url });
+      audio.enqueueTts(params.url);
     }
   };
   ws.onclose = () => {
@@ -431,7 +595,7 @@ for (const kind of ['Music', 'Tts', 'Sfx']) {
   const slider = $(`slider${kind}Vol`);
   slider.addEventListener('input', () => setSlider(kind, slider.value / 100));
   if (kind !== 'Sfx') {
-    slider.addEventListener('change', () => callRpc('temple.updateSettings', { [`${kind.toLowerCase()}Volume`]: slider.value / 100 }));
+    slider.addEventListener('change', () => callRpc('ongdo.updateSettings', { [`${kind.toLowerCase()}Volume`]: slider.value / 100 }));
   }
 }
 
@@ -447,10 +611,10 @@ toggle('btnToggleTts', () => audio.ttsEnabled, (on) => { audio.ttsEnabled = on; 
 toggle('btnToggleSfx', () => audio.sfxEnabled, (on) => audio.setSfxEnabled(on));
 toggle('btnToggleMusic', () => audio.bgMusicEnabled, (on) => {
   audio.bgMusicEnabled = on;
-  if (on) audio.startZenAmbience();
-  else audio.stopZenAmbience();
+  if (on) audio.startMusic();
+  else audio.stopMusic();
 });
-$('selectVoice').addEventListener('change', (event) => callRpc('temple.updateSettings', { ttsVoice: event.target.value }));
+$('selectVoice').addEventListener('change', (event) => callRpc('ongdo.updateSettings', { ttsVoice: event.target.value }));
 
 $('btnConnectTikTok').addEventListener('click', async () => {
   const username = $('inputTikTokUser').value.trim();
@@ -465,20 +629,25 @@ const tester = () => {
 };
 $('btnAsk').addEventListener('click', async () => {
   // Mỗi lần thử là một người khác, để không vướng giới hạn một lượt trong 10 phút.
-  const reply = await callRpc('temple.comment', {
+  const reply = await callRpc('ongdo.comment', {
     user: tester().user, uniqueId: `thu.${Date.now()}`, comment: $('inputComment').value
   });
   $('askHint').textContent = reply.error?.message ||
-    (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
+    reply.result?.refused || (reply.result ? `Ông đồ chọn chữ ${reply.result.event.work.name}.` : 'Câu này không phải lời xin chữ nên không chiếm lượt.');
 });
-$('btnLike').addEventListener('click', () => callRpc('temple.grindInk', { ...tester(), count: 50 }));
+$('btnClearAttention').addEventListener('click', () => {
+  $('attentionList').replaceChildren();
+  $('attention').hidden = true;
+});
+$('btnLike').addEventListener('click', () => callRpc('ongdo.grindInk', { ...tester(), count: 50 }));
+$('btnFollow').addEventListener('click', () => callRpc('ongdo.beatDrum', tester()));
 for (const button of document.querySelectorAll('[data-coins]')) {
-  button.addEventListener('click', () => callRpc('temple.gift', {
+  button.addEventListener('click', () => callRpc('ongdo.gift', {
     ...tester(), comment: $('inputComment').value, coins: Number(button.dataset.coins), giftName: 'Quà thử'
   }));
 }
 for (const button of document.querySelectorAll('[data-announce]')) {
-  button.addEventListener('click', () => callRpc('temple.announce', { kind: button.dataset.announce }));
+  button.addEventListener('click', () => callRpc('ongdo.announce', { kind: button.dataset.announce }));
 }
 $('btnToggleAutoSim').addEventListener('click', (event) => {
   callRpc('live.setAutoSim', { enabled: event.currentTarget.getAttribute('aria-pressed') !== 'true' });
@@ -489,7 +658,7 @@ drawStaticGlyph(
   (() => {
     $('seal').innerHTML = '<rect x="4" y="4" width="92" height="92" rx="10" fill="#ffe3a1"/><rect x="12" y="12" width="76" height="76" rx="5" fill="none" stroke="#8f1710" stroke-width="4"/>';
     return $('seal');
-  })(), strokes['吉'], 16, 16, 68, '#8f1710'
+  })(), han['吉'], 16, 16, 68, '#8f1710'
 );
 renderQueue();
 scheduleIdlePractice();

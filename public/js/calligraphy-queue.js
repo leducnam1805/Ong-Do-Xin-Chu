@@ -8,19 +8,23 @@ export const QUICK_THRESHOLD = 5;
 /** Mốc thời gian (ms) trong một lượt: viết từ `write` đến `give`, treo chữ ở `hang`. */
 const PLANS = Object.freeze({
   full: { prepare: 3000, write: 5000, give: 12000, hang: 17000, end: 18000 },
-  quick: { prepare: 700, write: 1200, give: 5200, hang: 7400, end: 8000 },
+  quick: { prepare: 700, write: 1200, give: 5200, hang: 10200, end: 10900 },
   pair: { prepare: 3000, write: 5000, give: 14500, hang: 20500, end: 21500 },
   grand: { prepare: 3000, write: 5000, give: 21000, hang: 28500, end: 30000 },
-  spoken: { prepare: 400, write: 400, give: 800, hang: 8000, end: 9000 }
+  spoken: { prepare: 400, write: 400, give: 800, hang: 8000, end: 9000 },
+  thanks: { prepare: 100, write: 100, give: 200, hang: 4500, end: 5000 }
 });
 
-/** Lượt miễn phí chạy bản nhanh khi hàng miễn phí dài; quà luôn được viết đủ nhịp. */
+/** Lượt miễn phí viết nhanh hơn khi hàng miễn phí dài, nhưng vẫn đọc đủ ý nghĩa của chữ; quà luôn được viết đủ nhịp. */
 export function planTurn(event, freeWaiting = 0) {
   let mode = 'full';
-  if (!event.work) mode = 'spoken';
+  if (event.type === 'thanks') mode = 'thanks';
+  else if (!event.work) mode = 'spoken';
+  else if (event.work.kind === 'code' && event.tier >= 3) mode = 'pair';
+  else if (event.tier === 0 && freeWaiting > QUICK_THRESHOLD) mode = 'quick';
+  else if (event.tier === 0) mode = event.work.size > 1 ? 'pair' : 'full';
   else if (event.work.size === 4) mode = 'grand';
   else if (event.work.size === 2) mode = event.tier === 4 ? 'grand' : 'pair';
-  else if (event.tier === 0 && freeWaiting > QUICK_THRESHOLD) mode = 'quick';
   return { mode, ...PLANS[mode] };
 }
 
@@ -31,9 +35,13 @@ export class TurnQueue {
     this.free = [];
   }
 
-  /** Lời với cả phòng đi trước, rồi quà theo khổ giấy lớn, cùng khổ thì ai trước được trước. */
+  /**
+   * Lời với cả phòng đi trước, rồi quà theo khổ giấy lớn, cùng khổ thì ai trước được trước.
+   * Lời cảm ơn tim chen trước lượt miễn phí, nhưng bỏ qua khi đông người chờ.
+   */
   add(event) {
-    const rank = event.type === 'announce' ? 9 : event.tier || 0;
+    if (event.type === 'thanks' && (this.free.length > QUICK_THRESHOLD || this.priority.some((item) => item.event.type === 'thanks'))) return false;
+    const rank = event.type === 'announce' ? 9 : event.type === 'thanks' ? 0.5 : event.tier || 0;
     if (rank === 0) {
       if (this.free.length >= this.maxFree) return false;
       this.free.push(event);
@@ -42,6 +50,19 @@ export class TurnQueue {
     const at = this.priority.findIndex((item) => item.rank < rank);
     this.priority.splice(at < 0 ? this.priority.length : at, 0, { rank, event });
     return true;
+  }
+
+  /** Đổi chữ của một lượt miễn phí đang chờ, giữ nguyên chỗ. Trả về false nếu lượt đó không còn trong hàng. */
+  change(id, event) {
+    const at = this.free.findIndex((item) => item.id === id);
+    if (at < 0) return false;
+    this.free[at] = { ...event, id, type: 'calligraphy', points: this.free[at].points };
+    return true;
+  }
+
+  /** Số người sẽ được viết trước lượt này, không tính lượt đang viết; -1 nếu không có trong hàng. */
+  ahead(id) {
+    return this.upcoming(Infinity).findIndex((event) => event.id === id);
   }
 
   next() {
@@ -59,7 +80,7 @@ export class TurnQueue {
   /** Những người sắp tới lượt, dùng để gắn tên cho sĩ tử đứng chờ. */
   upcoming(limit) {
     return [...this.priority.map((item) => item.event), ...this.free]
-      .filter((event) => event.type !== 'announce')
+      .filter((event) => event.type !== 'announce' && event.type !== 'thanks')
       .slice(0, limit);
   }
 }

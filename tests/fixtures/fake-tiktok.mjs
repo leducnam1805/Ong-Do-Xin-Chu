@@ -5,9 +5,14 @@ import { createInterface } from 'node:readline';
 
 const real = await import('tiktok-live-connector');
 let room = null;
+let failures = 0; // số lần nối sắp tới sẽ thất bại
 
 class FakeConnection extends EventEmitter {
   async connect() {
+    if (failures > 0) {
+      failures--;
+      throw new Error('mạng chưa có lại');
+    }
     this.roomId = 'phong-1';
     this.isConnected = true;
     room = this;
@@ -29,5 +34,12 @@ plugin({
 
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { event, data } = JSON.parse(line);
+  if (event === 'DROP') {
+    failures = data.failures ?? 0;
+    room.isConnected = false;
+    if (data.ended) room.emit(real.WebcastEvent.STREAM_END, { action: real.ControlAction.CONTROL_ACTION_STREAM_ENDED });
+    room.emit(real.ControlEvent.DISCONNECTED, { code: 1006, reason: '' });
+    return;
+  }
   room.emit(real.WebcastEvent[event], data);
 });

@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import calligraphy from '../lib/calligraphy.cjs';
+
+const { readWish } = calligraphy;
 
 const root = path.join(import.meta.dir, '..');
 const port = 20000 + (process.pid % 20000);
@@ -11,6 +14,11 @@ let server;
 let socket;
 let nextId = 0;
 const events = [];
+const alerts = [];
+const gifts = [];
+const heard = [];
+const askedBack = [];
+const states = [];
 
 const rpc = async (method, params = {}) => {
   const res = await fetch(`http://localhost:${port}/rpc`, {
@@ -53,7 +61,12 @@ beforeAll(async () => {
   socket = new WebSocket(`ws://localhost:${port}/ws`);
   socket.onmessage = ({ data }) => {
     const { method, params } = JSON.parse(data);
-    if (method === 'temple.event') events.push(params.event);
+    if (method === 'ongdo.event') events.push(params.event);
+    if (method === 'ongdo.attention') alerts.push(params);
+    if (method === 'ongdo.giftReceived') gifts.push(params);
+    if (method === 'ongdo.heard') heard.push(params);
+    if (method === 'ongdo.state') states.push(params);
+    if (method === 'ongdo.askBack') askedBack.push(params);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
   await rpc('live.connect', { username: 'kenh_thu' });
@@ -71,6 +84,8 @@ describe('Sân chữ trong một buổi live', () => {
     live('CHAT', 'Minh', { content: 'con xin chữ thi đỗ đại học' });
     const event = await waitFor(() => turnsOf('Minh')[0]);
     expect(event).toMatchObject({ tier: 0, coins: 0, work: { group: 'exam', size: 1 } });
+    const meaning = event.meaning && `, ${event.meaning}`;
+    expect(event.ttsText).toBe(`Lão đồ tặng Minh chữ ${event.work.name}${meaning}. ${event.blessing}`);
   });
 
   it('chỉ cho mỗi người một lượt miễn phí, và bỏ qua lời chuyện trò', async () => {
@@ -81,6 +96,137 @@ describe('Sân chữ trong một buổi live', () => {
     await waitFor(() => turnsOf('Hà')[0]);
     expect(turnsOf('Lan')).toHaveLength(1);
     expect(turnsOf('Tú')).toHaveLength(0);
+  });
+
+  it('chúc ông đồ thì được cảm ơn rồi tặng chữ, và không mất chữ đã xin trước', async () => {
+    live('CHAT', 'Chúc Ông', { content: 'Con chúc ông mạnh khỏe' });
+    const turn = await waitFor(() => turnsOf('Chúc Ông')[0]);
+    expect(turn).toMatchObject({ work: { name: 'Thọ' } });
+    expect(turn.ttsReply).toContain('cảm ơn con');
+    live('CHAT', 'Xin Trước', { content: 'My' });
+    expect((await waitFor(() => turnsOf('Xin Trước')[0])).ttsReply).toBe('');
+    await Bun.sleep(3600);
+    live('CHAT', 'Xin Trước', { content: 'chúc ông mạnh khỏe' });
+    expect(await waitFor(() => heard.find(({ user }) => user === 'Xin Trước'))).toMatchObject({ work: 'My', greets: true });
+  }, 15000);
+
+  it('chỉ gõ "con" thì được hỏi lại một lần, không chiếm lượt', async () => {
+    live('CHAT', 'Giơ Tay', { content: 'con ạ' });
+    live('CHAT', 'Giơ Tay', { content: 'con' });
+    live('CHAT', 'Giơ Tay', { content: 'My' });
+    expect(await waitFor(() => turnsOf('Giơ Tay')[0])).toMatchObject({ work: { name: 'My' } });
+    expect(askedBack.filter(({ user }) => user === 'Giơ Tay')).toHaveLength(1);
+  });
+
+  it('chưa tới lượt thì đổi được chữ, đã viết thì chỉ nhắc', async () => {
+    const pause = () => Bun.sleep(3600); // server bỏ qua hai lời xin của một người cách nhau dưới 3,5 giây
+    const changesOf = () => events.filter((event) => event.type === 'changeWork' && event.user === 'Đổi Ý');
+    const heardOf = () => heard.filter((item) => item.user === 'Đổi Ý');
+    const given = (await rpc('ongdo.getState')).result.worksGiven;
+    live('CHAT', 'Đổi Ý', { content: 'xin chữ' });
+    const turn = await waitFor(() => turnsOf('Đổi Ý')[0]);
+    await pause();
+    live('CHAT', 'Đổi Ý', { content: 'Thanh trúc' });
+    const change = await waitFor(() => changesOf()[0]);
+    expect(change).toMatchObject({ replaces: turn.id, points: 0, work: { name: 'Thanh Trúc' } });
+    expect(change.ttsText).toContain('Thanh Trúc');
+    await pause();
+    live('CHAT', 'Đổi Ý', { content: 'Thanh trúc' });
+    expect(await waitFor(() => heardOf()[0])).toMatchObject({ id: turn.id, work: 'Thanh Trúc', started: false, minutesLeft: 10 });
+    await rpc('ongdo.turnStarted', { id: turn.id });
+    await rpc('ongdo.turnWritten', { id: turn.id });
+    await pause();
+    live('CHAT', 'Đổi Ý', { content: 'xin chữ Lộc' });
+    expect(await waitFor(() => heardOf()[1])).toMatchObject({ work: 'Thanh Trúc', started: true });
+    expect(changesOf()).toHaveLength(1);
+    expect(turnsOf('Đổi Ý')).toHaveLength(1);
+    expect((await rpc('ongdo.getState')).result.worksGiven).toBe(given + 1);
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query("SELECT c.work, e.comment, c.started_at >= c.created_at AS started, c.written_at >= c.started_at AS written FROM calligraphy c JOIN events e ON e.id = c.event_id WHERE c.nickname = 'Đổi Ý'").all();
+    db.close();
+    expect(rows).toEqual([{ work: 'Thanh Trúc', comment: 'Thanh trúc', started: 1, written: 1 }]);
+  }, 20000);
+
+  it('ghi vì sao từng bình luận chưa được đọc', async () => {
+    const say = (content) => live('CHAT', 'Đối Chiếu', { content });
+    say('hello');
+    say('con');
+    say('xin chữ Lộc');
+    const turn = await waitFor(() => turnsOf('Đối Chiếu')[0]);
+    say('xin chữ Phúc');
+    await Bun.sleep(3600);
+    say('xin chữ My'); // đổi chữ khi chưa tới lượt
+    await Bun.sleep(3600);
+    await rpc('ongdo.turnStarted', { id: turn.id });
+    say('xin chữ My');
+    await Bun.sleep(3600);
+    say('xin chữ Tú');
+    await Bun.sleep(100);
+    const intro = { id: turn.id, kind: 'intro', user: 'Đối Chiếu', text: 'Đối Chiếu xin chữ My.', result: 'read' };
+    expect((await rpc('ongdo.spoken', intro)).result).toBe(true);
+    expect((await rpc('ongdo.spoken', { ...intro, result: 'bậy' })).result).toBe(false);
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query("SELECT comment, reading FROM events WHERE nickname = 'Đối Chiếu' ORDER BY id").all();
+    const spoken = db.query("SELECT s.kind, s.text, s.result, e.comment FROM spoken s JOIN events e ON e.id = s.event_id WHERE s.nickname = 'Đối Chiếu'").all();
+    db.close();
+    expect(spoken).toEqual([{ kind: 'intro', text: 'Đối Chiếu xin chữ My.', result: 'read', comment: 'xin chữ My' }]);
+    expect(rows.map(({ comment, reading }) => [comment, reading])).toEqual([
+      ['hello', 'chat'], ['con', 'hand'], ['xin chữ Lộc', 'replaced'], ['xin chữ Phúc', 'fast'], ['xin chữ My', 'read'], ['xin chữ My', 'again'], ['xin chữ Tú', 'another']
+    ]);
+  }, 20000);
+
+  it('hàng đầy thì trả lại lượt: khách xin lại được ngay, không tính là đã cho chữ', async () => {
+    const before = (await rpc('ongdo.getState')).result;
+    live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });
+    const turn = await waitFor(() => turnsOf('Tới Muộn')[0]);
+    expect((await rpc('ongdo.queueFull', { id: turn.id })).result).toBe(true);
+    expect((await rpc('ongdo.queueFull', { id: turn.id })).result).toBe(false);
+    const after = (await rpc('ongdo.getState')).result;
+    expect([after.worksGiven, after.totalPoints]).toEqual([before.worksGiven, before.totalPoints]);
+    await Bun.sleep(3600);
+    live('CHAT', 'Tới Muộn', { content: 'xin chữ Lộc' });
+    const again = await waitFor(() => turnsOf('Tới Muộn')[1]);
+    await rpc('ongdo.turnStarted', { id: again.id });
+    expect((await rpc('ongdo.queueFull', { id: again.id })).result).toBe(false); // đã viết thì không trả lại
+    const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
+    const rows = db.query("SELECT work FROM calligraphy WHERE nickname = 'Tới Muộn'").all();
+    db.close();
+    expect(rows).toEqual([{ work: 'Lộc' }]);
+  }, 20000);
+
+  it('đông người, sự kiện tới liên tục thì bảng vàng vẫn được lưu, và cả loạt người vào phòng chỉ báo một lần', async () => {
+    const file = path.join(dir, 'session-state.json');
+    await Bun.sleep(1300); // chờ lần lưu của phép thử trước
+    rmSync(file, { force: true });
+    states.length = 0;
+    for (let i = 0; i < 20; i++) {
+      live('MEMBER', `Vào Phòng ${i}`, {});
+      live('FOLLOW', 'Đông Vui', {});
+      await Bun.sleep(100);
+    }
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    expect(saved.scholars['Đông Vui'].points).toBeGreaterThan(0);
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.length).toBeLessThanOrEqual(3);
+  }, 10000);
+
+  it('viết chữ lập trình còn nguyên ký hiệu', async () => {
+    live('CHAT', 'Kiệt', { content: 'Em code C++, xin chữ [ ]( )' });
+    const event = await waitFor(() => turnsOf('Kiệt')[0]);
+    expect(event).toMatchObject({ wish: 'Em code C++, xin chữ [ ]( )', work: { kind: 'code', lang: 'C++', name: '[ ]( )' } });
+    rose('Kiệt', '88', 30, 1);
+    const gift = await waitFor(() => turnsOf('Kiệt')[1]);
+    expect(gift).toMatchObject({ tier: 3, work: { name: '[ ]( )' } });
+    expect(gift.work.example).toBeTruthy();
+  });
+
+  it('báo người trực live khi có lời tuyệt vọng, và không hiện lời đó lên màn hình', async () => {
+    live('CHAT', 'Ẩn', { content: 'em không muốn sống nữa' });
+    await waitFor(() => alerts.find((alert) => alert.user === 'Ẩn'));
+    expect(turnsOf('Ẩn')).toHaveLength(0);
+    live('CHAT', 'Ẩn', { content: 'em không muốn sống nữa, xin chữ' });
+    const event = await waitFor(() => turnsOf('Ẩn')[0]);
+    expect(event).toMatchObject({ wish: '', work: { name: 'An' } });
   });
 
   it('gộp một chuỗi quà thành một lượt và dùng điều mong gần nhất', async () => {
@@ -105,18 +251,207 @@ describe('Sân chữ trong một buổi live', () => {
     expect(turnsOf('Vy')).toHaveLength(1);
   });
 
+  it('người xem giả được chữ theo đúng điều họ xin', async () => {
+    await rpc('live.disconnect');
+    const before = events.length;
+    const given = () => events.slice(before).filter((event) => event.type === 'calligraphy');
+    for (let i = 0; i < 60; i++) await rpc('live.setAutoSim', { enabled: true });
+    await rpc('live.setAutoSim', { enabled: false });
+    await waitFor(() => given().length >= 10);
+    const single = given().filter((event) => event.tier < 3);
+    for (const event of single) {
+      expect(event.wish).not.toBe('');
+      const wish = readWish(event.wish);
+      const allowed = wish.work ? [wish.work] : wish.works;
+      if (allowed) expect(allowed.map((work) => work.id)).toContain(event.work.id);
+      else expect(event.work.group).toBe(wish.group);
+    }
+    await rpc('live.connect', { username: 'kenh_thu' });
+  });
+
+  it('đọc bình luận của người xin, nhưng không đọc số điện thoại hay lời tuyệt vọng', async () => {
+    live('CHAT', 'Đọc To', { content: 'mong gia đình bình an' });
+    expect((await waitFor(() => turnsOf('Đọc To')[0])).ttsIntro).toBe('Đọc To nhắn lão, mong gia đình bình an.');
+    live('CHAT', 'Có Số', { content: 'xin chữ bình an, gọi 0912 345 678' });
+    expect((await waitFor(() => turnsOf('Có Số')[0])).ttsIntro).toBe('');
+    live('CHAT', 'Buồn', { content: 'em không muốn sống nữa, xin chữ' });
+    expect((await waitFor(() => turnsOf('Buồn')[0])).ttsIntro).toBe('');
+  });
+
+  it('quà hiện ngay khi tới, cả chuỗi dùng chung một thẻ, và được cảm ơn bằng lời', async () => {
+    rose('Tặng Hoa', '77', 1);
+    await waitFor(() => gifts.find((gift) => gift.user === 'Tặng Hoa'));
+    expect(turnsOf('Tặng Hoa')).toEqual([]);
+    rose('Tặng Hoa', '77', 6);
+    rose('Tặng Hoa', '77', 6, 1);
+    const [event] = await waitFor(() => turnsOf('Tặng Hoa').length && turnsOf('Tặng Hoa'));
+    const shown = gifts.filter((gift) => gift.user === 'Tặng Hoa');
+    expect(shown.map((gift) => gift.gift)).toEqual(['bông hồng', '6 bông hồng']);
+    expect(new Set(shown.map((gift) => gift.key)).size).toBe(1);
+    expect(event).toMatchObject({ giftLabel: '6 bông hồng', coins: 6, tier: 2 });
+    expect(event.ttsIntro).toStartWith('Lão cảm ơn Tặng Hoa đã tặng 6 bông hồng.');
+  });
+
+  it('thử thả 50 tim thì ông đồ cảm ơn một lần', async () => {
+    for (let i = 0; i < 3; i++) await rpc('ongdo.grindInk', { user: 'Thả Tim', uniqueId: 'tt', count: 50 });
+    await waitFor(() => events.some((event) => event.type === 'thanks'));
+    const said = events.filter((event) => event.type === 'thanks');
+    expect(said.length).toBe(1);
+    expect(said[0].ttsText).toContain('Thả Tim');
+    // Tim của người xem giả ở phép thử trước cũng được gộp vào.
+    expect(Number(said[0].ttsText.match(/(\d+) tim/)[1])).toBeGreaterThanOrEqual(150);
+  });
+
+  it('tên rõ nam nữ thì người xem tự nói bình luận, không thì ông đồ đọc hộ', async () => {
+    const ask = async (user, params = {}) => {
+      await rpc('ongdo.gift', { user, uniqueId: `giong.${user}`, comment: 'Mong gia đình bình an', giftName: 'Rose', coins: 1, ...params });
+      return waitFor(() => turnsOf(user).at(-1));
+    };
+    const woman = await ask('Ngọc Lan');
+    expect(woman).toMatchObject({ ttsAsk: 'Mong gia đình bình an.', ttsVoice: 'huuduc' });
+    expect(['baotrang', 'hamy', 'kimoanh', 'maichi']).toContain(woman.ttsAskVoice);
+    expect(woman.ttsIntro).toBe('Lão cảm ơn Ngọc Lan đã tặng bông hồng.');
+    for (let i = 0; i < 5; i++) {
+      const seen = turnsOf('Ngọc Lan').length;
+      await ask('Ngọc Lan');
+      expect((await waitFor(() => turnsOf('Ngọc Lan')[seen])).ttsAskVoice).toBe(woman.ttsAskVoice); // giữ giọng cả buổi
+    }
+    await rpc('ongdo.updateSettings', { viewerVoicesOff: ['giahuy', 'nhatphong', 'quangminh'] });
+    expect((await ask('Văn Hùng')).ttsAskVoice).toBe('tiendat');
+    const unclear = await ask('Minh Anh');
+    expect(unclear.ttsAsk).toBe('');
+    expect(unclear.ttsIntro).toContain('Minh Anh nhắn lão');
+    await rpc('ongdo.updateSettings', { viewerVoiceOn: false });
+    expect((await ask('Thu Hương')).ttsAsk).toBe('');
+    await rpc('ongdo.updateSettings', { viewerVoiceOn: true, viewerVoicesOff: [] });
+  });
+
+  it('đổi giọng và nhịp đọc khi server đang chạy, xóa nhịp thì về mặc định', async () => {
+    const save = async (params) => (await rpc('ongdo.updateSettings', params)).result.tts;
+    expect(await save({ ttsVoice: 'giong_khac', ttsPace: 0.87 })).toMatchObject({ voice: 'giong_khac', pace: 0.87 });
+    expect((await save({ ttsPace: 5 })).pace).toBe(1.1);
+    expect((await save({ musicVolume: 0.2 })).pace).toBe(1.1);
+    expect(await save({ ttsVoice: 'huuduc', ttsPace: null })).toMatchObject({ voice: 'huuduc', pace: 0.94 });
+  });
+
+  it('nút nói với cả phòng nào cũng tặng một chữ kèm thơ, bấm lại thì đổi', async () => {
+    for (const kind of ['opening', 'honors', 'ink', 'closing']) {
+      const said = [];
+      for (let i = 0; i < 3; i++) said.push((await rpc('ongdo.announce', { kind })).result.event);
+      for (const event of said) {
+        expect(event).toMatchObject({ type: 'announce', kind, tier: 4 });
+        expect(event.ttsText).toContain(event.work.name);
+        expect(event.ttsText).toContain(event.blessing.replace('\n', ' '));
+      }
+      expect(new Set(said.map((event) => event.blessing)).size).toBe(3);
+      expect(said[0].work.id).not.toBe(said[1].work.id);
+    }
+  });
+
   it('không bật người xem giả khi đang live', async () => {
     await rpc('live.setAutoSim', { enabled: true });
-    expect((await rpc('temple.getState')).result.settings.autoSim).toBe(false);
+    expect((await rpc('ongdo.getState')).result.settings.autoSim).toBe(false);
   });
 
   it('ghi chữ đã cho vào lịch sử, nhưng không ghi lượt thử qua RPC', async () => {
-    await rpc('temple.gift', { user: 'Người thử', uniqueId: 'thu', coins: 5, giftName: 'Quà thử' });
+    await rpc('ongdo.gift', { user: 'Người thử', uniqueId: 'thu', coins: 5, giftName: 'Quà thử' });
     const db = new Database(path.join(dir, 'live-history.sqlite'), { readonly: true });
     const rows = db.query('SELECT nickname, wish_group, coins FROM calligraphy').all();
     db.close();
     expect(rows).toContainEqual({ nickname: 'Minh', wish_group: 'exam', coins: 0 });
     expect(rows.filter((row) => row.nickname === 'Sơn').map((row) => row.coins)).toEqual([0, 6]);
     expect(rows.some((row) => row.nickname === 'Người thử')).toBe(false);
+  });
+
+  it('tự lưu bình luận của phòng thật ra file, không lưu bình luận thử', async () => {
+    const folder = path.join(dir, 'binh-luan');
+    live('CHAT', 'Người Ghi File', { content: 'xin chữ Nhẫn' });
+    await rpc('ongdo.comment', { user: 'Người Thử', uniqueId: 'thu.file', comment: 'xin chữ an' });
+    const text = await waitFor(() => {
+      if (!existsSync(folder)) return null;
+      const name = readdirSync(folder, { recursive: true }).find((file) => /_\d\dh\d\d\.csv$/.test(file));
+      const content = name ? readFileSync(path.join(folder, String(name)), 'utf8') : '';
+      return content.includes('Người Ghi File') && content;
+    }, 5000);
+    expect(text).toMatch(/"xin chữ Nhẫn"[,;]"Hiểu rõ"[,;]"Tình duyên, tu thân"[,;]""[,;]"Nhẫn"/);
+    expect(text).not.toContain('Người Thử');
+  }, 8000);
+
+  it('khóa người nhập lời tục cho tới khi được mở khóa', async () => {
+    const blocked = async () => (await rpc('ongdo.blockedUsers')).result;
+    const ids = async () => (await blocked()).map((user) => user.uniqueId);
+    const settled = async (name) => { // tin gửi sau đã xử lý xong thì tin gửi trước cũng vậy
+      live('CHAT', name, { content: 'xin chữ an' });
+      await waitFor(() => turnsOf(name)[0]);
+    };
+    live('CHAT', 'tuc.tiu', { content: 'địt mẹ ông đồ, xin chữ phúc' });
+    live('CHAT', 'tuc.tiu', { content: 'xin chữ phúc' });
+    live('FOLLOW', 'tuc.tiu', {});
+    live('LIKE', 'tuc.tiu', { count: 5 });
+    live('CHAT', 'quang.cao', { content: 'nhà cái uy tín' });
+    live('CHAT', 'kenh_thu', { content: 'đm thử lọc' });
+    live('CHAT', 'dang.buon', { content: 'đm em không muốn sống nữa' });
+    await settled('Chờ Một');
+    expect(await ids()).toEqual(['tuc.tiu']);
+    expect((await blocked())[0]).toMatchObject({ reason: 'Lời tục, tình dục', comment: 'địt mẹ ông đồ, xin chữ phúc' });
+    expect(events.filter((event) => event.user === 'tuc.tiu')).toEqual([]);
+    expect(alerts.some((alert) => alert.uniqueId === 'dang.buon')).toBe(true);
+
+    rose('tuc.tiu', '991', 1, 1);
+    const gift = await waitFor(() => turnsOf('tuc.tiu')[0]);
+    expect(gift).toMatchObject({ coins: 1, wish: '' });
+    expect((await rpc('ongdo.getState')).result.leaderboard.map((row) => row.uniqueId)).not.toContain('tuc.tiu');
+
+    await rpc('ongdo.unlockUser', { uniqueId: 'tuc.tiu' });
+    live('CHAT', 'tuc.tiu', { content: 'xin chữ phúc' });
+    await waitFor(() => turnsOf('tuc.tiu')[1]);
+
+    await rpc('ongdo.lockUser', { uniqueId: '@Khoa.Tay' });
+    expect(await ids()).toEqual(['khoa.tay']);
+    expect((await rpc('ongdo.lockUser', { uniqueId: 'tên có dấu' })).error.message).toContain('Tên tài khoản');
+    await rpc('ongdo.unlockUser', { uniqueId: 'khoa.tay' });
+  }, 10000);
+
+  it('lời thử ở trang quản trị chỉ báo kết quả, không khóa ai', async () => {
+    const { result } = await rpc('ongdo.comment', { user: 'Thử', uniqueId: 'thu.tuc', comment: 'xin chữ lồn' });
+    expect(result.refused).toContain('khóa nick');
+    expect((await rpc('ongdo.blockedUsers')).result).toEqual([]);
+  });
+
+  describe('rớt kết nối TikTok', () => {
+    const drop = (data = {}) => live('DROP', '', data);
+    const tiktok = async () => (await rpc('ongdo.getState')).result.tiktok;
+    const settle = async (wanted, ms) => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        if ((await tiktok()).connected === wanted) return;
+        await Bun.sleep(50);
+      }
+      throw new Error(`Chờ quá lâu: ${JSON.stringify(await tiktok())}`);
+    };
+
+    it('thì tự nối lại, kể cả khi lần đầu chưa được, rồi nhận bình luận tiếp', async () => {
+      drop({ failures: 1 });
+      await settle(false, 1000);
+      expect(await tiktok()).toMatchObject({ connecting: true, username: 'kenh_thu', droppedAt: expect.any(Number) });
+      await settle(true, 10000);
+      expect(await tiktok()).toMatchObject({ droppedAt: null, lastError: null, connectedAt: expect.any(Number) });
+      live('CHAT', 'Sau Khi Rớt', { content: 'con xin học giỏi' });
+      expect((await waitFor(() => turnsOf('Sau Khi Rớt')[0])).work.group).toBe('exam');
+    }, 15000);
+
+    it('nhưng không nối lại khi buổi live kết thúc hay khi người trực bấm Ngắt', async () => {
+      drop({ ended: true });
+      await settle(false, 1000);
+      await Bun.sleep(2500);
+      expect(await tiktok()).toMatchObject({ connected: false, connecting: false, droppedAt: null, endedAt: expect.any(Number) });
+
+      await rpc('live.connect', { username: 'kenh_thu' });
+      drop();
+      await settle(false, 1000);
+      await rpc('live.disconnect');
+      await Bun.sleep(2500);
+      expect(await tiktok()).toMatchObject({ connected: false, connecting: false });
+    }, 10000);
   });
 });
