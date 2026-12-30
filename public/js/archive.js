@@ -256,6 +256,8 @@ $('download').onclick = () => { location.href = '/api/reviewed.csv'; };
 // --- Chính sách ---
 const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 let policy = { columns: [], rows: [] };
+const POLICY_PAGE = 50;
+let policyPage = 0;
 const kindAt = () => policy.columns.indexOf('Loại');
 
 function usePolicy(data) {
@@ -272,7 +274,11 @@ function drawPolicy(done = '') {
   const wanted = plain($('policyQuery').value.trim());
   const kind = $('policyKind').value;
   const shown = policy.rows.filter((row) => (!kind || row[kindAt()] === kind) && plain(row.join(' ')).includes(wanted));
-  $('policyRows').replaceChildren(...shown.map((row) => rowOf([
+  const pages = Math.max(1, Math.ceil(shown.length / POLICY_PAGE));
+  policyPage = Math.min(policyPage, pages - 1); // xóa hết dòng của trang cuối thì lùi về trang trước
+  const from = policyPage * POLICY_PAGE;
+  const onPage = shown.slice(from, from + POLICY_PAGE);
+  $('policyRows').replaceChildren(...onPage.map((row) => rowOf([
     ...row.map((text) => {
       const isLink = /^https:\/\//.test(text);
       const node = cell(isLink ? '' : text);
@@ -281,7 +287,16 @@ function drawPolicy(done = '') {
     }),
     actions(button('Sửa', `Sửa dòng ${row[0]}`, () => editPolicy(row)), button('Xóa', `Xóa dòng ${row[0]}`, () => removePolicy(row)))
   ])));
-  $('policyNote').textContent = `${done ? `${done} ` : ''}Hiện ${shown.length} trong ${policy.rows.length} dòng.`;
+  $('policyNote').textContent = `${done ? `${done} ` : ''}${shown.length ? `Hiện dòng ${from + 1} đến ${from + onPage.length} trong ${shown.length}` : 'Không có dòng nào khớp'}${shown.length < policy.rows.length ? ` (cả bảng có ${policy.rows.length})` : ''}.`;
+  $('policyPager').hidden = pages === 1;
+  $('policyPage').textContent = `Trang ${policyPage + 1}/${pages}`;
+  $('policyPrev').disabled = policyPage === 0;
+  $('policyNext').disabled = policyPage === pages - 1;
+}
+function turnPolicyPage(step) {
+  policyPage += step;
+  drawPolicy();
+  $('policy').scrollIntoView();
 }
 function editPolicy(row) {
   openEditor({
@@ -289,6 +304,7 @@ function editPolicy(row) {
     fields: policy.columns.slice(1).map((name, at) => ({ name, label: name, value: row ? row[at + 1] : name === 'Loại' ? $('policyKind').value : '', max: 1000 })),
     save: async (values) => {
       usePolicy(await rpc('ongdo.policy.save', { id: row?.[0], values }));
+      if (!row) policyPage = Infinity; // dòng mới nằm cuối bảng: mở trang cuối
       drawPolicy('Đã lưu.');
     }
   });
@@ -303,7 +319,12 @@ async function removePolicy(row) {
   }
 }
 $('addPolicy').onclick = () => editPolicy(null);
-$('policyQuery').oninput = $('policyKind').onchange = () => drawPolicy();
+$('policyQuery').oninput = $('policyKind').onchange = () => {
+  policyPage = 0;
+  drawPolicy();
+};
+$('policyPrev').onclick = () => turnPolicyPage(-1);
+$('policyNext').onclick = () => turnPolicyPage(1);
 load('/api/policy').then(usePolicy).catch((err) => { $('policyNote').textContent = `Chưa tải được: ${err.message}`; });
 
 // --- Mở mục nào thì tải mục đó ---

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { TurnQueue } from '../public/js/calligraphy-queue.js';
+import { TurnQueue, linesOf } from '../public/js/calligraphy-queue.js';
 import liveDesk from '../lib/live-desk.cjs';
 
 const { LiveDesk } = liveDesk;
@@ -90,6 +90,22 @@ describe('bàn của người trực live', () => {
     expect(speaking).toBeNull();
     expect(spoken.filter(({ user }) => user === 'Theo Dõi')).toMatchObject([{ text: 'xin chữ phúc.', result: 'read', outcome: 'Đã đọc' }]);
     expect(await rowOf('Theo Dõi')).toMatchObject({ stage: 'done', status: 'Đã cho chữ Phúc' });
+  });
+
+  it('hiện các câu đang chờ nói do màn hình live báo, kèm nút cho lượt còn chờ', async () => {
+    chat('Chờ Nói', 'xin chữ thọ');
+    const { id: commentId } = await rowOf('Chờ Nói');
+    const { id } = eventsOf('Chờ Nói')[0];
+    const lines = [{ kind: 'ask', text: 'xin chữ thọ' }, { kind: 'lạ', text: 'bỏ' }];
+    await rpc('ongdo.waitingLines', { turns: [{ id: 'tay_1', user: '', lines: [{ kind: 'manual', text: 'Lão chào' }] }, { id, user: 'Chờ Nói', lines }, null] });
+    expect((await board()).waiting).toEqual([
+      { id: 'tay_1', user: '', work: '', commentId: '', lines: [{ label: 'Người trực cho đọc', text: 'Lão chào' }] },
+      { id, user: 'Chờ Nói', work: 'Thọ', commentId, lines: [{ label: 'Khách tự nói bình luận', text: 'xin chữ thọ' }] }
+    ]);
+    await rpc('ongdo.turnStarted', { id });
+    expect((await board()).waiting[1].commentId).toBe('');
+    await rpc('ongdo.waitingLines', { turns: [] });
+    expect((await board()).waiting).toEqual([]);
   });
 
   it('đổi chữ của lượt đang chờ, không thêm lượt', async () => {
@@ -184,6 +200,16 @@ describe('hàng chờ khi người trực can thiệp', () => {
     expect(queue.remove('b')).toBe(true);
     expect(queue.remove('b')).toBe(false);
     expect(order(queue)).toEqual(['quà', 'a']);
+  });
+
+  it('kể ra các câu sẽ đọc theo đúng thứ tự', () => {
+    const queue = new TurnQueue();
+    queue.add({ ...turn('a'), ttsAsk: 'xin chữ an', ttsReply: '', ttsText: 'Tặng con' });
+    queue.add({ id: 'phòng', type: 'announce', tier: 4, ttsIntro: 'Xướng danh', ttsText: 'Tặng cả phòng' });
+    expect(queue.all().map(linesOf)).toEqual([
+      [{ kind: 'room', text: 'Xướng danh' }, { kind: 'gift', text: 'Tặng cả phòng' }],
+      [{ kind: 'ask', text: 'xin chữ an' }, { kind: 'gift', text: 'Tặng con' }]
+    ]);
   });
 
   it('màn hình vừa tải lại nên mất lượt thì thêm lại từ server', () => {

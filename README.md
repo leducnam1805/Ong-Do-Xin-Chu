@@ -189,9 +189,10 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 
 ### Can thiệp lúc đang live
 
-Menu **Bình luận**, mục **Đang live** ở trang quản trị có hai danh sách, tự cập nhật mỗi 1,5 giây:
+Menu **Bình luận**, mục **Đang live** ở trang quản trị có ba danh sách, tự cập nhật mỗi 1,5 giây:
 
 - **Bình luận**: ai nhắn gì và ông đồ xử lý ra sao. Lọc **Cần xem lại** để thấy người đang xin mà ông đồ không hiểu, hàng đầy, hoặc giọng không kịp.
+- **Đang chờ nói**: các câu sẽ đọc tiếp, gom theo từng lượt, lượt sắp tới ở trên cùng. Màn hình live giữ hàng chờ này và báo sang.
 - **Ông đồ đã nói**: câu đang đọc và mọi câu đã đọc hoặc phải bỏ.
 
 | Nút | Việc |

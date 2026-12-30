@@ -131,7 +131,8 @@
     .locked-row a { color: var(--gold-light); font-weight: 700; }
     .locked-row p { margin-top: 4px; color: var(--muted); }
     .desk { height: max(560px, calc(100vh - 260px)); }
-    .desk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(244, 193, 80, 0.2); padding-bottom: 10px; }
+    .grid.desk-grid { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+    .desk-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(244, 193, 80, 0.2); padding-bottom: 10px; }
     .desk-head h2 { border: 0; padding: 0; white-space: nowrap; }
     .desk-head select { width: auto; padding: 7px 10px; }
     .desk-list { flex: 1; min-height: 0; overflow-y: auto; }
@@ -172,6 +173,7 @@
       a { color: var(--gold-light); }
       button, input, select { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
       button { cursor: pointer; font-weight: 700; color: var(--gold-light); }
+      button:disabled { opacity: .5; cursor: default; }
       .filters { display: flex; flex-wrap: wrap; gap: 10px; }
       .filters input { flex: 1 1 240px; }
       .filters select { flex: 0 1 280px; }
@@ -186,6 +188,7 @@
       td.bad { color: #ffb39f; }
       &:is(section) { display: flex; flex-direction: column; gap: 14px; line-height: 1.5; font-size: 14px; }
       #more { align-self: center; }
+      .pager:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; }
       .gold { background: var(--gold); color: #1f0604; }
       .small { padding: 5px 10px; font-size: 13px; border-radius: 8px; }
       td.act { white-space: nowrap; }
@@ -207,7 +210,7 @@
       .halves > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
       td.number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     }
-    .layout { max-width: 1520px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; }
+    .layout { width: 100%; max-width: 1520px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; }
     .sidebar { position: sticky; top: 28px; display: flex; flex-direction: column; gap: 6px; background: var(--card); border: 1.5px solid var(--border); border-radius: 18px; padding: 14px; }
     .sidebar a, .tabs a { color: var(--gold-light); text-decoration: none; font-size: 14px; font-weight: 700; border-radius: 10px; padding: 12px 14px; }
     .sidebar a:hover, .tabs a:hover { background: rgba(244, 193, 80, .12); }
@@ -328,7 +331,7 @@
           </nav>
           <div class="view" data-tab="">
     <p class="conn" id="deskWarning" role="status" data-kind="bad" hidden></p>
-    <div class="grid">
+    <div class="grid desk-grid">
       <section class="card desk">
         <div class="desk-head">
           <h2>Bình luận <span id="commentCount"></span></h2>
@@ -348,6 +351,12 @@
         </form>
         <p class="note" id="deskNote" role="status"></p>
         <div class="desk-list" id="commentList" tabindex="0" aria-label="Danh sách bình luận"></div>
+      </section>
+
+      <section class="card desk">
+        <div class="desk-head"><h2>Đang chờ nói <span id="waitingCount"></span></h2></div>
+        <p class="note" id="waitingNote" role="status"></p>
+        <div class="desk-list" id="waitingList" tabindex="0" aria-label="Danh sách câu đang chờ nói"></div>
       </section>
 
       <section class="card desk">
@@ -426,6 +435,11 @@
     </div>
     <p class="note" id="policyNote" role="status">Đang tải...</p>
     <div class="table"><table><thead><tr id="policyHead"></tr></thead><tbody id="policyRows"></tbody></table></div>
+    <div class="pager" id="policyPager" hidden>
+      <button id="policyPrev">Trang trước</button>
+      <span id="policyPage" role="status"></span>
+      <button id="policyNext">Trang sau</button>
+    </div>
   </section>
         </div>
       </main>
@@ -786,9 +800,30 @@
       return row;
     }, () => 'Chưa đọc câu nào từ lúc bật server.');
 
+    /** Mỗi dòng là một lượt, trên cùng là lượt sẽ đọc trước. */
+    const drawWaiting = liveList('waitingList', 'waitingCount', (item) => {
+      const row = make('div', 'desk-row');
+      const head = make('div', 'desk-meta');
+      head.append(make('span', '', `${item.place}.`), make('b', '', item.user || 'Ông đồ'), ...(item.work ? [make('span', '', `chữ ${item.work}`)] : []));
+      row.append(head);
+      for (const { label, text } of item.lines) row.append(make('div', 'desk-status', label), make('div', '', text));
+      if (item.commentId) {
+        const actions = make('div', 'desk-actions');
+        const act = (method, done) => () => deskCall(method, { id: item.commentId }, done, 'waitingNote');
+        actions.append(
+          smallButton('Lên trước', `Đưa ${item.user} lên trước`, act('promote', `Đã đưa ${item.user} lên trước.`)),
+          smallButton('Bỏ qua', `Bỏ qua lượt của ${item.user}`, act('skip', `Đã bỏ lượt của ${item.user}.`))
+        );
+        row.append(actions);
+      }
+      return row;
+    }, () => (deskShown.waiting ? 'Không có câu nào đang chờ.' : 'Hãy khởi động lại server và tải lại màn hình live để thấy danh sách này.'));
+
     function renderDesk() {
       const filter = $('commentFilter').value;
       drawComments(deskShown.comments.filter((item) => filter === 'all' || (filter === 'look' ? item.look && !item.locked : item.stage === 'waiting')));
+      // Không còn màn hình live nào thì hàng chờ cũng mất theo.
+      drawWaiting((deskShown.screens ? deskShown.waiting ?? [] : []).map((item, at) => ({ ...item, place: at + 1 })));
       drawSpoken(deskShown.spoken);
       const { speaking } = deskShown;
       $('now').dataset.on = Boolean(speaking);
@@ -798,7 +833,10 @@
     function showDesk(view) {
       $('deskWarning').hidden = view.screens > 0;
       $('deskWarning').textContent = 'Chưa mở màn hình live nào, nên chữ và tiếng không phát ra. Hãy mở màn hình live hoặc OBS.';
-      if (!view.comments) return;
+      if (!view.comments) {
+        if (!deskShown || deskShown.screens === view.screens) return;
+        view = { ...deskShown, screens: view.screens };
+      }
       deskShown = view;
       renderDesk();
     }

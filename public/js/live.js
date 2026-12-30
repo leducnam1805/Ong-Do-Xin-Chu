@@ -2,7 +2,7 @@
  * Màn hình live 9:16 của sân chữ ông đồ.
  * Server quyết định cho chữ gì; trang này xếp hàng, diễn từng lượt và phát tiếng.
  */
-import { TurnQueue, planTurn } from './calligraphy-queue.js';
+import { TurnQueue, linesOf, planTurn } from './calligraphy-queue.js';
 import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraphy-stage.js';
 import { LuckJar } from './luck-jar.js';
 
@@ -73,6 +73,7 @@ function el(tag, className, text) {
 
 /** Sáu chỗ đứng hai bên: người sắp tới lượt có tên, chỗ trống là khách xem không tên. */
 function renderQueue() {
+  reportWaiting();
   $('waitingCount').textContent = String(queue.length);
   const names = queue.upcoming(SPOTS.length).map((event) => event.user);
   const signature = names.join('\n');
@@ -183,8 +184,29 @@ function renderVoices(tts, settings) {
 // ---------------------------------------------------------------------------
 let performing = false;
 let current = null; // lượt đang diễn
+let unsaid = [];    // những câu của lượt đang diễn chưa đọc tới
+const manualWaiting = new Map(); // câu người trực cho đọc, đang xếp hàng phát
 let idleTimer = 0;
 let bannerTimer = 0;
+
+let reported = '[]';
+let reportTimer = 0;
+/** Báo trang quản trị những câu đang chờ đọc, theo thứ tự sẽ đọc. Nhiều thay đổi liền nhau thì báo một lần. */
+function reportWaiting() {
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => {
+    if (ws?.readyState !== WebSocket.OPEN) return; // nối lại được thì báo
+    const turns = [
+      ...[...manualWaiting.values()].map(({ id, user, text }) => ({ id, user, lines: [{ kind: 'manual', text }] })),
+      ...(current && unsaid.length ? [{ id: current.id, user: current.practice ? '' : current.user, lines: unsaid }] : []),
+      ...queue.all().map((event) => ({ id: event.id, user: event.practice ? '' : event.user, lines: linesOf(event) }))
+    ];
+    const signature = JSON.stringify(turns);
+    if (signature === reported) return;
+    reported = signature;
+    callRpc('ongdo.waitingLines', { turns });
+  }, 150);
+}
 
 function showBanner(title, ms = 4200) {
   $('bannerTitle').textContent = title;
@@ -215,7 +237,12 @@ function resetEasel(event) {
 async function speak(event, kind, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_WAIT_MS) {
   let begun = performance.now();
   const line = { id: event.id, kind, user: event.practice ? '' : event.user, text };
+  const said = () => {
+    if (current?.id === event.id) unsaid = unsaid.filter((item) => item.kind !== kind);
+    reportWaiting();
+  };
   const report = (result) => {
+    said();
     callRpc('ongdo.spoken', { ...line, voice: kind === 'ask' ? event.ttsAskVoice : '', result, ago: Math.round(performance.now() - begun) });
   };
   const silent = (reason) => {
@@ -229,7 +256,7 @@ async function speak(event, kind, text, prepared, readingMs, voiceWaitMs = MAX_V
   if (!voice?.url) return silent(voice ? 'error' : 'late');
   begun = performance.now();
   report(await Promise.race([
-    new Promise((onEnd) => audio.enqueueTts(voice.url, { id: event.id, onStart: () => callRpc('ongdo.speaking', line), onEnd })),
+    new Promise((onEnd) => audio.enqueueTts(voice.url, { id: event.id, onStart: () => { said(); callRpc('ongdo.speaking', line); }, onEnd })),
     wait(readingMs + MAX_SPEECH_WAIT_MS).then(() => 'read')
   ]));
 }
@@ -342,6 +369,8 @@ async function runQueue() {
   for (let event = queue.next(); event; event = queue.next()) {
     renderQueue();
     current = event;
+    unsaid = linesOf(event);
+    reportWaiting();
     if (event.type === 'calligraphy' && !event.practice) callRpc('ongdo.turnStarted', { id: event.id });
     try {
       await perform(event);
@@ -354,6 +383,8 @@ async function runQueue() {
   }
   performing = false;
   current = null;
+  unsaid = [];
+  reportWaiting();
   $('speechText').textContent = INVITE;
   scheduleIdlePractice();
 }
@@ -402,10 +433,22 @@ function handleControl({ action, id, event }) {
 function playManual({ id, url, text, voice, user, avatar }) {
   const line = { id, kind: 'manual', user: user || '', text, voice };
   if (user) showCard(`reply.${id}`, { user, avatar, text: `Lão đáp: ${text}`, ms: 9000 });
+  const started = () => {
+    manualWaiting.delete(id);
+    reportWaiting();
+  };
+  manualWaiting.set(id, line);
+  reportWaiting();
   audio.enqueueTts(url, {
     id,
-    onStart: () => callRpc('ongdo.speaking', line),
-    onEnd: (result) => callRpc('ongdo.spoken', { ...line, result })
+    onStart: () => {
+      started();
+      callRpc('ongdo.speaking', line);
+    },
+    onEnd: (result) => {
+      started();
+      callRpc('ongdo.spoken', { ...line, result });
+    }
   });
 }
 
@@ -548,6 +591,10 @@ let restored = false;
 
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => {
+    reported = ''; // server có thể vừa khởi động lại
+    reportWaiting();
+  };
   ws.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     if (message.id !== undefined) {

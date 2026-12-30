@@ -846,6 +846,18 @@ function recordSpoken({ id, kind, user, text, result, ago, voice }) {
   return true;
 }
 
+/** Màn hình live báo những câu đang chờ đọc. */
+function noteWaiting({ turns }) {
+  if (!Array.isArray(turns)) return false;
+  desk.setWaiting(turns.slice(0, 200).map((turn) => ({
+    id: String(turn?.id || ''),
+    user: String(turn?.user || '').slice(0, 80),
+    lines: (Array.isArray(turn?.lines) ? turn.lines : []).filter((line) => line?.text && SPOKEN_KINDS[line.kind])
+      .slice(0, 8).map(({ kind, text }) => ({ kind, text: String(text).slice(0, 600) }))
+  })).filter(({ id, lines }) => id && lines.length));
+  return true;
+}
+
 /** Màn hình live báo vừa bắt đầu phát một câu. */
 function noteSpeaking({ id, kind, user, text }) {
   if (!id || !text || !SPOKEN_KINDS[kind]) return false;
@@ -1447,6 +1459,8 @@ async function handleRpcCall(method, params = {}) {
       return markTurnWritten(params.id);
     case 'ongdo.spoken':
       return recordSpoken(params);
+    case 'ongdo.waitingLines':
+      return noteWaiting(params);
     case 'ongdo.speaking':
       return noteSpeaking(params);
     case 'ongdo.desk':
