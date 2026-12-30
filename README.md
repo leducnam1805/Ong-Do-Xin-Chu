@@ -244,6 +244,16 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 - Chủ kênh không bị khóa. Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
 - Phần mềm chỉ đọc được phòng live, không đuổi được người khỏi phòng. Việc đó làm trong ứng dụng TikTok: bấm vào bình luận hoặc tên người đó rồi chọn **Chặn**, hoặc thêm từ khóa trong **Cài đặt bình luận** của phòng live.
 
+## Trang tổng hợp (`/tong-hop`)
+
+Mở từ nút **Bình luận và chính sách** ở trang quản trị.
+
+- **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
+- **Thống kê**: live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.
+- **Chính sách TikTok**: thêm, sửa, xóa từng dòng. Bản đã sửa lưu ở `data/chinh-sach-tiktok.csv`, bản gốc trong `docs` giữ nguyên; xóa file trong `data` là về bản gốc. Bảng này không đổi từ mà live lọc, từ đó nằm trong `lib/moderation.cjs`.
+
+Phần duyệt nằm trong bảng `reviews` của `data/live-history.sqlite`. Bình luận gốc của người xem và các file trong `data/binh-luan` không bị sửa.
+
 ## JSON-RPC 2.0 (`POST /rpc`, `ws://localhost:3000/ws`)
 
 ```bash
@@ -332,10 +342,12 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── comment-text.cjs          # Chuẩn hóa và so khớp bình luận
 │   ├── audiences.json, code-words.json  # Tạo từ file Excel, không sửa tay
 │   ├── comment-files.cjs         # Ghi bình luận ra file CSV theo buổi
+│   ├── comment-archive.cjs       # Tìm, duyệt và thống kê bình luận mọi buổi
+│   ├── csv.cjs, policy-file.cjs  # Đọc, ghi CSV và bảng chính sách
 │   ├── live-desk.cjs             # Danh sách bình luận và câu đã đọc cho trang quản trị
 │   └── live-history.cjs          # Ghi lịch sử live vào SQLite
 ├── public/
-│   ├── index.html, admin.html
+│   ├── index.html, admin.html, tong-hop.html
 │   ├── css/ong-do.css
 │   ├── js/live.js                # Diễn từng lượt xin chữ
 │   ├── js/calligraphy-queue.js   # Thứ tự lượt và nhịp thời gian

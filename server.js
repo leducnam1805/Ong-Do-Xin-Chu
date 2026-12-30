@@ -13,7 +13,10 @@ const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
-const { CommentFiles, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
+const { CommentArchive, INTENTS } = require('./lib/comment-archive.cjs');
+const { PolicyFile } = require('./lib/policy-file.cjs');
+const { toCsv } = require('./lib/csv.cjs');
+const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
 const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
@@ -25,6 +28,8 @@ const STATE_FILE = path.join(DATA_DIR, 'session-state.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'live-history.sqlite');
 const COMMENT_DIR = path.join(DATA_DIR, 'binh-luan');
 const BLOCKED_FILE = path.join(DATA_DIR, 'nick-bi-khoa.json');
+
+const policyFile = new PolicyFile(path.join(__dirname, 'docs', 'CHINH-SACH-TIKTOK.csv'), path.join(DATA_DIR, 'chinh-sach-tiktok.csv'));
 
 const TTS_CACHE_MB = Number(process.env.TTS_CACHE_MB) || 1024;
 
@@ -1024,6 +1029,7 @@ function isNewMessage(data) {
 const commentFiles = new CommentFiles(COMMENT_DIR, understandComment, { isLocked: (uniqueId) => blockList.has({ uniqueId }) });
 const liveHistory = new LiveHistory(HISTORY_FILE, { onComment: () => commentFiles.schedule(), onReading: (sessionId) => commentFiles.scheduleReadings(sessionId) });
 commentFiles.start(liveHistory);
+const archive = new CommentArchive(liveHistory, understandComment);
 
 async function resolveTikTokUsername(rawInput) {
   let input = String(rawInput || '').trim();
@@ -1422,6 +1428,16 @@ async function handleRpcCall(method, params = {}) {
       return Desk.replay(params);
     case 'ongdo.desk.hush':
       return Desk.hush(params);
+    case 'ongdo.review.save':
+      return archive.save(params);
+    case 'ongdo.review.remove':
+      return liveHistory.setReviewDeleted(params.key, true);
+    case 'ongdo.review.restore':
+      return liveHistory.setReviewDeleted(params.key, false);
+    case 'ongdo.policy.save':
+      return policyFile.save(params);
+    case 'ongdo.policy.remove':
+      return policyFile.remove(params.id);
     case 'ongdo.blockedUsers':
       return blockList.users;
     case 'ongdo.lockUser': {
@@ -1510,6 +1526,45 @@ app.get('/api/works', (_req, res) => {
     works: WORKS.map((work) => ({ ...publicWork(work), blessings: work.blessings }))
   });
 });
+
+app.get('/tong-hop', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'tong-hop.html'));
+});
+
+app.get('/api/comment-sessions', (_req, res) => {
+  res.json({ saving: Boolean(liveHistory.db), statuses: STATUS, intents: INTENTS, sessions: liveHistory.commentSessions() });
+});
+
+/** Lỗi thì trả lời bằng câu nói rõ lý do, thay vì để trang chờ mãi. */
+const answer = (work) => async (req, res) => {
+  try {
+    await work(req, res);
+  } catch (err) {
+    console.warn(`[Trang tổng hợp] ${req.path}:`, err.message);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+app.get('/api/comments', answer(async (req, res) => {
+  const { session, q, status, review, before } = req.query;
+  res.json(await archive.browse({
+    session: Number(session) || 0, query: String(q || '').slice(0, 100), status: String(status || ''),
+    review: String(review || ''), before: Number(before) || 0
+  }));
+}));
+
+app.get('/api/comment-stats', answer(async (req, res) => {
+  res.json(await archive.stats(Number(req.query.session) || 0));
+}));
+
+app.get('/api/reviewed.csv', answer(async (_req, res) => {
+  res.attachment('binh-luan-da-duyet.csv').type('text/csv; charset=utf-8').send(toCsv(await archive.reviewedRows()));
+}));
+
+// Đọc lại file mỗi lần hỏi, nên sửa file trong Excel rồi tải lại trang là thấy.
+app.get('/api/policy', answer((_req, res) => {
+  res.json(policyFile.read());
+}));
 
 app.get('/api/state', (_req, res) => {
   res.json(getPublicState());
