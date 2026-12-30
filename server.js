@@ -1528,7 +1528,7 @@ app.get('/api/works', (_req, res) => {
 });
 
 app.get('/tong-hop', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'tong-hop.html'));
+  res.redirect('/admin#binh-luan/tat-ca'); // địa chỉ cũ
 });
 
 app.get('/api/comment-sessions', (_req, res) => {

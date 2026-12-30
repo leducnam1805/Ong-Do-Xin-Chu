@@ -189,7 +189,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 
 ### Can thiệp lúc đang live
 
-Trang quản trị có hai danh sách, tự cập nhật mỗi 1,5 giây:
+Menu **Bình luận**, mục **Đang live** ở trang quản trị có hai danh sách, tự cập nhật mỗi 1,5 giây:
 
 - **Bình luận**: ai nhắn gì và ông đồ xử lý ra sao. Lọc **Cần xem lại** để thấy người đang xin mà ông đồ không hiểu, hàng đầy, hoặc giọng không kịp.
 - **Ông đồ đã nói**: câu đang đọc và mọi câu đã đọc hoặc phải bỏ.
@@ -244,9 +244,9 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 - Chủ kênh không bị khóa. Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
 - Phần mềm chỉ đọc được phòng live, không đuổi được người khỏi phòng. Việc đó làm trong ứng dụng TikTok: bấm vào bình luận hoặc tên người đó rồi chọn **Chặn**, hoặc thêm từ khóa trong **Cài đặt bình luận** của phòng live.
 
-## Trang tổng hợp (`/tong-hop`)
+## Bình luận, thống kê và chính sách trong trang quản trị
 
-Mở từ nút **Bình luận và chính sách** ở trang quản trị.
+Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Thống kê**) và **Chính sách TikTok**.
 
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
 - **Thống kê**: live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.
@@ -347,13 +347,14 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── live-desk.cjs             # Danh sách bình luận và câu đã đọc cho trang quản trị
 │   └── live-history.cjs          # Ghi lịch sử live vào SQLite
 ├── public/
-│   ├── index.html, admin.html, tong-hop.html
+│   ├── index.html, admin.html
 │   ├── css/ong-do.css
 │   ├── js/live.js                # Diễn từng lượt xin chữ
 │   ├── js/calligraphy-queue.js   # Thứ tự lượt và nhịp thời gian
 │   ├── js/calligraphy-layout.js  # Xếp chữ lên tờ giấy
 │   ├── js/calligraphy-stage.js   # Vẽ chữ theo từng nét
 │   ├── js/luck-jar.js            # Hũ lộc cho quà từ 100 xu
+│   ├── js/archive.js             # Trang quản trị: mọi bình luận, thống kê, chính sách
 │   ├── js/audio.js, particles.js
 │   └── assets/ong-do/, assets/han/, assets/latin/, assets/nhac/
 ├── docs/                         # File Excel danh sách, chính sách TikTok, ảnh minh họa
