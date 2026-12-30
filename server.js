@@ -244,6 +244,7 @@ const DEFAULT_STATE = {
     lastError: null,
     connectedAt: null, // lúc nối được gần nhất
     droppedAt: null,   // lúc rớt giữa buổi; còn giá trị nghĩa là chưa nối lại được
+    retryAt: null,     // lần nối đầu chưa được: lúc server sẽ tự thử lại
     endedAt: null      // lúc TikTok báo buổi live kết thúc
   }
 };
@@ -1105,13 +1106,46 @@ function scheduleReconnect(channel, attempt = 0, since = Date.now()) {
   }, delay);
 }
 
+// Vừa bấm phát live thì TikTok có khi chưa trả thông tin phòng, nên lần nối đầu lỗi thì tự thử lại, thưa dần
+// trong khoảng 5 phút. Hỏi dồn dập dễ bị TikTok chặn. Kiểm thử rút ngắn bằng CONNECT_RETRY_SECONDS.
+const FIRST_RETRY_DELAYS_MS = (process.env.CONNECT_RETRY_SECONDS || '15,30,60,60,120').split(',').map((seconds) => Number(seconds) * 1000);
+
+async function connectWithRetry(channel, attempt = 0) {
+  const connecting = connectTikTokLive(channel);
+  const turn = reconnectTurn;
+  try {
+    return await connecting;
+  } catch (err) {
+    if (err.retry && turn === reconnectTurn && attempt < FIRST_RETRY_DELAYS_MS.length) {
+      const delay = FIRST_RETRY_DELAYS_MS[attempt];
+      state.tiktok.connecting = true;
+      state.tiktok.retryAt = Date.now() + delay;
+      console.log(`[TikTok Live] Tự thử nối @${state.tiktok.username} sau ${delay / 1000} giây`);
+      broadcastNotification('ongdo.state', getPublicState());
+      reconnectTimer = setTimeout(() => connectWithRetry(channel, attempt + 1).catch(() => {}), delay);
+    }
+    throw err;
+  }
+}
+
+/** Đáng thử lại: chưa thấy phòng, kênh chưa phát, hoặc mạng chập chờn. Bị chặn vì hỏi quá nhiều thì không. */
+function isWorthRetrying(err) {
+  const text = `${err?.name || ''} ${err?.message || err || ''}`;
+  return !RATE_LIMITED.test(text) && [OFFLINE, NO_ROOM, NO_NETWORK].some((pattern) => pattern.test(text));
+}
+
+const OFFLINE = /offline|isn't online/i;
+const RATE_LIMITED = /RateLimit|too many connections/i;
+const NO_ROOM = /Room ?ID|SIGI_STATE|LiveRoom/i;
+const NO_NETWORK = /timed? ?out|ENOTFOUND|ECONN|EAI_AGAIN|Failed to connect|Unable to connect|fetch failed/i;
+
 /** Lý do không nối được, nói cho người trực live hiểu. Câu gốc nằm ở cửa sổ server. */
 function connectErrorText(err) {
   const text = `${err?.name || ''} ${err?.message || err || ''}`;
-  if (/offline|isn't online/i.test(text)) return 'Kênh này chưa phát live.';
-  if (/RateLimit|too many connections/i.test(text)) return 'Đã nối quá nhiều lần, hãy chờ vài phút rồi thử lại.';
-  if (/Room ?ID|SIGI_STATE|LiveRoom/i.test(text)) return 'Không tìm thấy phòng live. Hãy kiểm tra tên kênh và xem kênh có đang phát live không.';
-  if (/timed? ?out|ENOTFOUND|ECONN|EAI_AGAIN|Failed to connect|Unable to connect|fetch failed/i.test(text)) return 'Không tới được TikTok. Hãy kiểm tra mạng rồi thử lại.';
+  if (OFFLINE.test(text)) return 'Kênh này chưa phát live.';
+  if (RATE_LIMITED.test(text)) return 'Đã nối quá nhiều lần, hãy chờ vài phút rồi thử lại.';
+  if (NO_ROOM.test(text)) return 'Không tìm thấy phòng live. Hãy kiểm tra tên kênh và xem kênh có đang phát live không.';
+  if (NO_NETWORK.test(text)) return 'Không tới được TikTok. Hãy kiểm tra mạng rồi thử lại.';
   return err?.message || 'Không thể kết nối phòng Live (kiểm tra tài khoản đang phát Live chưa)';
 }
 
@@ -1145,6 +1179,7 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     lastError: null,
     connectedAt: null,
     droppedAt,
+    retryAt: null,
     endedAt: null
   };
   broadcastNotification('ongdo.state', getPublicState());
@@ -1301,6 +1336,8 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     return state.tiktok;
   } catch (err) {
     console.warn(`[TikTok Live] Không nối được @${cleanUser}:`, err?.message || err);
+    // Thư viện thử nhiều cách tìm phòng; ghi lý do từng cách để biết là chưa phát live hay bị TikTok chặn.
+    for (const cause of err?.config?.requestErrs ?? []) console.warn('  -', cause?.message || cause);
     const message = connectErrorText(err);
     if (isCurrentConnection()) {
       giftComboTracker.clear();
@@ -1309,7 +1346,7 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
       state.tiktok.lastError = message;
       broadcastNotification('ongdo.state', getPublicState());
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { retry: isWorthRetrying(err) });
   }
 }
 
@@ -1327,6 +1364,7 @@ function disconnectTikTokLive() {
   state.tiktok.viewerCount = 0;
   state.tiktok.lastError = null;
   state.tiktok.droppedAt = null;
+  state.tiktok.retryAt = null;
   broadcastNotification('ongdo.state', getPublicState());
   return state.tiktok;
 }
@@ -1458,7 +1496,7 @@ async function handleRpcCall(method, params = {}) {
     case 'ongdo.ttsStatus':
       return zeroTts.getStatus();
     case 'live.connect':
-      return await connectTikTokLive(params.username);
+      return await connectWithRetry(params.username);
     case 'live.disconnect':
       return disconnectTikTokLive();
     case 'live.setAutoSim':
@@ -1652,7 +1690,7 @@ server.listen(PORT, () => {
     // Chỉ tự kết nối khi đặt biến TIKTOK_USER; nếu không, nhập kênh trên trang điều khiển.
     const defaultChannel = process.env.TIKTOK_USER || state.tiktok?.username || '';
     if (defaultChannel) {
-      connectTikTokLive(defaultChannel).catch((err) => {
+      connectWithRetry(defaultChannel).catch((err) => {
         console.warn(`[Auto-Connect @${defaultChannel}] Chưa kết nối được ngay:`, err.message);
       });
     }
