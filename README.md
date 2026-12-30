@@ -240,13 +240,13 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 | Lời tuyệt vọng, kể cả khi kèm lời tục | Không khóa, báo người trực live |
 
 - Nick bị khóa thì bình luận, tim, follow không còn tác dụng và tên không lên bảng vàng. Quà của họ vẫn được cảm ơn và viết một chữ chung, vì họ đã trả tiền.
-- Xem, khóa tay và mở khóa ở trang quản trị, mục **Nick bị khóa**; khóa nhanh người vừa bình luận ở mục **Bình luận**. Danh sách lưu trong `data/nick-bi-khoa.json`, giữ qua các buổi live.
+- Xem, khóa tay và mở khóa ở trang quản trị, menu **Nick bị khóa**; khóa nhanh người vừa bình luận ở mục **Bình luận**. Danh sách lưu trong `data/nick-bi-khoa.json`, giữ qua các buổi live.
 - Chủ kênh không bị khóa. Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
 - Phần mềm chỉ đọc được phòng live, không đuổi được người khỏi phòng. Việc đó làm trong ứng dụng TikTok: bấm vào bình luận hoặc tên người đó rồi chọn **Chặn**, hoặc thêm từ khóa trong **Cài đặt bình luận** của phòng live.
 
 ## Bình luận, thống kê và chính sách trong trang quản trị
 
-Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Thống kê**) và **Chính sách TikTok**.
+Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Thống kê**), **Nick bị khóa** và **Chính sách TikTok**.
 
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
 - **Thống kê**: live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.

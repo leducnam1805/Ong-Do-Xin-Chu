@@ -125,7 +125,7 @@
     .conn { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
     .conn[data-kind="ok"] { border-color: #5fbf77; color: #a9ecb8; }
     .conn[data-kind="bad"] { border-color: #ff7b61; background: #5c130a; color: #ffe1d8; }
-    .locked-list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+    .locked-list { display: flex; flex-direction: column; }
     .locked-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(244, 193, 80, 0.2); font-size: 14px; }
     .locked-row > div { min-width: 0; overflow-wrap: anywhere; }
     .locked-row a { color: var(--gold-light); font-weight: 700; }
@@ -238,6 +238,7 @@
       <nav class="sidebar" aria-label="Menu quản trị">
         <a href="#cai-dat">Cài đặt</a>
         <a href="#binh-luan">Bình luận</a>
+        <a href="#nick-bi-khoa">Nick bị khóa <span id="lockedCount"></span></a>
         <a href="#chinh-sach">Chính sách TikTok</a>
       </nav>
       <main>
@@ -277,17 +278,6 @@
           <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":20,"giftName":"Quà thử"}'>Quà 20 xu</button>
           <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":100,"giftName":"Quà thử"}'>Quà 100 xu</button>
         </div>
-      </section>
-
-      <section class="card">
-        <h2>Nick bị khóa <span id="lockedCount"></span></h2>
-        <p class="note">Ai nhập lời tục, chửi bới, thù ghét hay đe dọa thì bị khóa ngay: ông đồ không viết, không đọc bình luận của họ nữa, cho tới khi bạn mở khóa. Họ vẫn ở trong phòng live; muốn đuổi hẳn thì bấm vào tên họ trong ứng dụng TikTok rồi chọn Chặn.</p>
-        <div class="row">
-          <input type="text" id="lockName" placeholder="@tên_tài_khoản cần khóa" aria-label="Tài khoản cần khóa" />
-          <button class="btn" id="btnLock">Khóa</button>
-        </div>
-        <p class="note" id="lockNote" role="status"></p>
-        <div class="locked-list" id="lockedList"></div>
       </section>
 
       <section class="card">
@@ -411,6 +401,19 @@
   </section>
 
           </div>
+        </div>
+
+        <div class="view" data-view="nick-bi-khoa" hidden>
+      <section class="card">
+        <h2>Nick bị khóa</h2>
+        <p class="note">Ai nhập lời tục, chửi bới, thù ghét hay đe dọa thì bị khóa ngay: ông đồ không viết, không đọc bình luận của họ nữa, cho tới khi bạn mở khóa. Họ vẫn ở trong phòng live; muốn đuổi hẳn thì bấm vào tên họ trong ứng dụng TikTok rồi chọn Chặn.</p>
+        <div class="row">
+          <input type="text" id="lockName" placeholder="@tên_tài_khoản cần khóa" aria-label="Tài khoản cần khóa" />
+          <button class="btn" id="btnLock">Khóa</button>
+        </div>
+        <p class="note" id="lockNote" role="status"></p>
+        <div class="locked-list" id="lockedList"></div>
+      </section>
         </div>
 
         <div class="view" data-view="chinh-sach" hidden>
@@ -760,7 +763,7 @@
             smallButton('Bỏ qua', `Bỏ qua lượt của ${item.user}`, act('skip', `Đã bỏ lượt của ${item.user}.`))
           );
         }
-        if (item.live && item.uniqueId) actions.append(smallButton('Khóa nick', `Khóa nick ${item.user}`, act('lock', `Đã khóa @${item.uniqueId}. Mở lại ở mục Nick bị khóa.`)));
+        if (item.live && item.uniqueId) actions.append(smallButton('Khóa nick', `Khóa nick ${item.user}`, act('lock', `Đã khóa @${item.uniqueId}. Mở lại ở menu Nick bị khóa.`)));
       }
       row.append(rowHead(item.at, item.user, [item.live ? item.uniqueId && `@${item.uniqueId}` : 'lời thử']), make('div', '', item.comment), status, actions);
       return row;
