@@ -29,6 +29,17 @@ export function planTurn(event, freeWaiting = 0) {
   return { mode, ...PLANS[mode] };
 }
 
+/** Các câu sẽ đọc trong một lượt, theo đúng thứ tự đọc. `kind` khớp SPOKEN_KINDS ở server. */
+export function linesOf(event) {
+  const personal = event.type === 'calligraphy';
+  return [
+    { kind: personal ? 'intro' : 'room', text: event.ttsIntro },
+    { kind: 'ask', text: event.ttsAsk },
+    { kind: 'reply', text: event.ttsReply },
+    { kind: event.practice ? 'practice' : event.type === 'thanks' ? 'room' : 'gift', text: event.ttsText }
+  ].filter(({ text }) => text);
+}
+
 export class TurnQueue {
   constructor({ maxFree = 40 } = {}) {
     this.maxFree = maxFree;
@@ -102,9 +113,14 @@ export class TurnQueue {
   get freeWaiting() { return this.free.length; }
   get length() { return this.priority.length + this.free.length; }
 
+  /** Mọi lượt đang chờ theo thứ tự sẽ diễn, kể cả lời với cả phòng. */
+  all() {
+    return [...this.priority.map((item) => item.event), ...this.free];
+  }
+
   /** Những người sắp tới lượt, dùng để gắn tên cho sĩ tử đứng chờ. */
   upcoming(limit) {
-    return [...this.priority.map((item) => item.event), ...this.free]
+    return this.all()
       .filter((event) => event.type !== 'announce' && event.type !== 'thanks')
       .slice(0, limit);
   }
