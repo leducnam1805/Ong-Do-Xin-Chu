@@ -1,0 +1,321 @@
+/** Trang quản trị: mọi bình luận đã lưu, thống kê và bảng chính sách. */
+// Bình luận là lời người lạ gõ, nên chỉ đưa vào trang bằng textContent.
+const $ = (id) => document.getElementById(id);
+const TIME = { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' };
+const timeOf = (at, extra) => new Date(at).toLocaleString('vi-VN', { ...TIME, ...extra });
+function cell(text, { className = '', small = '' } = {}) {
+  const node = document.createElement('td');
+  node.className = className;
+  node.textContent = text || '';
+  if (small) node.append(Object.assign(document.createElement('small'), { textContent: small }));
+  return node;
+}
+const rowOf = (cells) => { const row = document.createElement('tr'); row.append(...cells); return row; };
+async function load(url) {
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function rpc(method, params) {
+  const res = await fetch('/rpc', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params })
+  });
+  const { result, error } = await res.json();
+  if (error) throw new Error(error.message);
+  return result;
+}
+function button(text, label, onclick) {
+  const node = Object.assign(document.createElement('button'), { className: 'small', textContent: text, onclick });
+  node.setAttribute('aria-label', label);
+  return node;
+}
+function actions(...buttons) {
+  const node = cell('', { className: 'act' });
+  node.append(...buttons);
+  return node;
+}
+
+/** Hộp sửa dùng chung. fields: { name, label, type?, value?, options?, max? }[]; save nhận giá trị, ném lỗi thì hộp vẫn mở. */
+let saveEditor = null;
+function openEditor({ title, hint = '', fields, save, ready = () => {} }) {
+  $('editorTitle').textContent = title;
+  $('editorHint').textContent = hint;
+  $('editorHint').hidden = !hint;
+  $('editorNote').textContent = '';
+  const inputs = {};
+  $('editorFields').replaceChildren(...fields.map(({ name, label, type = 'text', value = '', options, max = 500 }) => {
+    const wrap = document.createElement('label');
+    const input = inputs[name] = document.createElement(options ? 'select' : type === 'long' ? 'textarea' : 'input');
+    if (options) input.append(...options.map(([key, text]) => new Option(text, key)));
+    if (type === 'check') {
+      wrap.className = 'check';
+      input.type = 'checkbox';
+      input.checked = value;
+      wrap.append(input, label);
+    } else {
+      input.value = value ?? '';
+      if (!options) input.maxLength = max;
+      wrap.append(label, input);
+    }
+    return wrap;
+  }));
+  saveEditor = () => save(Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.type === 'checkbox' ? input.checked : input.value])));
+  ready(inputs);
+  $('editor').showModal();
+}
+$('editorCancel').onclick = () => $('editor').close();
+$('editorForm').onsubmit = async (event) => {
+  event.preventDefault();
+  $('editorSave').disabled = true;
+  try {
+    await saveEditor();
+    $('editor').close();
+  } catch (err) {
+    $('editorNote').textContent = `Chưa lưu được: ${err.message}`;
+  } finally {
+    $('editorSave').disabled = false;
+  }
+};
+
+// --- Bình luận ---
+let sessions = new Map();
+let intents = {};
+let next = null;
+let turn = 0; // đổi bộ lọc giữa chừng thì bỏ kết quả cũ
+
+/** saved: vừa lưu xong một dòng thì tải lại đủ số dòng đang xem, để không bị đưa về đầu danh sách. */
+async function fetchComments(restart, saved = '') {
+  const wanted = saved ? Math.max(100, $('commentRows').childElementCount) : 100;
+  const mine = restart ? ++turn : turn;
+  if (restart) next = 0;
+  $('more').disabled = true;
+  $('commentNote').textContent = 'Đang tìm...';
+  const found = [];
+  try {
+    // Mỗi lần server chỉ dò một khúc; hỏi tiếp tới khi đủ một trang hoặc hết.
+    do {
+      const params = new URLSearchParams({
+        session: $('session').value, q: $('query').value, status: $('status').value, review: $('review').value, before: next
+      });
+      const page = await load(`/api/comments?${params}`);
+      if (mine !== turn) return;
+      found.push(...page.rows);
+      next = page.next;
+    } while (next && found.length < wanted);
+  } catch (err) {
+    if (mine !== turn) return;
+    $('commentNote').textContent = `Chưa tải được: ${err.message}`;
+    $('more').hidden = false;
+    $('more').disabled = false;
+    return;
+  }
+  const rows = found.map(commentRow);
+  if (restart) $('commentRows').replaceChildren(...rows);
+  else $('commentRows').append(...rows);
+  const shown = $('commentRows').childElementCount;
+  $('commentNote').textContent = [saved, !shown ? 'Không có bình luận nào khớp.' : next ? `Đang hiện ${shown} bình luận mới nhất.` : `Đủ ${shown} bình luận.`].filter(Boolean).join(' ');
+  $('more').hidden = !next;
+  $('more').disabled = false;
+}
+
+const withWork = (intent, work) => `${intents[intent] ?? ''}${intent === 'word' && work ? `: ${work}` : ''}`;
+
+function commentRow(item) {
+  const live = [item.violation, item.work && `Đã cho chữ ${item.work}`, item.result && item.result !== 'Không tính' && [item.result, item.reason].filter(Boolean).join(': ')];
+  const verdict = item.right === null ? '' : item.right ? 'Live hiểu đúng' : 'Live hiểu sai';
+  const about = item.comment.slice(0, 60);
+  const buttons = item.deleted ? [button('Khôi phục', `Khôi phục "${about}"`, () => change('restore', item, 'Đã khôi phục.'))] : [
+    ...(item.intent ? [] : [button('Đúng', `Live hiểu đúng "${about}"`, () => confirmRight(item))]),
+    button('Sửa', `Sửa "${about}"`, () => editComment(item)),
+    button('Xóa', `Xóa "${about}"`, () => change('remove', item, 'Đã xóa. Muốn lấy lại thì lọc "Đã xóa" rồi bấm Khôi phục.'))
+  ];
+  return rowOf([
+    cell(timeOf(item.at, { second: '2-digit' }), { className: 'time', small: item.session ? sessions.get(item.session) : 'câu tự thêm' }),
+    cell(item.user || 'Không tên', { small: item.uniqueId && `@${item.uniqueId}` }),
+    cell(item.fixed || item.comment, { className: 'main', small: item.fixed && `Câu gốc: ${item.comment}` }),
+    cell(withWork(item.liveIntent, item.liveWork), { small: live.filter(Boolean).join('. ') }),
+    cell(item.intent ? withWork(item.intent, item.want) : 'Chưa duyệt', {
+      className: item.right === null ? '' : item.right ? 'good' : 'bad', small: [verdict, item.note].filter(Boolean).join('. ')
+    }),
+    actions(...buttons)
+  ]);
+}
+
+async function change(method, item, done) {
+  try {
+    await rpc(`ongdo.review.${method}`, { key: item.key });
+    await fetchComments(true, done);
+  } catch (err) {
+    $('commentNote').textContent = `Chưa làm được: ${err.message}`;
+  }
+}
+const alsoSame = (same) => (same ? ` Ghi luôn cho ${same} câu giống hệt.` : '');
+async function confirmRight(item) {
+  try {
+    const { same } = await rpc('ongdo.review.save', {
+      key: item.key, comment: item.fixed || item.comment, nickname: item.user, intent: item.liveIntent, want: item.liveWork, note: item.note, same: true
+    });
+    await fetchComments(true, `Đã ghi là đúng.${alsoSame(same)}`);
+  } catch (err) {
+    $('commentNote').textContent = `Chưa làm được: ${err.message}`;
+  }
+}
+function editComment(item) {
+  const typed = !item || !item.session; // câu tự thêm
+  openEditor({
+    title: item ? 'Sửa bình luận' : 'Thêm bình luận',
+    hint: typed ? 'Câu mẫu bạn tự thêm để kiểm tra live, không hiện trên live.'
+      : `Câu gốc của người xem vẫn được giữ, và thống kê tính theo câu gốc: "${item.comment}"`,
+    fields: [
+      ...(typed ? [{ name: 'nickname', label: 'Tên người xem (không bắt buộc)', value: item?.user, max: 60 }] : []),
+      { name: 'comment', label: 'Bình luận', type: 'long', value: item?.fixed || item?.comment },
+      { name: 'intent', label: 'Ý đúng', options: [['', 'Chưa duyệt'], ...Object.entries(intents)], value: item?.intent || item?.liveIntent || '' },
+      { name: 'want', label: 'Chữ đúng, ví dụ: Đạt', value: item?.want || (item?.intent ? '' : item?.liveWork), max: 60 },
+      { name: 'note', label: 'Ghi chú', value: item?.note },
+      ...(typed ? [] : [{ name: 'same', label: 'Ghi ý đúng cho cả những câu giống hệt chưa duyệt', type: 'check', value: true }])
+    ],
+    ready: ({ intent, want }) => {
+      const sync = () => { want.parentElement.hidden = intent.value !== 'word'; };
+      intent.onchange = sync;
+      sync();
+    },
+    save: async (values) => {
+      const { same } = await rpc('ongdo.review.save', { key: item?.key, nickname: item?.user, ...values });
+      if (!item) {
+        $('session').value = '-1';
+        $('query').value = $('status').value = $('review').value = '';
+      }
+      await fetchComments(true, `Đã lưu.${alsoSame(same)}`);
+    }
+  });
+}
+$('addComment').onclick = () => editComment(null);
+$('more').onclick = () => fetchComments(false);
+$('session').onchange = $('status').onchange = $('review').onchange = () => fetchComments(true);
+let typing = 0;
+$('query').oninput = () => { clearTimeout(typing); typing = setTimeout(() => fetchComments(true), 300); };
+
+/** Danh sách buổi live. Gọi lại mỗi lần mở mục này, vì buổi đang chạy có thêm bình luận. */
+async function loadSessions() {
+  const { saving, statuses, intents: labels, sessions: list } = await load('/api/comment-sessions');
+  if (!saving) throw new Error('server không mở được nơi lưu bình luận, hãy xem cửa sổ chạy server');
+  intents = labels;
+  sessions = new Map(list.map((item) => [item.id, `@${item.username}`]));
+  for (const id of ['session', 'statsSession']) {
+    const chosen = $(id).value;
+    $(id).replaceChildren(new Option('Mọi buổi live', 0), new Option('Những câu tự thêm', -1), ...list.map((item) => (
+      new Option(`${timeOf(item.startedAt)} · @${item.username} · ${item.comments.toLocaleString('vi-VN')} bình luận`, item.id))));
+    $(id).value = chosen;
+  }
+  if ($('status').options.length === 2) $('status').append(...Object.entries(statuses).map(([key, label]) => new Option(label, key)));
+}
+
+// --- Thống kê ---
+const count = (value) => value.toLocaleString('vi-VN');
+const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '');
+const fill = (id, rows, empty) => $(id).replaceChildren(...(rows.length ? rows : [rowOf([Object.assign(cell(empty), { colSpan: 3 })])]));
+let statsTurn = 0;
+async function showStats() {
+  const mine = ++statsTurn;
+  $('statsNote').textContent = 'Đang tính...';
+  try {
+    const { totals, kinds, intents: tallies, mistakes, unclear } = await load(`/api/comment-stats?session=${$('statsSession').value}`);
+    if (mine !== statsTurn) return;
+    $('totals').replaceChildren(...[
+      [count(totals.comments), 'bình luận'], [count(totals.reviewed), 'đã duyệt'],
+      [totals.reviewed ? percent(totals.right, totals.reviewed) : 'Chưa có', 'live hiểu đúng, trong số đã duyệt'], [count(totals.deleted), 'đã xóa, không tính']
+    ].map(([value, label]) => {
+      const node = document.createElement('div');
+      node.append(Object.assign(document.createElement('b'), { textContent: value }), label);
+      return node;
+    }));
+    const number = (value) => cell(typeof value === 'number' ? count(value) : value, { className: 'number' });
+    fill('mistakes', mistakes.map((item) => rowOf([cell(item.expected, { small: item.samples.join(' · ') }), cell(item.got), number(item.count)])),
+      totals.reviewed ? 'Chưa thấy câu nào sai.' : 'Duyệt vài câu ở mục Tất cả bình luận thì ở đây mới có số.');
+    fill('unclear', unclear.map((item) => rowOf([
+      cell(item.comment, { small: item.kind }), number(item.count), actions(button('Duyệt', `Duyệt "${item.comment}"`, () => {
+        $('session').value = $('statsSession').value;
+        $('query').value = item.comment;
+        $('status').value = '';
+        $('review').value = 'todo';
+        location.hash = '#binh-luan/tat-ca';
+      }))
+    ])), 'Không còn câu nào.');
+    fill('intents', tallies.map((item) => rowOf([cell(item.label), number(`${count(item.right)}/${count(item.total)}`), number(percent(item.right, item.total))])), 'Chưa duyệt câu nào.');
+    fill('kinds', kinds.filter((item) => item.count).map((item) => rowOf([cell(item.label), number(item.count), number(percent(item.count, totals.comments))])), 'Chưa có bình luận.');
+    $('statsNote').textContent = 'Tính bằng cách live hiểu hiện tại. Sau khi sửa tool, bấm Tính lại để xem tỉ lệ đúng có tăng không.';
+  } catch (err) {
+    if (mine === statsTurn) $('statsNote').textContent = `Chưa tính được: ${err.message}`;
+  }
+}
+$('refreshStats').onclick = $('statsSession').onchange = showStats;
+$('download').onclick = () => { location.href = '/api/reviewed.csv'; };
+
+// --- Chính sách ---
+const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+let policy = { columns: [], rows: [] };
+const kindAt = () => policy.columns.indexOf('Loại');
+
+function usePolicy(data) {
+  policy = data;
+  const chosen = $('policyKind').value;
+  $('policySource').textContent = data.edited ? 'Đang dùng bản bạn đã sửa, lưu ở data/chinh-sach-tiktok.csv.' : 'Đang dùng bản gốc docs/CHINH-SACH-TIKTOK.csv.';
+  $('policyHead').replaceChildren(...[...data.columns, 'Việc'].map((name) => Object.assign(document.createElement('th'), { textContent: name })));
+  const kinds = [...new Set(data.rows.map((row) => row[kindAt()]))].filter(Boolean);
+  $('policyKind').replaceChildren(new Option('Mọi loại', ''), ...kinds.map((kind) => new Option(kind, kind)));
+  $('policyKind').value = kinds.includes(chosen) ? chosen : '';
+  drawPolicy();
+}
+function drawPolicy(done = '') {
+  const wanted = plain($('policyQuery').value.trim());
+  const kind = $('policyKind').value;
+  const shown = policy.rows.filter((row) => (!kind || row[kindAt()] === kind) && plain(row.join(' ')).includes(wanted));
+  $('policyRows').replaceChildren(...shown.map((row) => rowOf([
+    ...row.map((text) => {
+      const isLink = /^https:\/\//.test(text);
+      const node = cell(isLink ? '' : text);
+      if (isLink) node.append(Object.assign(document.createElement('a'), { href: text, target: '_blank', rel: 'noopener noreferrer', textContent: 'Mở nguồn' }));
+      return node;
+    }),
+    actions(button('Sửa', `Sửa dòng ${row[0]}`, () => editPolicy(row)), button('Xóa', `Xóa dòng ${row[0]}`, () => removePolicy(row)))
+  ])));
+  $('policyNote').textContent = `${done ? `${done} ` : ''}Hiện ${shown.length} trong ${policy.rows.length} dòng.`;
+}
+function editPolicy(row) {
+  openEditor({
+    title: row ? `Sửa dòng ${row[0]}` : 'Thêm dòng chính sách',
+    fields: policy.columns.slice(1).map((name, at) => ({ name, label: name, value: row ? row[at + 1] : name === 'Loại' ? $('policyKind').value : '', max: 1000 })),
+    save: async (values) => {
+      usePolicy(await rpc('ongdo.policy.save', { id: row?.[0], values }));
+      drawPolicy('Đã lưu.');
+    }
+  });
+}
+async function removePolicy(row) {
+  if (!confirm(`Xóa dòng ${row[0]}: "${row[policy.columns.indexOf('Nội dung hoặc từ')] ?? row[1]}"?`)) return;
+  try {
+    usePolicy(await rpc('ongdo.policy.remove', { id: row[0] }));
+    drawPolicy('Đã xóa.');
+  } catch (err) {
+    $('policyNote').textContent = `Chưa xóa được: ${err.message}`;
+  }
+}
+$('addPolicy').onclick = () => editPolicy(null);
+$('policyQuery').oninput = $('policyKind').onchange = () => drawPolicy();
+load('/api/policy').then(usePolicy).catch((err) => { $('policyNote').textContent = `Chưa tải được: ${err.message}`; });
+
+// --- Mở mục nào thì tải mục đó ---
+async function openSection() {
+  const [note, show] = { '#binh-luan/tat-ca': ['commentNote', () => fetchComments(true)], '#binh-luan/thong-ke': ['statsNote', showStats] }[location.hash] ?? [];
+  if (!show) return;
+  try {
+    await loadSessions();
+    await show();
+  } catch (err) {
+    $(note).textContent = `Chưa tải được: ${err.message}`;
+  }
+}
+window.addEventListener('hashchange', openSection);
+openSection();

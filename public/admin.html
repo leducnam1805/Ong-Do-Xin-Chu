@@ -26,7 +26,7 @@
       padding: 28px;
     }
     .container {
-      max-width: 1280px;
+      max-width: 1520px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
@@ -130,7 +130,7 @@
     .locked-row > div { min-width: 0; overflow-wrap: anywhere; }
     .locked-row a { color: var(--gold-light); font-weight: 700; }
     .locked-row p { margin-top: 4px; color: var(--muted); }
-    .desk { height: 620px; }
+    .desk { height: max(560px, calc(100vh - 260px)); }
     .desk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(244, 193, 80, 0.2); padding-bottom: 10px; }
     .desk-head h2 { border: 0; padding: 0; white-space: nowrap; }
     .desk-head select { width: auto; padding: 7px 10px; }
@@ -168,6 +168,56 @@
       overflow-x: auto;
       max-height: 280px;
     }
+    .archive {
+      a { color: var(--gold-light); }
+      button, input, select { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+      button { cursor: pointer; font-weight: 700; color: var(--gold-light); }
+      .filters { display: flex; flex-wrap: wrap; gap: 10px; }
+      .filters input { flex: 1 1 240px; }
+      .filters select { flex: 0 1 280px; }
+      .note { color: var(--muted); }
+      .table { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+      thead th { border-top: 0; color: var(--gold-light); white-space: nowrap; }
+      td small { display: block; font-size: 13px; color: var(--muted); }
+      td.time { white-space: nowrap; }
+      td.main { min-width: 220px; }
+      td.bad { color: #ffb39f; }
+      &:is(section) { display: flex; flex-direction: column; gap: 14px; line-height: 1.5; font-size: 14px; }
+      #more { align-self: center; }
+      .gold { background: var(--gold); color: #1f0604; }
+      .small { padding: 5px 10px; font-size: 13px; border-radius: 8px; }
+      td.act { white-space: nowrap; }
+      td.act button + button { margin-left: 6px; }
+      td.good { color: #a9ecb8; }
+      &:is(dialog) { margin: auto; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; color: var(--text); background: var(--card); border: 1px solid var(--gold); border-radius: 14px; padding: 22px; }
+      &::backdrop { background: rgba(0, 0, 0, .65); }
+      form { display: flex; flex-direction: column; gap: 14px; }
+      label { display: grid; gap: 6px; font-weight: 600; }
+      label.check { display: flex; align-items: center; gap: 10px; font-weight: 400; }
+      &:is(dialog) :is(input:not([type="checkbox"]), select, textarea) { width: 100%; background: #120403; }
+      input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: var(--gold); }
+      textarea { font: inherit; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; resize: vertical; }
+      .buttons { display: flex; justify-content: flex-end; gap: 10px; }
+      h2 { font-size: 18px; color: var(--gold-light); }
+      .totals { display: flex; flex-wrap: wrap; gap: 8px 36px; }
+      .totals b { display: block; font-size: 26px; color: var(--gold-light); }
+      .halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; align-items: start; }
+      .halves > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+      td.number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    }
+    .layout { max-width: 1520px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; }
+    .sidebar { position: sticky; top: 28px; display: flex; flex-direction: column; gap: 6px; background: var(--card); border: 1.5px solid var(--border); border-radius: 18px; padding: 14px; }
+    .sidebar a, .tabs a { color: var(--gold-light); text-decoration: none; font-size: 14px; font-weight: 700; border-radius: 10px; padding: 12px 14px; }
+    .sidebar a:hover, .tabs a:hover { background: rgba(244, 193, 80, .12); }
+    .sidebar a[aria-current], .tabs a[aria-current] { background: var(--gold); color: #1f0604; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tabs a { border: 1px solid var(--border); padding: 9px 14px; }
+    .view { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    @media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } .sidebar { position: static; flex-direction: row; flex-wrap: wrap; } }
+    @media (max-width: 700px) { body { padding: 16px; } .archive .filters select { flex: 1 1 100%; } }
     @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .top-bar { flex-wrap: wrap; gap: 14px; } }
   </style>
 </head>
@@ -179,42 +229,20 @@
         <div class="top-sub" id="statusBanner">Đang tải trạng thái...</div>
       </div>
       <div class="top-links">
-        <a class="btn" href="/tong-hop" target="_blank">Bình luận và chính sách</a>
         <a class="btn" href="/?obs=1" target="_blank">Mở màn hình OBS</a>
         <a class="btn gold" href="/" target="_blank">Mở màn hình live</a>
       </div>
     </header>
 
-    <p class="conn" id="deskWarning" role="status" data-kind="bad" hidden></p>
+    <div class="layout">
+      <nav class="sidebar" aria-label="Menu quản trị">
+        <a href="#cai-dat">Cài đặt</a>
+        <a href="#binh-luan">Bình luận</a>
+        <a href="#chinh-sach">Chính sách TikTok</a>
+      </nav>
+      <main>
+        <div class="view" data-view="cai-dat">
     <div class="grid">
-      <section class="card desk">
-        <div class="desk-head">
-          <h2>Bình luận <span id="commentCount"></span></h2>
-          <select id="commentFilter" aria-label="Lọc bình luận">
-            <option value="all">Tất cả</option>
-            <option value="look">Cần xem lại</option>
-            <option value="waiting">Đang chờ viết chữ</option>
-          </select>
-        </div>
-        <form class="composer" id="composer" hidden>
-          <span id="composerFor"></span>
-          <div class="row">
-            <input type="text" id="composerText" autocomplete="off" />
-            <button class="btn gold" id="composerSend">Gửi</button>
-            <button class="btn" type="button" id="composerCancel">Hủy</button>
-          </div>
-        </form>
-        <p class="note" id="deskNote" role="status"></p>
-        <div class="desk-list" id="commentList" tabindex="0" aria-label="Danh sách bình luận"></div>
-      </section>
-
-      <section class="card desk">
-        <div class="desk-head"><h2>Ông đồ đã nói <span id="spokenCount"></span></h2></div>
-        <div class="now" id="now"><span id="nowText"></span><button class="btn small" id="btnHush" hidden>Ngừng đọc</button></div>
-        <p class="note" id="spokenNote" role="status"></p>
-        <div class="desk-list" id="spokenList" tabindex="0" aria-label="Danh sách câu đã nói"></div>
-      </section>
-
       <section class="card">
         <h2>Phòng TikTok Live</h2>
         <div class="row">
@@ -300,10 +328,133 @@
         <pre id="rpcOutput">Chưa gửi lệnh nào.</pre>
       </section>
     </div>
+        </div>
+
+        <div class="view" data-view="binh-luan" hidden>
+          <nav class="tabs" aria-label="Mục bình luận">
+            <a href="#binh-luan">Đang live</a>
+            <a href="#binh-luan/tat-ca">Tất cả bình luận</a>
+            <a href="#binh-luan/thong-ke">Thống kê</a>
+          </nav>
+          <div class="view" data-tab="">
+    <p class="conn" id="deskWarning" role="status" data-kind="bad" hidden></p>
+    <div class="grid">
+      <section class="card desk">
+        <div class="desk-head">
+          <h2>Bình luận <span id="commentCount"></span></h2>
+          <select id="commentFilter" aria-label="Lọc bình luận">
+            <option value="all">Tất cả</option>
+            <option value="look">Cần xem lại</option>
+            <option value="waiting">Đang chờ viết chữ</option>
+          </select>
+        </div>
+        <form class="composer" id="composer" hidden>
+          <span id="composerFor"></span>
+          <div class="row">
+            <input type="text" id="composerText" autocomplete="off" />
+            <button class="btn gold" id="composerSend">Gửi</button>
+            <button class="btn" type="button" id="composerCancel">Hủy</button>
+          </div>
+        </form>
+        <p class="note" id="deskNote" role="status"></p>
+        <div class="desk-list" id="commentList" tabindex="0" aria-label="Danh sách bình luận"></div>
+      </section>
+
+      <section class="card desk">
+        <div class="desk-head"><h2>Ông đồ đã nói <span id="spokenCount"></span></h2></div>
+        <div class="now" id="now"><span id="nowText"></span><button class="btn small" id="btnHush" hidden>Ngừng đọc</button></div>
+        <p class="note" id="spokenNote" role="status"></p>
+        <div class="desk-list" id="spokenList" tabindex="0" aria-label="Danh sách câu đã nói"></div>
+      </section>
+    </div>
+          </div>
+          <div data-tab="tat-ca" hidden>
+  <section class="archive" id="comments">
+    <div class="filters">
+      <input type="search" id="query" placeholder="Tìm tên, ID TikTok hoặc nội dung" aria-label="Tìm bình luận" />
+      <select id="session" aria-label="Buổi live"><option value="0">Mọi buổi live</option></select>
+      <select id="status" aria-label="Lọc theo cách live hiểu"><option value="">Mọi loại bình luận</option><option value="given">Đã được cho chữ</option></select>
+      <select id="review" aria-label="Lọc theo việc duyệt">
+        <option value="">Đã duyệt và chưa duyệt</option><option value="todo">Chưa duyệt</option><option value="done">Đã duyệt</option>
+        <option value="wrong">Live hiểu sai</option><option value="deleted">Đã xóa</option>
+      </select>
+      <button id="addComment">Thêm bình luận</button>
+    </div>
+    <p class="note" id="commentNote" role="status">Đang tải...</p>
+    <div class="table"><table>
+      <thead><tr><th>Thời gian</th><th>Người xem</th><th>Bình luận</th><th>Live hiểu</th><th>Ý đúng</th><th>Việc</th></tr></thead>
+      <tbody id="commentRows"></tbody>
+    </table></div>
+    <button id="more" hidden>Xem thêm</button>
+  </section>
+
+          </div>
+          <div data-tab="thong-ke" hidden>
+  <section class="archive" id="stats">
+    <div class="filters">
+      <select id="statsSession" aria-label="Buổi live để thống kê"><option value="0">Mọi buổi live</option></select>
+      <button id="refreshStats">Tính lại</button>
+      <button id="download">Tải các câu đã duyệt (CSV)</button>
+    </div>
+    <p class="note" id="statsNote" role="status"></p>
+    <div class="totals" id="totals"></div>
+    <div class="halves">
+      <div><h2>Live hiểu sai ở đâu</h2><div class="table"><table>
+        <thead><tr><th>Ý đúng</th><th>Live hiểu thành</th><th>Số câu</th></tr></thead><tbody id="mistakes"></tbody></table></div></div>
+      <div><h2>Nên duyệt trước: đang xin mà live chưa hiểu</h2><div class="table"><table>
+        <thead><tr><th>Bình luận</th><th>Số lần</th><th>Việc</th></tr></thead><tbody id="unclear"></tbody></table></div></div>
+      <div><h2>Đúng bao nhiêu theo từng ý</h2><div class="table"><table>
+        <thead><tr><th>Ý đúng</th><th>Đúng</th><th>Tỉ lệ</th></tr></thead><tbody id="intents"></tbody></table></div></div>
+      <div><h2>Live đang hiểu bình luận thế nào</h2><div class="table"><table>
+        <thead><tr><th>Loại</th><th>Số câu</th><th>Tỉ lệ</th></tr></thead><tbody id="kinds"></tbody></table></div></div>
+    </div>
+  </section>
+
+          </div>
+        </div>
+
+        <div class="view" data-view="chinh-sach" hidden>
+  <section class="archive" id="policy">
+    <p class="note"><span id="policySource"></span> Đây là bản tóm tắt, không phải toàn văn; bản chính thức ở <a href="https://www.tiktok.com/community-guidelines" target="_blank" rel="noopener noreferrer">trang của TikTok</a>. Thêm, sửa, xóa ở đây chỉ đổi bảng này, <b>không đổi từ mà live đang lọc</b> (nằm trong lib/moderation.cjs).</p>
+    <div class="filters">
+      <input type="search" id="policyQuery" placeholder="Tìm trong chính sách" aria-label="Tìm trong chính sách" />
+      <select id="policyKind" aria-label="Loại"><option value="">Mọi loại</option></select>
+      <button id="addPolicy">Thêm dòng</button>
+    </div>
+    <p class="note" id="policyNote" role="status">Đang tải...</p>
+    <div class="table"><table><thead><tr id="policyHead"></tr></thead><tbody id="policyRows"></tbody></table></div>
+  </section>
+        </div>
+      </main>
+    </div>
   </div>
+
+<dialog class="archive" id="editor" aria-labelledby="editorTitle">
+  <form id="editorForm">
+    <h2 id="editorTitle"></h2>
+    <p class="note" id="editorHint"></p>
+    <div id="editorFields" style="display: contents"></div>
+    <p class="note" id="editorNote" role="status"></p>
+    <div class="buttons"><button type="button" id="editorCancel">Hủy</button><button class="gold" id="editorSave">Lưu</button></div>
+  </form>
+</dialog>
 
   <script>
     const $ = (id) => document.getElementById(id);
+
+    /** Địa chỉ quyết định menu nào mở: #cai-dat, #binh-luan, #binh-luan/tat-ca, #binh-luan/thong-ke, #chinh-sach. */
+    function openView() {
+      const views = [...document.querySelectorAll('[data-view]')];
+      const [wanted, tab = ''] = location.hash.slice(1).split('/');
+      const view = views.find((node) => node.dataset.view === wanted) ?? views[0];
+      for (const node of views) node.hidden = node !== view;
+      for (const node of view.querySelectorAll('[data-tab]')) node.hidden = node.dataset.tab !== tab;
+      const mark = (link, on) => (on ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'));
+      for (const link of document.querySelectorAll('.sidebar a')) mark(link, link.hash === `#${view.dataset.view}`);
+      for (const link of document.querySelectorAll('.tabs a')) mark(link, link.hash === `#${view.dataset.view}${tab && `/${tab}`}`);
+    }
+    window.addEventListener('hashchange', openView);
+    openView();
 
     async function sendRpc(method, params = {}) {
       const res = await fetch('/rpc', {
@@ -613,7 +764,7 @@
       row.append(rowHead(item.at, item.user, [item.live ? item.uniqueId && `@${item.uniqueId}` : 'lời thử']), make('div', '', item.comment), status, actions);
       return row;
     }, () => ({
-      all: 'Chưa có bình luận nào. Bình luận trong phòng live và lời thử bên dưới sẽ hiện ở đây.',
+      all: 'Chưa có bình luận nào. Bình luận trong phòng live và lời thử ở menu Cài đặt sẽ hiện ở đây.',
       look: 'Không có bình luận nào cần xem lại.',
       waiting: 'Không có ai đang chờ.'
     })[$('commentFilter').value]);
@@ -736,5 +887,6 @@
     refreshStatus();
     setInterval(refreshStatus, 4000);
   </script>
+  <script type="module" src="/js/archive.js"></script>
 </body>
 </html>
