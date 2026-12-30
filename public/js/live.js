@@ -210,23 +210,26 @@ function resetEasel(event) {
 
 /**
  * Đọc một câu. Xong khi đọc hết, hoặc sau một khoảng vừa đủ để đọc bằng mắt.
- * Đọc được hay không đều báo server ghi lại nguyên văn: read (đã đọc), late (giọng không kịp), error (lỗi giọng), off (đang tắt).
+ * Đọc được hay không đều báo server ghi lại nguyên văn: read (đã đọc), late (giọng không kịp), error (lỗi giọng), off (đang tắt), stopped (người trực cho ngừng).
  */
 async function speak(event, kind, text, prepared, readingMs, voiceWaitMs = MAX_VOICE_WAIT_MS) {
   let begun = performance.now();
+  const line = { id: event.id, kind, user: event.practice ? '' : event.user, text };
   const report = (result) => {
-    callRpc('ongdo.spoken', { id: event.id, kind, user: event.practice ? '' : event.user, text, result, ago: Math.round(performance.now() - begun) });
+    callRpc('ongdo.spoken', { ...line, voice: kind === 'ask' ? event.ttsAskVoice : '', result, ago: Math.round(performance.now() - begun) });
   };
   const silent = (reason) => {
     report(reason);
     return wait(readingMs);
   };
   if (!audio.ttsEnabled) return silent('off');
+  if (event.muted) return silent('stopped');
   const voice = await Promise.race([prepared, wait(voiceWaitMs)]);
+  if (event.muted) return silent('stopped');
   if (!voice?.url) return silent(voice ? 'error' : 'late');
   begun = performance.now();
   report(await Promise.race([
-    new Promise((onEnd) => audio.enqueueTts(voice.url, (played) => onEnd(played ? 'read' : 'error'))),
+    new Promise((onEnd) => audio.enqueueTts(voice.url, { id: event.id, onStart: () => callRpc('ongdo.speaking', line), onEnd })),
     wait(readingMs + MAX_SPEECH_WAIT_MS).then(() => 'read')
   ]));
 }
@@ -371,9 +374,39 @@ function enqueue(event) {
 
 /** Người xem đổi chữ khi chưa tới lượt. Lỡ đã viết rồi thì thôi. */
 function changeWork(event) {
-  if (!queue.change(event.replaces, event)) return;
+  if (!queue.change(event.replaces, event)) {
+    // Màn hình vừa tải lại nên không còn lượt này: người trực đã cho thì vẫn viết.
+    if (event.byHand && current?.id !== event.replaces) enqueue({ ...event, id: event.replaces, type: 'calligraphy' });
+    return;
+  }
   showHeard({ ...event, id: event.replaces }, 'Lão đổi rồi,');
   renderQueue();
+}
+
+/** Người trực can thiệp từ trang quản trị. */
+function handleControl({ action, id, event }) {
+  if (action === 'hush') {
+    if (current?.id === id) current.muted = true;
+    audio.hushTts(id);
+  } else if (action === 'skip') {
+    queue.remove(id);
+    renderQueue();
+  } else if (action === 'promote' && current?.id !== id) {
+    queue.promote(id, event);
+    renderQueue();
+    runQueue();
+  }
+}
+
+/** Câu người trực cho đọc: lời đáp một bình luận, đọc lại một câu cũ, hoặc câu gõ ở trang quản trị. */
+function playManual({ id, url, text, voice, user, avatar }) {
+  const line = { id, kind: 'manual', user: user || '', text, voice };
+  if (user) showCard(`reply.${id}`, { user, avatar, text: `Lão đáp: ${text}`, ms: 9000 });
+  audio.enqueueTts(url, {
+    id,
+    onStart: () => callRpc('ongdo.speaking', line),
+    onEnd: (result) => callRpc('ongdo.spoken', { ...line, result })
+  });
 }
 
 // Vắng khách thì ông đồ tự luyện một chữ và giảng nghĩa. Không gắn tên người xem nào.
@@ -552,7 +585,9 @@ function connect() {
       $('ttsStatus').textContent = params.ready ? '' : `Giọng đọc: ${params.status}.`;
       renderVoices(params, { ttsVoice: params.voice });
     } else if (method === 'tts.play' && params.url) {
-      audio.enqueueTts(params.url);
+      playManual(params);
+    } else if (method === 'ongdo.control') {
+      handleControl(params);
     }
   };
   ws.onclose = () => {

@@ -14,6 +14,7 @@ const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { CommentFiles, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
+const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
 
@@ -427,6 +428,7 @@ const historyRows = new Map();  // mã lượt -> dòng trong lịch sử, để
 const askedBack = new Map();    // người xem -> lúc ông đồ hỏi lại gần nhất
 const lastWishes = new Map();   // người xem -> điều mong gần nhất, dùng khi họ tặng quà
 let lastCommunalWorkAt = 0;
+const desk = new LiveDesk();     // bình luận và câu đã đọc, cho trang quản trị
 const announceTurns = new Map(); // loại lời với cả phòng -> lượt kế tiếp, để chữ và thơ đổi luân phiên
 
 function publish(event) {
@@ -494,9 +496,12 @@ function viewerVoice(scholar) {
 
 const Rituals = {
   /** Ông đồ cho một người một chữ. Bình luận là tier 0; quà đổi khổ giấy và thứ tự chờ. */
-  /** params.replaces: lượt miễn phí chưa viết của chính người này, nay đổi sang chữ khác và giữ nguyên chỗ trong hàng. */
+  /**
+   * params.replaces: lượt miễn phí chưa viết của chính người này, nay đổi sang chữ khác và giữ nguyên chỗ trong hàng.
+   * params.entry: bình luận trên bàn người trực được lượt này. params.byHand: do người trực cho.
+   */
   requestCalligraphy(params = {}) {
-    const { replaces } = params;
+    const { replaces, entry } = params;
     const coins = Math.max(0, Number(params.coins) || 0);
     const tier = paperTier(coins);
     const wish = params.workId && BY_ID.has(params.workId)
@@ -534,6 +539,7 @@ const Rituals = {
     const result = publish({
       type: replaces ? 'changeWork' : 'calligraphy',
       ...(replaces && { replaces: replaces.id }),
+      ...(params.byHand && { byHand: true }),
       user: scholar.name,
       uniqueId: scholar.uniqueId,
       avatar: scholar.avatar,
@@ -559,7 +565,8 @@ const Rituals = {
     if (params.live) {
       const given = {
         uniqueId: params.uniqueId, nickname: params.user, comment: params.comment,
-        group: wish?.group, work: work.name, tier, coins
+        group: wish?.group, work: work.name, tier, coins,
+        ...(entry && { eventId: entry.eventId })
       };
       if (historyId) liveHistory.changeCalligraphy(historyId, given);
       else historyId = liveHistory.recordCalligraphy(given);
@@ -573,6 +580,10 @@ const Rituals = {
       freeTurns.delete(key);
       freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, started: false });
       trimMap(freeTurns, 5000);
+    }
+    if (entry) {
+      const id = replaces?.id ?? result.event.id;
+      desk.give(entry, id, { ...result.event, id, type: 'calligraphy', points: replaces?.points ?? points });
     }
     return result;
   },
@@ -659,7 +670,9 @@ const Rituals = {
 /** Nối lại cùng một phòng live thì giữ bảng vàng; phòng khác là buổi mới. */
 function ensureSession(roomId) {
   const id = roomId ? String(roomId) : null;
-  if (id && id !== state.sessionRoomId) Rituals.newSession(id);
+  if (!id || id === state.sessionRoomId) return;
+  Rituals.newSession(id);
+  desk.clear();
 }
 
 function trimMap(map, max) {
@@ -689,6 +702,7 @@ function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
   if (blockList.has({ uniqueId, userId })) return;
   const locked = blockList.lock({ uniqueId, userId, name: user, reason, comment, at });
   if (!locked) return;
+  desk.touch();
   lastWishes.delete(userKey(sanitizeUserName(user), uniqueId));
   console.log(`[Khóa nick] @${locked.uniqueId}: ${reason}`);
   broadcastNotification('ongdo.state', getPublicState());
@@ -697,8 +711,14 @@ function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
 function parseViewerComment(commentText, user, uniqueId, avatar, { live = false, userId = '', at } = {}) {
   const raw = String(commentText || '').trim();
   const { blocked, clean, distress, moderation, wish, hand, shown: comment } = understandComment(raw);
+  const entry = raw ? desk.addComment({
+    user: sanitizeCommentName(user, uniqueId), uniqueId, userId, avatar, comment: raw.slice(0, 300), live, eventId: live ? liveHistory.lastCommentId : null
+  }) : null;
   // Ghi vì sao bình luận này không được đọc. Được lượt thì màn hình live sẽ báo sau.
-  const unread = (reason) => { if (live) liveHistory.markReading(liveHistory.lastCommentId, reason); };
+  const unread = (reason) => {
+    if (entry) desk.mark(entry, reason);
+    if (live) liveHistory.markReading(liveHistory.lastCommentId, reason);
+  };
   if (distress) {
     broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: raw.slice(0, 200) });
   }
@@ -738,14 +758,14 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
 
   const turn = freeTurns.get(key);
   if (!turn || now - turn.at >= FREE_TURN_MS) {
-    return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true });
+    return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, entry });
   }
   if (wish.distress) {
     unread('distress');
     return null;
   }
   if (!turn.started && wantsAnother(turn, wish)) {
-    Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, replaces: turn });
+    Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, entry, replaces: turn });
     return null;
   }
   unread(wantsAnother(turn, wish) ? 'another' : 'again');
@@ -782,12 +802,13 @@ function wantsAnother(turn, wish) {
 /** Màn hình live báo đã bắt đầu viết một lượt: từ lúc này không đổi chữ được nữa. */
 function markTurnStarted(id) {
   for (const turn of freeTurns.values()) if (turn.id === id) turn.started = true;
+  desk.move(id, 'writing');
   if (historyRows.has(id)) liveHistory.markStarted(historyRows.get(id));
   return true;
 }
 
-/** Màn hình live báo hàng đã đầy nên không nhận lượt này: trả lại lượt, để lát nữa họ xin lại được. */
-function returnTurn(id) {
+/** Hàng đã đầy, hoặc người trực bỏ qua: trả lại lượt, để lát nữa họ xin lại được. */
+function returnTurn(id, reason = 'full') {
   const found = [...freeTurns].find(([, turn]) => turn.id === id && !turn.started);
   if (!found) return false;
   const [key, turn] = found;
@@ -800,16 +821,18 @@ function returnTurn(id) {
     scholar.points -= turn.points;
     state.totalPoints -= turn.points;
   }
-  if (turn.historyId) liveHistory.removeCalligraphy(turn.historyId);
+  if (turn.historyId) liveHistory.removeCalligraphy(turn.historyId, reason);
   historyRows.delete(id);
+  desk.drop(id, reason);
   saveState();
   broadcastNotification('ongdo.state', getPublicState());
   return true;
 }
 
 /** Màn hình live báo một câu đã đọc được hay chưa, kèm nguyên văn câu đó. */
-function recordSpoken({ id, kind, user, text, result, ago }) {
+function recordSpoken({ id, kind, user, text, result, ago, voice }) {
   if (!id || !text || !SPOKEN_KINDS[kind] || !SPOKEN_RESULTS[result]) return false;
+  desk.addSpoken({ id: String(id), kind, user: String(user || '').slice(0, 80), text: String(text).slice(0, 600), result, voice: String(voice || '').slice(0, 40) });
   liveHistory.recordSpoken({
     turnId: String(id), kind, user: String(user || '').slice(0, 80), text: String(text).slice(0, 600), result,
     ago: Math.min(120000, Math.max(0, Number(ago) || 0)), calligraphyId: historyRows.get(id)
@@ -817,11 +840,123 @@ function recordSpoken({ id, kind, user, text, result, ago }) {
   return true;
 }
 
+/** Màn hình live báo vừa bắt đầu phát một câu. */
+function noteSpeaking({ id, kind, user, text }) {
+  if (!id || !text || !SPOKEN_KINDS[kind]) return false;
+  desk.startSpeaking({ id: String(id), kind, user: String(user || '').slice(0, 80), text: String(text).slice(0, 600) });
+  return true;
+}
+
 /** Màn hình live báo đã viết xong nét cuối. */
 function markTurnWritten(id) {
+  desk.move(id, 'done');
   if (historyRows.has(id)) liveHistory.markWritten(historyRows.get(id));
   return true;
 }
+
+/** Tên hiện cho người trực: giữ nguyên cả tên shop, tên có số; chỉ rút gọn. */
+const sanitizeCommentName = (user, uniqueId) => String(user || uniqueId || 'Không tên').slice(0, 60);
+
+/** Tạo giọng rồi phát trên màn hình live. Lời đáp riêng một người thì hiện thêm thẻ có tên họ. */
+async function sayOnLive({ text, voice, pace, viewer = null }) {
+  const spoken = await zeroTts.synthesize(text, voice, pace);
+  if (spoken.ok) {
+    broadcastNotification('tts.play', {
+      id: `tay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, voice: spoken.voice, url: spoken.url,
+      ...(viewer && { user: sanitizeUserName(viewer.user), avatar: viewer.avatar })
+    });
+  }
+  return spoken;
+}
+
+/** Những việc người trực làm được với một bình luận hay một câu đọc, từ trang quản trị. */
+const Desk = {
+  view() {
+    return { ...desk.view(({ uniqueId, userId }) => blockList.has({ uniqueId, userId })), screens: wss.clients.size };
+  },
+
+  comment(id) {
+    const entry = desk.find(id);
+    if (!entry) throw new Error('Bình luận này không còn trong danh sách');
+    return entry;
+  },
+
+  /** Cho chữ người trực gõ; để trống thì theo chính bình luận đó. Người này đang chờ sẵn thì đổi chữ, không thêm lượt. */
+  give({ id, word }) {
+    const entry = this.comment(id);
+    const { user, uniqueId, userId, avatar, live, comment: raw } = entry;
+    if (blockList.has({ uniqueId, userId })) throw new Error('Nick này đang bị khóa, hãy mở khóa trước');
+    const wanted = String(word || '').trim().slice(0, 60);
+    const own = understandComment(raw);
+    const { blocked, wish } = wanted ? understandComment(`xin chữ ${wanted}`) : own;
+    if (wanted && (blocked || !wish)) throw new Error(`Ông đồ không viết được "${wanted}"`);
+    const key = userKey(sanitizeUserName(user), uniqueId);
+    const turn = freeTurns.get(key);
+    const replaces = turn && !turn.started ? turn : null;
+    const chosen = wish ?? readWish('xin chữ');
+    // Lời tuyệt vọng hay lời bị lọc thì không đưa lên màn hình, cũng không đọc.
+    const comment = own.distress || own.blocked ? '' : presentWish(raw, chosen);
+    lastWishes.delete(key);
+    lastWishes.set(key, { wish: chosen, comment });
+    Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish: chosen, live, free: true, entry, byHand: true, replaces });
+    return this.view();
+  },
+
+  skip({ id }) {
+    this.skipTurn(this.comment(id));
+    return this.view();
+  },
+
+  skipTurn(entry) {
+    if (entry.stage !== 'waiting') throw new Error('Lượt này không còn chờ nữa');
+    const { turnId } = entry;
+    returnTurn(turnId, 'skipped');
+    desk.drop(turnId, 'skipped'); // vừa bấm "Bắt đầu buổi mới" thì không còn lượt để trả, nhưng màn hình live vẫn giữ
+    broadcastNotification('ongdo.control', { action: 'skip', id: turnId });
+  },
+
+  promote({ id }) {
+    const { stage, turnId } = this.comment(id);
+    if (stage !== 'waiting') throw new Error('Lượt này không còn chờ nữa');
+    broadcastNotification('ongdo.control', { action: 'promote', id: turnId, event: desk.turns.get(turnId)?.event });
+    return this.view();
+  },
+
+  lock({ id }) {
+    const entry = this.comment(id);
+    const { user, uniqueId, userId, comment, live } = entry;
+    if (!live || !uniqueId) throw new Error('Chỉ khóa được người xem trong phòng live thật');
+    lockViewer({ user, uniqueId, userId, comment, reason: CATEGORIES.manual });
+    if (!blockList.has({ uniqueId, userId })) throw new Error('Không khóa được nick này. Nick của chính kênh thì không khóa');
+    for (const other of desk.comments) if (other.uniqueId === uniqueId && other.stage === 'waiting') this.skipTurn(other);
+    return this.view();
+  },
+
+  async reply({ id, text }) {
+    const entry = this.comment(id);
+    const words = String(text || '').trim();
+    if (!words) throw new Error('Chưa có câu trả lời');
+    return this.say({ text: words, viewer: entry });
+  },
+
+  async replay({ id }) {
+    const line = desk.spoken.find((item) => item.id === id);
+    if (!line) throw new Error('Câu này không còn trong danh sách');
+    return this.say({ text: line.text, voice: line.voice || undefined, pace: line.kind === 'ask' ? 1 : undefined });
+  },
+
+  async say(speech) {
+    const { ok, error } = await sayOnLive({ ...speech, voice: speech.voice || state.settings.ttsVoice || DEFAULT_VOICE });
+    if (!ok) throw new Error(error || 'Không tạo được giọng');
+    return this.view();
+  },
+
+  /** Ngừng câu đang đọc và các câu còn lại của lượt đó. Chữ vẫn viết tiếp. */
+  hush({ turnId }) {
+    broadcastNotification('ongdo.control', { action: 'hush', id: String(turnId || '') });
+    return this.view();
+  }
+};
 
 /** Quà dùng điều mong gần nhất của người tặng; chưa nói thì pickWork cho chữ mặc định. */
 function giveForGift({ user, uniqueId, avatar, coins, giftName, comment, live = false, shown = false }) {
@@ -1245,7 +1380,7 @@ async function handleRpcCall(method, params = {}) {
     case 'ongdo.getState':
       return getPublicState();
     case 'ongdo.requestCalligraphy':
-      return Rituals.requestCalligraphy({ ...params, live: false, wish: undefined });
+      return Rituals.requestCalligraphy({ ...params, live: false, wish: undefined, entry: undefined });
     case 'ongdo.grindInk':
       return Rituals.grindInk({ ...params, manual: true });
     case 'ongdo.beatDrum':
@@ -1268,6 +1403,25 @@ async function handleRpcCall(method, params = {}) {
       return markTurnWritten(params.id);
     case 'ongdo.spoken':
       return recordSpoken(params);
+    case 'ongdo.speaking':
+      return noteSpeaking(params);
+    case 'ongdo.desk':
+      // Chưa có gì mới thì khỏi gửi lại cả danh sách.
+      return params.version === desk.currentVersion() ? { version: desk.version, screens: wss.clients.size } : Desk.view();
+    case 'ongdo.desk.give':
+      return Desk.give(params);
+    case 'ongdo.desk.skip':
+      return Desk.skip(params);
+    case 'ongdo.desk.promote':
+      return Desk.promote(params);
+    case 'ongdo.desk.lock':
+      return Desk.lock(params);
+    case 'ongdo.desk.reply':
+      return Desk.reply(params);
+    case 'ongdo.desk.replay':
+      return Desk.replay(params);
+    case 'ongdo.desk.hush':
+      return Desk.hush(params);
     case 'ongdo.blockedUsers':
       return blockList.users;
     case 'ongdo.lockUser': {
@@ -1278,19 +1432,13 @@ async function handleRpcCall(method, params = {}) {
     }
     case 'ongdo.unlockUser':
       blockList.unlock(params.uniqueId);
+      desk.touch();
       broadcastNotification('ongdo.state', getPublicState());
       return blockList.users;
-    case 'ongdo.speak': {
-      const res = await zeroTts.synthesize(params.text, params.voice, params.pace);
-      if (res.ok && params.broadcast !== false) {
-        broadcastNotification('tts.play', {
-          text: params.text,
-          voice: res.voice,
-          url: res.url
-        });
-      }
-      return res;
-    }
+    case 'ongdo.speak':
+      return params.broadcast === false
+        ? zeroTts.synthesize(params.text, params.voice, params.pace)
+        : sayOnLive({ text: params.text, voice: params.voice, pace: params.pace });
     case 'ongdo.ttsStatus':
       return zeroTts.getStatus();
     case 'live.connect':

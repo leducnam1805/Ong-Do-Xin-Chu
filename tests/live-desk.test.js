@@ -1,0 +1,195 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { TurnQueue } from '../public/js/calligraphy-queue.js';
+import liveDesk from '../lib/live-desk.cjs';
+
+const { LiveDesk } = liveDesk;
+const port = 40001 + (process.pid % 20000);
+let dir;
+let server;
+let socket;
+let nextId = 0;
+const events = [];
+const controls = [];
+
+const rpc = async (method, params = {}) => {
+  const res = await fetch(`http://localhost:${port}/rpc`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+  });
+  return res.json();
+};
+const chat = (name, content) => {
+  const data = { common: { msgId: String(++nextId) }, user: { id: name, displayId: name, nickname: name }, content };
+  server.stdin.write(`${JSON.stringify({ event: 'CHAT', data })}\n`);
+  server.stdin.flush();
+};
+async function waitFor(check, ms = 3000) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const found = await check();
+    if (found) return found;
+    await Bun.sleep(20);
+  }
+  throw new Error('Chờ quá lâu');
+}
+const board = async () => (await rpc('ongdo.desk')).result;
+const rowOf = (name) => waitFor(async () => (await board()).comments.find((item) => item.user === name));
+const eventsOf = (name) => events.filter((event) => event.user === name);
+
+beforeAll(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), 'ban-truc-'));
+  server = Bun.spawn(['bun', '--preload', './tests/fixtures/fake-tiktok.mjs', 'server.js'], {
+    cwd: path.join(import.meta.dir, '..'),
+    env: { ...process.env, PORT: String(port), DATA_DIR: dir, DISABLE_ZEROTTS_WORKER: '1', DISABLE_TIKTOK_AUTOCONNECT: '1' },
+    stdin: 'pipe', stdout: 'ignore', stderr: 'inherit'
+  });
+  await waitFor(() => fetch(`http://localhost:${port}/api/state`).then((res) => res.ok, () => false), 8000);
+  socket = new WebSocket(`ws://localhost:${port}/ws`);
+  socket.onmessage = ({ data }) => {
+    const { method, params } = JSON.parse(data);
+    if (method === 'ongdo.event') events.push(params.event);
+    if (method === 'ongdo.control') controls.push(params);
+  };
+  await new Promise((resolve) => { socket.onopen = resolve; });
+  await rpc('live.connect', { username: 'kenh_thu' });
+});
+
+afterAll(async () => {
+  socket?.close();
+  server.kill();
+  await server.exited;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('bàn của người trực live', () => {
+  it('hiện bình luận kèm chữ đang chờ, và chỉ gửi lại khi có gì mới', async () => {
+    chat('Minh', 'xin chữ an');
+    chat('Khách', 'chào mọi người');
+    expect(await rowOf('Minh')).toMatchObject({ comment: 'xin chữ an', live: true, stage: 'waiting', status: 'Đang chờ viết chữ An' });
+    expect(await rowOf('Khách')).toMatchObject({ stage: '', look: false });
+    const { version, comments, screens } = await board();
+    expect(screens).toBe(1);
+    expect(comments[0].user).toBe('Khách');
+    expect((await rpc('ongdo.desk', { version })).result).toEqual({ version, screens: 1 });
+  });
+
+  it('theo lượt từ lúc viết tới lúc đọc xong', async () => {
+    chat('Theo Dõi', 'xin chữ phúc');
+    await rowOf('Theo Dõi');
+    const { id } = eventsOf('Theo Dõi')[0];
+    const line = { id, kind: 'ask', user: 'Theo Dõi', text: 'xin chữ phúc.' };
+    await rpc('ongdo.turnStarted', { id });
+    await rpc('ongdo.speaking', line);
+    expect((await board()).speaking).toMatchObject({ turnId: id, text: 'xin chữ phúc.' });
+    await rpc('ongdo.spoken', { ...line, result: 'read', voice: 'maiphuong' });
+    await rpc('ongdo.spoken', { ...line, result: 'late' }); // màn hình live thứ hai không đọc kịp
+    await rpc('ongdo.turnWritten', { id });
+    const { speaking, spoken } = await board();
+    expect(speaking).toBeNull();
+    expect(spoken.filter(({ user }) => user === 'Theo Dõi')).toMatchObject([{ text: 'xin chữ phúc.', result: 'read', outcome: 'Đã đọc' }]);
+    expect(await rowOf('Theo Dõi')).toMatchObject({ stage: 'done', status: 'Đã cho chữ Phúc' });
+  });
+
+  it('đổi chữ của lượt đang chờ, không thêm lượt', async () => {
+    chat('Đổi Giúp', 'xin chữ lộc');
+    const { id } = await rowOf('Đổi Giúp');
+    expect((await rpc('ongdo.desk.give', { id, word: 'Trúc' })).result.comments.find((item) => item.id === id)).toMatchObject({ status: 'Đang chờ viết chữ Trúc' });
+    const [first, change] = await waitFor(() => eventsOf('Đổi Giúp').length === 2 && eventsOf('Đổi Giúp'));
+    expect(change).toMatchObject({ type: 'changeWork', replaces: first.id, byHand: true, work: { name: 'Trúc' } });
+  });
+
+  it('cho chữ người mà ông đồ không hiểu; chữ bậy thì từ chối', async () => {
+    chat('Chưa Hiểu', 'chào mọi người');
+    const { id } = await rowOf('Chưa Hiểu');
+    expect((await rpc('ongdo.desk.give', { id, word: 'địt' })).error.message).toContain('không viết được');
+    expect(eventsOf('Chưa Hiểu')).toHaveLength(0);
+    await rpc('ongdo.desk.give', { id, word: 'Đạt' });
+    expect(await waitFor(() => eventsOf('Chưa Hiểu')[0])).toMatchObject({ type: 'calligraphy', work: { name: 'Đạt' } });
+  });
+
+  it('cho chữ người đang tuyệt vọng mà không đưa lời họ lên màn hình', async () => {
+    chat('Buồn', 'con muốn chết');
+    const row = await rowOf('Buồn');
+    expect(row.look).toBe(true);
+    await rpc('ongdo.desk.give', { id: row.id, word: 'An' });
+    const event = await waitFor(() => eventsOf('Buồn')[0]);
+    expect(event.wish).toBe('');
+    expect(`${event.ttsIntro}${event.ttsAsk}`).not.toContain('chết');
+  });
+
+  it('bỏ qua thì màn hình live gỡ lượt, và người đó xin lại được', async () => {
+    chat('Bỏ', 'xin chữ tâm');
+    const { id } = await rowOf('Bỏ');
+    const given = (await rpc('ongdo.getState')).result.worksGiven;
+    await rpc('ongdo.desk.skip', { id });
+    await waitFor(() => controls.find((item) => item.action === 'skip' && item.id === eventsOf('Bỏ')[0].id));
+    expect(await rowOf('Bỏ')).toMatchObject({ stage: '', status: 'Người trực bỏ qua' });
+    expect((await rpc('ongdo.getState')).result.worksGiven).toBe(given - 1);
+    expect((await rpc('ongdo.desk.skip', { id })).error).toBeDefined();
+    await rpc('ongdo.desk.give', { id });
+    await waitFor(() => eventsOf('Bỏ').length === 2);
+  });
+
+  it('khóa nick thì bỏ luôn lượt đang chờ; lời thử thì không khóa', async () => {
+    chat('pha.live', 'xin chữ tài');
+    const { id } = await rowOf('pha.live');
+    await rpc('ongdo.desk.lock', { id });
+    expect(await rowOf('pha.live')).toMatchObject({ locked: true, stage: '' });
+    expect((await rpc('ongdo.desk.give', { id })).error.message).toContain('khóa');
+    await rpc('ongdo.comment', { user: 'Lời Thử', uniqueId: 'thu.1', comment: 'xin chữ an' });
+    const row = await rowOf('Lời Thử');
+    expect(row.live).toBe(false);
+    expect((await rpc('ongdo.desk.lock', { id: row.id })).error).toBeDefined();
+  });
+
+  it('đưa lên trước và ngừng đọc thì báo màn hình live; giọng chưa có thì nói rõ là không đọc được', async () => {
+    chat('Gấp', 'xin chữ nhẫn');
+    const { id } = await rowOf('Gấp');
+    await rpc('ongdo.desk.promote', { id });
+    const turnId = eventsOf('Gấp')[0].id;
+    expect(await waitFor(() => controls.find((item) => item.action === 'promote'))).toMatchObject({ id: turnId, event: { user: 'Gấp', type: 'calligraphy' } });
+    await rpc('ongdo.desk.hush', { turnId });
+    await waitFor(() => controls.find((item) => item.action === 'hush' && item.id === turnId));
+    expect((await rpc('ongdo.desk.reply', { id, text: 'Lão chào con' })).error).toBeDefined();
+  });
+});
+
+describe('danh sách giữ trong bộ nhớ', () => {
+  it('chỉ giữ những dòng mới nhất, và không treo mãi câu đang đọc', () => {
+    let now = 1000;
+    const desk = new LiveDesk({ now: () => now, max: 2 });
+    for (const user of ['a', 'b', 'c']) desk.addComment({ user, comment: 'chào' });
+    expect(desk.view().comments.map(({ user }) => user)).toEqual(['c', 'b']);
+    desk.startSpeaking({ id: 'x', kind: 'gift', user: 'a', text: 'câu' });
+    const { version } = desk.view();
+    now += 60000;
+    expect(desk.view().speaking).toBeNull();
+    expect(desk.version).not.toBe(version);
+  });
+});
+
+describe('hàng chờ khi người trực can thiệp', () => {
+  const turn = (id, tier = 0) => ({ id, type: 'calligraphy', user: id, tier, points: 10, work: { id: 'an', size: 1 } });
+  const order = (queue) => queue.upcoming(9).map(({ id }) => id);
+
+  it('đưa lên trước cả quà, vẫn đổi chữ và bỏ được', () => {
+    const queue = new TurnQueue();
+    for (const item of [turn('a'), turn('b'), turn('quà', 4)]) queue.add(item);
+    expect(queue.promote('b')).toBe(true);
+    expect(order(queue)).toEqual(['b', 'quà', 'a']);
+    expect(queue.change('b', { ...turn('mới'), work: { id: 'my', size: 1 } })).toBe(true);
+    expect(queue.upcoming(1)[0]).toMatchObject({ id: 'b', work: { id: 'my' } });
+    expect(queue.remove('b')).toBe(true);
+    expect(queue.remove('b')).toBe(false);
+    expect(order(queue)).toEqual(['quà', 'a']);
+  });
+
+  it('màn hình vừa tải lại nên mất lượt thì thêm lại từ server', () => {
+    const queue = new TurnQueue();
+    expect(queue.promote('a')).toBe(false);
+    expect(queue.promote('a', turn('a'))).toBe(true);
+    expect(order(queue)).toEqual(['a']);
+  });
+});

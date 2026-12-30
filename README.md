@@ -187,6 +187,25 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 - Vắng khách 40 giây thì ông đồ tự luyện một chữ và giảng nghĩa, không gắn tên người xem nào.
 - Ba người nhiều điểm bút nhất mang danh hiệu Trạng nguyên, Bảng nhãn, Thám hoa. Sang phòng live mới thì bảng tính lại từ đầu.
 
+### Can thiệp lúc đang live
+
+Trang quản trị có hai danh sách, tự cập nhật mỗi 1,5 giây:
+
+- **Bình luận**: ai nhắn gì và ông đồ xử lý ra sao. Lọc **Cần xem lại** để thấy người đang xin mà ông đồ không hiểu, hàng đầy, hoặc giọng không kịp.
+- **Ông đồ đã nói**: câu đang đọc và mọi câu đã đọc hoặc phải bỏ.
+
+| Nút | Việc |
+| :--- | :--- |
+| Cho chữ, Đổi chữ | Gõ chữ muốn cho; để trống thì ông đồ tự chọn theo bình luận. Người đang chờ thì đổi chữ, không thêm lượt |
+| Trả lời | Ông đồ đọc câu bạn gõ, màn hình live hiện thẻ có tên người đó |
+| Lên trước | Đưa lên trước cả quà, chỉ sau lời với cả phòng |
+| Bỏ qua | Bỏ lượt đang chờ; người đó xin lại được |
+| Khóa nick | Khóa người đó và bỏ lượt họ đang chờ |
+| Ngừng đọc | Ngừng câu đang đọc và các câu còn lại của lượt đó, chữ vẫn viết tiếp |
+| Đọc lại, Đọc câu này | Đọc câu đó lên live lần nữa |
+
+Lượt đã bắt đầu viết thì không đổi hay bỏ được nữa. Mỗi danh sách giữ 300 dòng mới nhất và trống lại khi khởi động server hoặc sang phòng live khác; bản lưu đầy đủ là các file trong `data/binh-luan`.
+
 ### Sửa danh sách đối tượng và chữ lập trình
 
 Danh sách nằm ở `docs/DANH-SACH-DOI-TUONG-XIN-CHU.xlsx`. Sửa xong thì chạy:
@@ -221,7 +240,7 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 | Lời tuyệt vọng, kể cả khi kèm lời tục | Không khóa, báo người trực live |
 
 - Nick bị khóa thì bình luận, tim, follow không còn tác dụng và tên không lên bảng vàng. Quà của họ vẫn được cảm ơn và viết một chữ chung, vì họ đã trả tiền.
-- Xem, khóa tay và mở khóa ở trang quản trị, mục **Nick bị khóa**. Danh sách lưu trong `data/nick-bi-khoa.json`, giữ qua các buổi live.
+- Xem, khóa tay và mở khóa ở trang quản trị, mục **Nick bị khóa**; khóa nhanh người vừa bình luận ở mục **Bình luận**. Danh sách lưu trong `data/nick-bi-khoa.json`, giữ qua các buổi live.
 - Chủ kênh không bị khóa. Lời thử ở trang quản trị chỉ báo kết quả, không khóa ai.
 - Phần mềm chỉ đọc được phòng live, không đuổi được người khỏi phòng. Việc đó làm trong ứng dụng TikTok: bấm vào bình luận hoặc tên người đó rồi chọn **Chặn**, hoặc thêm từ khóa trong **Cài đặt bình luận** của phòng live.
 
@@ -313,6 +332,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── comment-text.cjs          # Chuẩn hóa và so khớp bình luận
 │   ├── audiences.json, code-words.json  # Tạo từ file Excel, không sửa tay
 │   ├── comment-files.cjs         # Ghi bình luận ra file CSV theo buổi
+│   ├── live-desk.cjs             # Danh sách bình luận và câu đã đọc cho trang quản trị
 │   └── live-history.cjs          # Ghi lịch sử live vào SQLite
 ├── public/
 │   ├── index.html, admin.html
