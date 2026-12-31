@@ -251,7 +251,7 @@ Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (g�
 
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
 - **Thống kê**: live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.
-- **Chính sách TikTok**: thêm, sửa, xóa từng dòng. Bản đã sửa lưu ở `data/chinh-sach-tiktok.csv`, bản gốc trong `docs` giữ nguyên; xóa file trong `data` là về bản gốc. Bảng này không đổi từ mà live lọc, từ đó nằm trong `lib/moderation.cjs`.
+- **Chính sách TikTok**: lọc theo loại, theo nhóm, tìm kiếm; thêm, sửa, xóa từng dòng. Bản đã sửa lưu ở `data/chinh-sach-tiktok.csv`, bản gốc trong `docs` giữ nguyên; xóa file trong `data` là về bản gốc. Bảng này không đổi từ mà live lọc, từ đó nằm trong `lib/moderation.cjs`.
 
 Phần duyệt nằm trong bảng `reviews` của `data/live-history.sqlite`. Bình luận gốc của người xem và các file trong `data/binh-luan` không bị sửa.
 
