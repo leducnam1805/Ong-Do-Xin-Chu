@@ -37,6 +37,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const { event, data } = JSON.parse(line);
   if (event === 'FAIL') {
     ({ failures, failure } = data);
+    process.send('FAIL'); // stdin và HTTP là hai đường riêng: báo đã nhận rồi bài thử mới gọi kết nối
     return;
   }
   if (event === 'DROP') {

@@ -13,6 +13,7 @@ let dir;
 let server;
 let socket;
 let nextId = 0;
+let failReady = () => {};
 const events = [];
 const alerts = [];
 const gifts = [];
@@ -52,7 +53,8 @@ beforeAll(async () => {
   server = Bun.spawn(['bun', '--preload', './tests/fixtures/fake-tiktok.mjs', 'server.js'], {
     cwd: root,
     env: { ...process.env, PORT: String(port), DATA_DIR: dir, DISABLE_ZEROTTS_WORKER: '1', DISABLE_TIKTOK_AUTOCONNECT: '1', CONNECT_RETRY_SECONDS: '1,1' },
-    stdin: 'pipe', stdout: 'ignore', stderr: 'inherit'
+    stdin: 'pipe', stdout: 'ignore', stderr: 'inherit',
+    ipc: () => failReady()
   });
   for (let i = 0; i < 200; i++) {
     if (await fetch(`http://localhost:${port}/api/state`).then((res) => res.ok, () => false)) break;
@@ -485,10 +487,13 @@ describe('Sân chữ trong một buổi live', () => {
     }, 10000);
 
     const noRoom = 'Failed to retrieve Room ID from all sources.';
-    const failNext = (failures, failure) => live('FAIL', '', { failures, failure });
+    const failNext = (failures, failure) => new Promise((resolve) => {
+      failReady = resolve;
+      live('FAIL', '', { failures, failure });
+    });
 
     it('lần nối đầu chưa thấy phòng thì tự thử lại cho tới khi được', async () => {
-      failNext(2, noRoom);
+      await failNext(2, noRoom);
       await rpc('live.connect', { username: 'kenh_thu' });
       expect(await tiktok()).toMatchObject({ connected: false, connecting: true, retryAt: expect.any(Number), lastError: expect.stringContaining('Không tìm thấy phòng live') });
       await settle(true, 5000);
@@ -496,18 +501,18 @@ describe('Sân chữ trong một buổi live', () => {
     }, 10000);
 
     it('thử hết số lần thì thôi, bấm Ngắt thì dừng, bị giới hạn số lần nối thì không thử', async () => {
-      failNext(3, noRoom);
+      await failNext(3, noRoom);
       await rpc('live.connect', { username: 'kenh_thu' });
       await Bun.sleep(3500);
       expect(await tiktok()).toMatchObject({ connected: false, connecting: false, retryAt: null, lastError: expect.any(String) });
 
-      failNext(1, noRoom);
+      await failNext(1, noRoom);
       await rpc('live.connect', { username: 'kenh_thu' });
       await rpc('live.disconnect');
       await Bun.sleep(1500);
       expect(await tiktok()).toMatchObject({ connected: false, connecting: false, retryAt: null });
 
-      failNext(1, 'too many connections');
+      await failNext(1, 'too many connections');
       await rpc('live.connect', { username: 'kenh_thu' });
       expect(await tiktok()).toMatchObject({ connecting: false, retryAt: null, lastError: expect.stringContaining('quá nhiều lần') });
     }, 12000);
