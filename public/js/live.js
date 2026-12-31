@@ -4,7 +4,8 @@
  */
 import { TurnQueue, linesOf, planTurn } from './calligraphy-queue.js';
 import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraphy-stage.js';
-import { ElderDancer } from './elder-dance.js';
+import { ElderDancer, NO_DANCE, DANCES, pickDance } from './elder-dance.js';
+import { GiftSoundCounter, JAR_LEVEL, LEVELS, SOUND_SETS, danceSound, levelSound, pickSet } from './gift-sounds.js';
 import { LuckJar } from './luck-jar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -154,6 +155,7 @@ function updateState(state) {
   $('ttsStatus').textContent = tts.ready ? '' : `Giọng đọc chưa sẵn sàng (${tts.status}). Lời ông đồ vẫn hiện thành chữ.`;
   renderVoices(tts, settings);
   jarDance = settings.jarDance;
+  giftSounds = settings.giftSounds;
   if (typeof settings.musicVolume === 'number') setSlider('Music', settings.musicVolume);
   if (typeof settings.ttsVolume === 'number') setSlider('Tts', settings.ttsVolume);
 
@@ -544,22 +546,34 @@ function showLikes({ user, count }) {
     user: others ? `${user} và ${others} người nữa` : user, icon: '❤️', text: 'thả tim mài mực cho ông đồ', note: `+${likes.total}`
   });
   particles.spawnHearts(Math.min(24, 4 + Math.round(count / 3)));
+  playLevel(soundCounter.like(user, count));
 }
 
 drawStaticGlyph($('jarGlyph'), han['祿'], 145, 179, 110, '#ffe08a');
 // Đang viết dở thì bút vẫn viết tiếp trên giấy trong lúc ông đồ nhảy, để người đang xin chữ không phải chờ.
 const dancer = new ElderDancer($('master'));
 let jarDance; // điệu chọn ở trang quản trị
-const luckJar = new LuckJar({ node: $('luckJar'), giver: $('jarGiver'), particles, audio, onBurst: () => {
-  courtBow();
-  dancer.dance(jarDance);
-} });
+let giftSounds; // bộ tiếng chọn ở trang quản trị
+const soundCounter = new GiftSoundCounter();
+const playLevel = (level) => level >= 0 && audio.playCue(levelSound(pickSet(giftSounds), level), { level });
+const luckJar = new LuckJar({
+  node: $('luckJar'), giver: $('jarGiver'), particles, audio,
+  onShake: () => {
+    const dance = pickDance(jarDance, dancer.last);
+    const url = dance ? danceSound(dance) : levelSound(pickSet(giftSounds), JAR_LEVEL);
+    return { dance, playing: audio.playCue(url, { level: JAR_LEVEL, music: 0 }) };
+  },
+  onBurst: ({ dance }) => {
+    courtBow();
+    dancer.dance(dance || NO_DANCE);
+  }
+});
 
 function showGift({ key, user, avatar, gift, coins, tier }) {
   showCard(`gift.${key}`, { user, avatar, text: `tặng ông đồ ${gift}`, note: `${coins} xu`, tier, ms: 4000 + tier * 1500 });
+  const level = soundCounter.gift(key, coins);
   if (tier >= 4) return luckJar.add(key, user);
-  if (tier >= 2) audio.playDrum(0.6 + tier * 0.1);
-  else audio.playStamp();
+  if (level > 0 && !playLevel(level)) audio.playDrum(0.6 + tier * 0.1); // file tiếng chưa tải xong
   if (tier === 3) particles.spawnPetalRain();
 }
 
@@ -666,6 +680,7 @@ function callRpc(method, params = {}) {
 // ---------------------------------------------------------------------------
 function unlockAudio() {
   audio.ensureContext();
+  audio.loadCues([...DANCES.map(({ id }) => danceSound(id)), ...SOUND_SETS.flatMap(({ id }) => LEVELS.map((_, level) => levelSound(id, level)))]);
   $('btnUnlockAudio').textContent = 'Âm thanh đã bật';
   $('btnUnlockAudio').classList.remove('primary');
 }

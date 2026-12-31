@@ -10,6 +10,8 @@ export const DANCES = [
 export const RANDOM_DANCE = 'random';
 export const NO_DANCE = 'off';
 export const DANCE_MS = 6000;
+/** Hoạt cảnh trong file hình vẽ theo 120 phách một phút, nhạc nhảy là 140. */
+const DANCE_RATE = 140 / 120;
 
 /** Điệu cho lần nổ hũ này, '' là không nhảy. Ngẫu nhiên thì không lặp lại điệu vừa rồi. */
 export function pickDance(setting, last = '', random = Math.random) {
@@ -50,6 +52,7 @@ export class ElderDancer {
     this.last = id;
     void this.node.offsetWidth;
     this.node.dataset.dance = id;
+    for (const move of this.node.getAnimations({ subtree: true })) move.playbackRate = DANCE_RATE;
     this.timer = setTimeout(() => { delete this.node.dataset.dance; }, DANCE_MS);
   }
 }
