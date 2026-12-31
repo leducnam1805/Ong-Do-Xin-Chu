@@ -412,6 +412,36 @@ describe('Sân chữ trong một buổi live', () => {
     await rpc('ongdo.unlockUser', { uniqueId: 'khoa.tay' });
   }, 10000);
 
+  it('chủ phòng đăng câu ghim thì ông đồ không tưởng là đang xin chữ', async () => {
+    const guide = (await rpc('ongdo.pinned')).result.find(({ text }) => text.includes('xin chữ An')).text;
+    expect(readWish(guide.toLowerCase(), guide)).toBeTruthy();
+    const mine = 'Gõ xin chữ Phúc để nhận chữ Phúc';
+    const saved = (await rpc('ongdo.pinned.save', { text: `  ${mine} ` })).result.at(-1);
+    expect(saved.text).toBe(mine);
+
+    const turns = () => events.filter((event) => event.type === 'calligraphy' && event.uniqueId === 'kenh_thu').length;
+    const before = turns();
+    live('CHAT', 'kenh_thu', { content: guide });
+    live('CHAT', 'kenh_thu', { content: guide.slice(0, 60) });
+    live('CHAT', 'kenh_thu', { content: `📌 ${mine.toUpperCase()}!!!` });
+    live('CHAT', 'Khách Chép', { content: mine });
+    await waitFor(() => turnsOf('Khách Chép')[0]);
+    expect(turns()).toBe(before);
+    const { comments } = (await rpc('ongdo.desk')).result;
+    expect(comments.filter(({ uniqueId }) => uniqueId === 'kenh_thu').slice(0, 3).map(({ status }) => status)).toEqual(Array(3).fill('Câu ghim của chủ phòng'));
+    const { rows } = await fetch(`http://localhost:${port}/api/comments?q=${encodeURIComponent('📌')}`).then((res) => res.json());
+    expect(rows[0]).toMatchObject({ liveIntent: 'chat', liveWork: '' });
+
+    live('CHAT', 'kenh_thu', { content: 'xin chữ Lộc' });
+    await waitFor(() => turns() === before + 1);
+
+    expect((await rpc('ongdo.pinned.save', { text: ' ' })).error.message).toContain('trống');
+    expect((await rpc('ongdo.pinned.save', { text: 'a'.repeat(151) })).error.message).toContain('150');
+    const left = (await rpc('ongdo.pinned.remove', { id: saved.id })).result;
+    expect(left.some(({ id }) => id === saved.id)).toBe(false);
+    expect(JSON.parse(readFileSync(path.join(dir, 'cau-ghim.json'), 'utf8'))).toEqual(left);
+  }, 10000);
+
   it('lời thử ở trang quản trị chỉ báo kết quả, không khóa ai', async () => {
     const { result } = await rpc('ongdo.comment', { user: 'Thử', uniqueId: 'thu.tuc', comment: 'xin chữ lồn' });
     expect(result.refused).toContain('khóa nick');

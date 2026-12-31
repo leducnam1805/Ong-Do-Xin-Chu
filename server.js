@@ -15,6 +15,7 @@ const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
 const { CommentArchive, INTENTS } = require('./lib/comment-archive.cjs');
 const { PolicyFile } = require('./lib/policy-file.cjs');
+const { PinnedLines } = require('./lib/pinned-lines.cjs');
 const { toCsv } = require('./lib/csv.cjs');
 const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
 const { LiveDesk } = require('./lib/live-desk.cjs');
@@ -28,6 +29,7 @@ const STATE_FILE = path.join(DATA_DIR, 'session-state.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'live-history.sqlite');
 const COMMENT_DIR = path.join(DATA_DIR, 'binh-luan');
 const BLOCKED_FILE = path.join(DATA_DIR, 'nick-bi-khoa.json');
+const PINNED_FILE = path.join(DATA_DIR, 'cau-ghim.json');
 
 const policyFile = new PolicyFile(path.join(__dirname, 'docs', 'CHINH-SACH-TIKTOK.csv'), path.join(DATA_DIR, 'chinh-sach-tiktok.csv'));
 
@@ -296,6 +298,7 @@ function saveState() {
 }
 
 const blockList = new BlockList(BLOCKED_FILE);
+const pinnedLines = new PinnedLines(PINNED_FILE);
 
 const HONORS = ['Trạng nguyên', 'Bảng nhãn', 'Thám hoa'];
 
@@ -702,9 +705,11 @@ function understandComment(raw) {
   return { clean, distress, wish, hand: !wish && !distress && isRaisingHand(clean), shown: wish ? presentWish(raw, wish) : '' };
 }
 
+const isHost = (uniqueId) => Boolean(uniqueId) && uniqueId.toLowerCase() === state.tiktok.username.toLowerCase();
+
 /** Khóa người vừa nhập lời vi phạm. Chủ kênh thì không, để khỏi tự khóa mình khi thử. */
 function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
-  if (uniqueId && uniqueId.toLowerCase() === state.tiktok.username.toLowerCase()) return;
+  if (isHost(uniqueId)) return;
   if (blockList.has({ uniqueId, userId })) return;
   const locked = blockList.lock({ uniqueId, userId, name: user, reason, comment, at });
   if (!locked) return;
@@ -725,6 +730,11 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
     if (entry) desk.mark(entry, reason);
     if (live) liveHistory.markReading(liveHistory.lastCommentId, reason);
   };
+  // Chủ phòng dán câu hướng dẫn để ghim, không phải đang xin chữ.
+  if (live && isHost(uniqueId) && pinnedLines.has(raw)) {
+    unread('pinned');
+    return null;
+  }
   if (distress) {
     broadcastNotification('ongdo.attention', { user: sanitizeUserName(user), uniqueId: uniqueId || '', comment: raw.slice(0, 200) });
   }
@@ -1490,6 +1500,12 @@ async function handleRpcCall(method, params = {}) {
       return policyFile.save(params);
     case 'ongdo.policy.remove':
       return policyFile.remove(params.id);
+    case 'ongdo.pinned':
+      return pinnedLines.lines;
+    case 'ongdo.pinned.save':
+      return pinnedLines.save(params);
+    case 'ongdo.pinned.remove':
+      return pinnedLines.remove(params.id);
     case 'ongdo.blockedUsers':
       return blockList.users;
     case 'ongdo.lockUser': {

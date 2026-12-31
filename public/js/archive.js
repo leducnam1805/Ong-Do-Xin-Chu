@@ -1,4 +1,4 @@
-/** Trang quản trị: mọi bình luận đã lưu, thống kê và bảng chính sách. */
+/** Trang quản trị: mọi bình luận đã lưu, thống kê, câu ghim và bảng chính sách. */
 // Bình luận là lời người lạ gõ, nên chỉ đưa vào trang bằng textContent.
 const $ = (id) => document.getElementById(id);
 const TIME = { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' };
@@ -211,6 +211,48 @@ async function loadSessions() {
   }
   if ($('status').options.length === 2) $('status').append(...Object.entries(statuses).map(([key, label]) => new Option(label, key)));
 }
+
+// --- Câu ghim ---
+const PINNED_MAX = 150; // như MAX_LENGTH trong lib/pinned-lines.cjs
+function drawPinned(lines, done = '') {
+  $('pinnedRows').replaceChildren(...lines.map((line) => {
+    const text = cell(line.text, { className: 'main', small: `${line.text.length} ký tự` });
+    const copy = button('Chép', `Chép "${line.text}"`, () => copyPinned(line.text, text.firstChild));
+    copy.classList.add('gold');
+    return rowOf([text, actions(
+      copy, button('Sửa', `Sửa "${line.text}"`, () => editPinned(line)), button('Xóa', `Xóa "${line.text}"`, () => removePinned(line))
+    )]);
+  }));
+  $('pinnedNote').textContent = [done, lines.length ? `Có ${lines.length} câu.` : 'Chưa có câu nào.'].filter(Boolean).join(' ');
+}
+async function copyPinned(text, node) {
+  try {
+    await navigator.clipboard.writeText(text);
+    $('pinnedNote').textContent = `Đã chép: "${text}"`;
+  } catch {
+    // Trình duyệt chỉ cho chép ở localhost hoặc https: bôi đen sẵn để người dùng bấm Ctrl+C.
+    getSelection().setBaseAndExtent(node, 0, node, node.length);
+    $('pinnedNote').textContent = 'Trình duyệt không cho chép tự động. Câu đã được bôi đen, hãy bấm Ctrl+C.';
+  }
+}
+function editPinned(line) {
+  openEditor({
+    title: line ? 'Sửa câu ghim' : 'Thêm câu ghim',
+    hint: `Tối đa ${PINNED_MAX} ký tự. Câu ngắn thì người xem đọc được hết khi ghim.`,
+    fields: [{ name: 'text', label: 'Câu để ghim', type: 'long', value: line?.text, max: PINNED_MAX }],
+    save: async ({ text }) => drawPinned(await rpc('ongdo.pinned.save', { id: line?.id, text }), 'Đã lưu.')
+  });
+}
+async function removePinned(line) {
+  if (!confirm(`Xóa câu "${line.text}"?`)) return;
+  try {
+    drawPinned(await rpc('ongdo.pinned.remove', { id: line.id }), 'Đã xóa.');
+  } catch (err) {
+    $('pinnedNote').textContent = `Chưa xóa được: ${err.message}`;
+  }
+}
+$('addPinned').onclick = () => editPinned(null);
+rpc('ongdo.pinned').then((lines) => drawPinned(lines)).catch((err) => { $('pinnedNote').textContent = `Chưa tải được: ${err.message}`; });
 
 // --- Thống kê ---
 const count = (value) => value.toLocaleString('vi-VN');
