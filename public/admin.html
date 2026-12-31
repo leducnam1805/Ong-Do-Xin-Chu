@@ -241,6 +241,7 @@
       <nav class="sidebar" aria-label="Menu quản trị">
         <a href="#cai-dat">Cài đặt</a>
         <a href="#binh-luan">Bình luận</a>
+        <a href="#cau-ghim">Câu ghim</a>
         <a href="#nick-bi-khoa">Nick bị khóa <span id="lockedCount"></span></a>
         <a href="#chinh-sach">Chính sách TikTok</a>
       </nav>
@@ -412,6 +413,18 @@
           </div>
         </div>
 
+        <div class="view" data-view="cau-ghim" hidden>
+  <section class="archive" id="pinned">
+    <p class="note">Những câu chủ phòng soạn sẵn. Bấm <b>Chép</b>, dán vào ô bình luận của phòng live bằng tài khoản đang phát, gửi đi, rồi chạm vào bình luận đó và chọn ghim. Ông đồ nhận ra các câu ở đây nên không tưởng bạn đang xin chữ; sửa câu trong TikTok thì hãy sửa cả ở đây trước.</p>
+    <div class="filters"><button id="addPinned">Thêm câu</button></div>
+    <p class="note" id="pinnedNote" role="status">Đang tải...</p>
+    <div class="table"><table>
+      <thead><tr><th>Câu để ghim</th><th>Việc</th></tr></thead>
+      <tbody id="pinnedRows"></tbody>
+    </table></div>
+  </section>
+        </div>
+
         <div class="view" data-view="nick-bi-khoa" hidden>
       <section class="card">
         <h2>Nick bị khóa</h2>
@@ -460,7 +473,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
 
-    /** Địa chỉ quyết định menu nào mở: #cai-dat, #binh-luan, #binh-luan/tat-ca, #binh-luan/thong-ke, #chinh-sach. */
+    /** Địa chỉ quyết định menu nào mở: #cai-dat, #binh-luan, #binh-luan/tat-ca, #binh-luan/thong-ke, #cau-ghim, #chinh-sach. */
     function openView() {
       const views = [...document.querySelectorAll('[data-view]')];
       const [wanted, tab = ''] = location.hash.slice(1).split('/');

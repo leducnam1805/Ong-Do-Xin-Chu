@@ -229,6 +229,13 @@ Nhạc nền là `public/assets/nhac/nhac-tet.mp3`, bản nhạc Tết không l�
 
 Muốn dùng bài khác thì chép file mp3 đè lên file đó rồi tải lại trang. Chỉ dùng bài mà bạn có quyền phát trên live, vì TikTok có thể tắt tiếng buổi live dùng nhạc có bản quyền.
 
+### Câu ghim của chủ phòng
+
+Menu **Câu ghim** giữ sẵn những câu hướng dẫn người xem. Bấm **Chép**, dán vào ô bình luận của phòng live bằng tài khoản đang phát, gửi đi, rồi chạm vào bình luận đó và chọn ghim. Phần mềm không tự đăng, không tự ghim.
+
+- Thêm, sửa, xóa được; danh sách lưu ở `data/cau-ghim.json`. Câu mẫu ban đầu nằm trong `lib/pinned-lines.cjs`.
+- Chủ kênh đăng một câu trong danh sách thì ông đồ bỏ qua, không viết chữ và không đọc, dù câu có "xin chữ". Khác hoa thường, dấu câu, biểu tượng vẫn nhận ra; đổi chữ thì không. Bình luận khác của chủ kênh vẫn được xử lý như người xem.
+
 ## Lọc bình luận và khóa nick
 
 Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](https://www.tiktok.com/community-guidelines), vì người phát live chịu trách nhiệm cả về những gì công cụ hiện và đọc lên. Danh sách từ nằm trong `lib/moderation.cjs`.
@@ -247,7 +254,7 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 
 ## Bình luận, thống kê và chính sách trong trang quản trị
 
-Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Thống kê**), **Nick bị khóa** và **Chính sách TikTok**.
+Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Thống kê**), **Câu ghim**, **Nick bị khóa** và **Chính sách TikTok**.
 
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
 - **Thống kê**: live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.
@@ -272,6 +279,7 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
 - `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
+- `ongdo.pinned`, `ongdo.pinned.save` (`id`, `text`; không có `id` là thêm), `ongdo.pinned.remove` (`id`): câu ghim của chủ phòng.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
 
 ## File bình luận theo buổi (`data/binh-luan/`)
@@ -335,6 +343,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── read-aloud.cjs            # Đọc bình luận: phiên âm và lọc trước khi đọc to
 │   ├── moderation.cjs            # Lời nào bị lọc, lời nào khóa nick
 │   ├── block-list.cjs            # Danh sách nick bị khóa
+│   ├── pinned-lines.cjs          # Câu ghim của chủ phòng
 │   ├── viewer-voice.cjs          # Chọn giọng nữ, nam theo tên người xem
 │   ├── tts-cache.cjs             # Dọn giọng đã tạo khi quá dung lượng
 │   ├── tiktok-gift-payload.cjs   # Đọc tin quà của TikTok, tính chuỗi quà

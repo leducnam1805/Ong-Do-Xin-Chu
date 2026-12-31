@@ -13,6 +13,7 @@ let dir;
 let server;
 let socket;
 let nextId = 0;
+let failReady = () => {};
 const events = [];
 const alerts = [];
 const gifts = [];
@@ -52,7 +53,8 @@ beforeAll(async () => {
   server = Bun.spawn(['bun', '--preload', './tests/fixtures/fake-tiktok.mjs', 'server.js'], {
     cwd: root,
     env: { ...process.env, PORT: String(port), DATA_DIR: dir, DISABLE_ZEROTTS_WORKER: '1', DISABLE_TIKTOK_AUTOCONNECT: '1', CONNECT_RETRY_SECONDS: '1,1' },
-    stdin: 'pipe', stdout: 'ignore', stderr: 'inherit'
+    stdin: 'pipe', stdout: 'ignore', stderr: 'inherit',
+    ipc: () => failReady()
   });
   for (let i = 0; i < 200; i++) {
     if (await fetch(`http://localhost:${port}/api/state`).then((res) => res.ok, () => false)) break;
@@ -412,6 +414,36 @@ describe('Sân chữ trong một buổi live', () => {
     await rpc('ongdo.unlockUser', { uniqueId: 'khoa.tay' });
   }, 10000);
 
+  it('chủ phòng đăng câu ghim thì ông đồ không tưởng là đang xin chữ', async () => {
+    const guide = (await rpc('ongdo.pinned')).result.find(({ text }) => text.includes('xin chữ An')).text;
+    expect(readWish(guide.toLowerCase(), guide)).toBeTruthy();
+    const mine = 'Gõ xin chữ Phúc để nhận chữ Phúc';
+    const saved = (await rpc('ongdo.pinned.save', { text: `  ${mine} ` })).result.at(-1);
+    expect(saved.text).toBe(mine);
+
+    const turns = () => events.filter((event) => event.type === 'calligraphy' && event.uniqueId === 'kenh_thu').length;
+    const before = turns();
+    live('CHAT', 'kenh_thu', { content: guide });
+    live('CHAT', 'kenh_thu', { content: guide.slice(0, 60) });
+    live('CHAT', 'kenh_thu', { content: `📌 ${mine.toUpperCase()}!!!` });
+    live('CHAT', 'Khách Chép', { content: mine });
+    await waitFor(() => turnsOf('Khách Chép')[0]);
+    expect(turns()).toBe(before);
+    const { comments } = (await rpc('ongdo.desk')).result;
+    expect(comments.filter(({ uniqueId }) => uniqueId === 'kenh_thu').slice(0, 3).map(({ status }) => status)).toEqual(Array(3).fill('Câu ghim của chủ phòng'));
+    const { rows } = await fetch(`http://localhost:${port}/api/comments?q=${encodeURIComponent('📌')}`).then((res) => res.json());
+    expect(rows[0]).toMatchObject({ liveIntent: 'chat', liveWork: '' });
+
+    live('CHAT', 'kenh_thu', { content: 'xin chữ Lộc' });
+    await waitFor(() => turns() === before + 1);
+
+    expect((await rpc('ongdo.pinned.save', { text: ' ' })).error.message).toContain('trống');
+    expect((await rpc('ongdo.pinned.save', { text: 'a'.repeat(151) })).error.message).toContain('150');
+    const left = (await rpc('ongdo.pinned.remove', { id: saved.id })).result;
+    expect(left.some(({ id }) => id === saved.id)).toBe(false);
+    expect(JSON.parse(readFileSync(path.join(dir, 'cau-ghim.json'), 'utf8'))).toEqual(left);
+  }, 10000);
+
   it('lời thử ở trang quản trị chỉ báo kết quả, không khóa ai', async () => {
     const { result } = await rpc('ongdo.comment', { user: 'Thử', uniqueId: 'thu.tuc', comment: 'xin chữ lồn' });
     expect(result.refused).toContain('khóa nick');
@@ -455,10 +487,13 @@ describe('Sân chữ trong một buổi live', () => {
     }, 10000);
 
     const noRoom = 'Failed to retrieve Room ID from all sources.';
-    const failNext = (failures, failure) => live('FAIL', '', { failures, failure });
+    const failNext = (failures, failure) => new Promise((resolve) => {
+      failReady = resolve;
+      live('FAIL', '', { failures, failure });
+    });
 
     it('lần nối đầu chưa thấy phòng thì tự thử lại cho tới khi được', async () => {
-      failNext(2, noRoom);
+      await failNext(2, noRoom);
       await rpc('live.connect', { username: 'kenh_thu' });
       expect(await tiktok()).toMatchObject({ connected: false, connecting: true, retryAt: expect.any(Number), lastError: expect.stringContaining('Không tìm thấy phòng live') });
       await settle(true, 5000);
@@ -466,18 +501,18 @@ describe('Sân chữ trong một buổi live', () => {
     }, 10000);
 
     it('thử hết số lần thì thôi, bấm Ngắt thì dừng, bị giới hạn số lần nối thì không thử', async () => {
-      failNext(3, noRoom);
+      await failNext(3, noRoom);
       await rpc('live.connect', { username: 'kenh_thu' });
       await Bun.sleep(3500);
       expect(await tiktok()).toMatchObject({ connected: false, connecting: false, retryAt: null, lastError: expect.any(String) });
 
-      failNext(1, noRoom);
+      await failNext(1, noRoom);
       await rpc('live.connect', { username: 'kenh_thu' });
       await rpc('live.disconnect');
       await Bun.sleep(1500);
       expect(await tiktok()).toMatchObject({ connected: false, connecting: false, retryAt: null });
 
-      failNext(1, 'too many connections');
+      await failNext(1, 'too many connections');
       await rpc('live.connect', { username: 'kenh_thu' });
       expect(await tiktok()).toMatchObject({ connecting: false, retryAt: null, lastError: expect.stringContaining('quá nhiều lần') });
     }, 12000);
