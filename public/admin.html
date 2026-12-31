@@ -122,6 +122,7 @@
     .voice-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; font-size: 14px; }
     .voice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; }
     .voice-row .btn { padding: 7px 14px; }
+    .dance-preview { width: min(100%, 300px); aspect-ratio: 4 / 5; margin: 0 auto; }
     .conn { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
     .conn[data-kind="ok"] { border-color: #5fbf77; color: #a9ecb8; }
     .conn[data-kind="bad"] { border-color: #ff7b61; background: #5c130a; color: #ffe1d8; }
@@ -320,6 +321,15 @@
         <p class="note" id="viewerVoiceNote" role="status"></p>
         <h2>Phản hồi JSON-RPC</h2>
         <pre id="rpcOutput">Chưa gửi lệnh nào.</pre>
+      </section>
+
+      <section class="card">
+        <h2>Ông đồ nhảy khi nổ hũ</h2>
+        <p class="note">Có quà từ 100 xu thì hũ lộc vỡ và ông đồ đứng lên bàn nhảy 6 giây. Đang viết dở thì bút vẫn viết tiếp.</p>
+        <label class="field">Điệu nhảy <select id="jarDance"></select></label>
+        <div class="dance-preview" id="dancePreview"></div>
+        <button class="btn" id="btnDance">Xem thử ở đây</button>
+        <p class="note" id="danceNote" role="status"></p>
       </section>
     </div>
         </div>
@@ -939,10 +949,39 @@
       voiceState = st;
       renderVoice();
       renderViewerVoices(st);
+      window.dispatchEvent(new CustomEvent('ongdo:settings', { detail: st.settings }));
     }
     refreshStatus();
     setInterval(refreshStatus, 4000);
   </script>
   <script type="module" src="/js/archive.js"></script>
+  <script type="module">
+    import { DANCES, ElderDancer, NO_DANCE, RANDOM_DANCE } from '/js/elder-dance.js';
+
+    // Đổi điệu là lưu ngay, trang live dùng từ lần nổ hũ kế tiếp.
+    const select = document.getElementById('jarDance');
+    const note = document.getElementById('danceNote');
+    const preview = new ElderDancer(document.getElementById('dancePreview'));
+    let saving = false;
+    select.append(
+      new Option('Ngẫu nhiên, mỗi lần một điệu', RANDOM_DANCE),
+      ...DANCES.map(({ id, name }) => new Option(name, id)),
+      new Option('Không nhảy', NO_DANCE)
+    );
+    function show({ jarDance }) {
+      if (saving || document.activeElement === select) return;
+      select.value = jarDance;
+      if (select.selectedIndex < 0) select.value = RANDOM_DANCE;
+    }
+    window.addEventListener('ongdo:settings', ({ detail }) => show(detail));
+    select.onchange = async () => {
+      preview.dance(select.value);
+      saving = true;
+      const { error } = await sendRpc('ongdo.updateSettings', { jarDance: select.value }).catch((err) => ({ error: err }));
+      saving = false;
+      note.textContent = error ? `Chưa lưu được: ${error.message}` : 'Đã lưu, dùng từ lần nổ hũ kế tiếp.';
+    };
+    document.getElementById('btnDance').onclick = () => preview.dance(select.value === NO_DANCE ? RANDOM_DANCE : select.value);
+  </script>
 </body>
 </html>
