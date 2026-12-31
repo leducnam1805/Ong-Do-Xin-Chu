@@ -4,6 +4,7 @@
  */
 import { TurnQueue, linesOf, planTurn } from './calligraphy-queue.js';
 import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraphy-stage.js';
+import { ElderDancer } from './elder-dance.js';
 import { LuckJar } from './luck-jar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -152,6 +153,7 @@ function updateState(state) {
   $('btnToggleAutoSim').disabled = tiktok.connected || tiktok.connecting;
   $('ttsStatus').textContent = tts.ready ? '' : `Giọng đọc chưa sẵn sàng (${tts.status}). Lời ông đồ vẫn hiện thành chữ.`;
   renderVoices(tts, settings);
+  jarDance = settings.jarDance;
   if (typeof settings.musicVolume === 'number') setSlider('Music', settings.musicVolume);
   if (typeof settings.ttsVolume === 'number') setSlider('Tts', settings.ttsVolume);
 
@@ -545,7 +547,13 @@ function showLikes({ user, count }) {
 }
 
 drawStaticGlyph($('jarGlyph'), han['祿'], 145, 179, 110, '#ffe08a');
-const luckJar = new LuckJar({ node: $('luckJar'), giver: $('jarGiver'), particles, audio, onBurst: courtBow });
+// Đang viết dở thì bút vẫn viết tiếp trên giấy trong lúc ông đồ nhảy, để người đang xin chữ không phải chờ.
+const dancer = new ElderDancer($('master'));
+let jarDance; // điệu chọn ở trang quản trị
+const luckJar = new LuckJar({ node: $('luckJar'), giver: $('jarGiver'), particles, audio, onBurst: () => {
+  courtBow();
+  dancer.dance(jarDance);
+} });
 
 function showGift({ key, user, avatar, gift, coins, tier }) {
   showCard(`gift.${key}`, { user, avatar, text: `tặng ông đồ ${gift}`, note: `${coins} xu`, tier, ms: 4000 + tier * 1500 });

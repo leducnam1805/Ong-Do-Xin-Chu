@@ -8,7 +8,8 @@ import calligraphy from '../lib/calligraphy.cjs';
 const { readWish } = calligraphy;
 
 const root = path.join(import.meta.dir, '..');
-const port = 20000 + (process.pid % 20000);
+// Dưới 32768: từ đó trở lên hệ điều hành cấp cho kết nối ra ngoài, dễ trùng.
+const port = 20000 + (process.pid % 6000);
 let dir;
 let server;
 let socket;

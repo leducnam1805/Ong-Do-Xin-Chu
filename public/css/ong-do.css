@@ -135,6 +135,12 @@ button, input, select { font: inherit; }
 .master img { width: 100%; display: block; transform-origin: 50% 90%; }
 .master.nod img { animation: nod .9s ease-in-out; }
 .master.writing img { animation: lean 1.3s ease-in-out infinite alternate; }
+/* Nổ hũ: hình ngồi viết nhường chỗ cho hình nhảy trên bàn. Khung hình nhảy cao hơn nên chồng từ dưới lên. */
+.dancer { position: absolute; left: 0; right: 0; bottom: 0; visibility: hidden; }
+.dancer svg { display: block; width: 100%; }
+.master[data-dance] > img { visibility: hidden; }
+.master[data-dance] > .dancer { visibility: visible; transform-origin: 50% 85%; animation: dancer-in .4s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes dancer-in { from { transform: scaleY(.6); } }
 @keyframes nod { 40% { transform: scaleY(.965); } }
 @keyframes lean { from { transform: rotate(-.5deg); } to { transform: rotate(.7deg); } }
 
