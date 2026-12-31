@@ -300,22 +300,34 @@ const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').re
 let policy = { columns: [], rows: [] };
 const POLICY_PAGE = 50;
 let policyPage = 0;
-const kindAt = () => policy.columns.indexOf('Loại');
+const POLICY_FILTERS = { Loại: 'policyKind', Nhóm: 'policyGroup' };
+const ofKind = (row) => !$('policyKind').value || row[policy.columns.indexOf('Loại')] === $('policyKind').value;
+
+/** Các giá trị có trong những dòng này, kèm số dòng. Giá trị đang chọn không còn thì về "Mọi ...". */
+function fillPolicyFilter(name, rows) {
+  const select = $(POLICY_FILTERS[name]);
+  const chosen = select.value;
+  const counts = new Map();
+  for (const row of rows) {
+    const value = row[policy.columns.indexOf(name)];
+    if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  select.replaceChildren(new Option(`Mọi ${name.toLowerCase()}`, ''), ...[...counts].map(([value, many]) => new Option(`${value} (${many})`, value)));
+  select.value = counts.has(chosen) ? chosen : '';
+}
 
 function usePolicy(data) {
   policy = data;
-  const chosen = $('policyKind').value;
   $('policySource').textContent = data.edited ? 'Đang dùng bản bạn đã sửa, lưu ở data/chinh-sach-tiktok.csv.' : 'Đang dùng bản gốc docs/CHINH-SACH-TIKTOK.csv.';
   $('policyHead').replaceChildren(...[...data.columns, 'Việc'].map((name) => Object.assign(document.createElement('th'), { textContent: name })));
-  const kinds = [...new Set(data.rows.map((row) => row[kindAt()]))].filter(Boolean);
-  $('policyKind').replaceChildren(new Option('Mọi loại', ''), ...kinds.map((kind) => new Option(kind, kind)));
-  $('policyKind').value = kinds.includes(chosen) ? chosen : '';
+  fillPolicyFilter('Loại', policy.rows);
   drawPolicy();
 }
 function drawPolicy(done = '') {
   const wanted = plain($('policyQuery').value.trim());
-  const kind = $('policyKind').value;
-  const shown = policy.rows.filter((row) => (!kind || row[kindAt()] === kind) && plain(row.join(' ')).includes(wanted));
+  fillPolicyFilter('Nhóm', policy.rows.filter(ofKind)); // chỉ những nhóm thuộc loại đang chọn
+  const group = $('policyGroup').value;
+  const shown = policy.rows.filter((row) => ofKind(row) && (!group || row[policy.columns.indexOf('Nhóm')] === group) && plain(row.join(' ')).includes(wanted));
   const pages = Math.max(1, Math.ceil(shown.length / POLICY_PAGE));
   policyPage = Math.min(policyPage, pages - 1); // xóa hết dòng của trang cuối thì lùi về trang trước
   const from = policyPage * POLICY_PAGE;
@@ -343,7 +355,7 @@ function turnPolicyPage(step) {
 function editPolicy(row) {
   openEditor({
     title: row ? `Sửa dòng ${row[0]}` : 'Thêm dòng chính sách',
-    fields: policy.columns.slice(1).map((name, at) => ({ name, label: name, value: row ? row[at + 1] : name === 'Loại' ? $('policyKind').value : '', max: 1000 })),
+    fields: policy.columns.slice(1).map((name, at) => ({ name, label: name, value: row ? row[at + 1] : POLICY_FILTERS[name] ? $(POLICY_FILTERS[name]).value : '', max: 1000 })),
     save: async (values) => {
       usePolicy(await rpc('ongdo.policy.save', { id: row?.[0], values }));
       if (!row) policyPage = Infinity; // dòng mới nằm cuối bảng: mở trang cuối
@@ -361,7 +373,7 @@ async function removePolicy(row) {
   }
 }
 $('addPolicy').onclick = () => editPolicy(null);
-$('policyQuery').oninput = $('policyKind').onchange = () => {
+$('policyQuery').oninput = $('policyKind').onchange = $('policyGroup').onchange = () => {
   policyPage = 0;
   drawPolicy();
 };
