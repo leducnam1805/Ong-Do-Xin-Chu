@@ -229,6 +229,15 @@ Nhạc nền là `public/assets/nhac/nhac-tet.mp3`, bản nhạc Tết không l�
 
 Muốn dùng bài khác thì chép file mp3 đè lên file đó rồi tải lại trang. Chỉ dùng bài mà bạn có quyền phát trên live, vì TikTok có thể tắt tiếng buổi live dùng nhạc có bản quyền.
 
+### Tiếng tim và quà, nhạc nổ hũ
+
+- **Mốc nhỏ:** mỗi người thả đủ 50 tim, hoặc tặng quà tới mốc 1, 10, 20 xu thì có tiếng riêng, mốc càng cao càng to và dài. Một chuỗi quà chỉ có tiếng khi lên mốc mới.
+- **Hai bộ:** A kiểu Tết, B kiểu đại tiệc. Chọn hoặc nghe thử ở trang quản trị, mục **Tiếng tim và quà**; mặc định ngẫu nhiên.
+- **Nổ hũ, từ 100 xu:** mỗi điệu nhảy có một đoạn vinahouse riêng, 140 phách một phút, dồn lên lúc hũ rung và vào nhạc lúc hũ vỡ. Tắt nhảy thì phát tiếng nổ hũ của bộ A hoặc B.
+- Nhạc nền nhỏ lại, riêng lúc nổ hũ thì ngưng hẳn. Tiếng quà nhỏ lại khi có giọng đọc, và theo nút **Hiệu ứng**.
+
+File nằm trong `public/assets/nhac/qua` và `public/assets/nhac/nhay`, dựng bằng `node scripts/build-tieng-qua.mjs` (cần `ffmpeg`). Giai điệu do dự án tự soạn, bản thu có giấy phép CC0, nguồn ở `scripts/nguon-tieng/NGUON.md`. Muốn thay nhạc nhảy thì giữ hũ vỡ ở giây 1,9 và nhịp 140.
+
 ### Câu ghim của chủ phòng
 
 Menu **Câu ghim** giữ sẵn những câu hướng dẫn người xem. Bấm **Chép**, dán vào ô bình luận của phòng live bằng tài khoản đang phát, gửi đi, rồi chạm vào bình luận đó và chọn ghim. Phần mềm không tự đăng, không tự ghim.
@@ -277,7 +286,7 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`).
 - `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
 - `ongdo.pinned`, `ongdo.pinned.save` (`id`, `text`; không có `id` là thêm), `ongdo.pinned.remove` (`id`): câu ghim của chủ phòng.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
@@ -366,6 +375,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── js/calligraphy-layout.js  # Xếp chữ lên tờ giấy
 │   ├── js/calligraphy-stage.js   # Vẽ chữ theo từng nét
 │   ├── js/luck-jar.js            # Hũ lộc cho quà từ 100 xu
+│   ├── js/gift-sounds.js         # Mốc tim, quà và bộ tiếng của từng mốc
 │   ├── js/elder-dance.js         # Ông đồ nhảy khi hũ vỡ, chọn điệu ở trang quản trị
 │   ├── js/archive.js             # Trang quản trị: mọi bình luận, thống kê, chính sách
 │   ├── js/audio.js, particles.js
@@ -375,6 +385,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── scripts/build-latin.mjs       # Dựng nét bút lông cho chữ Latin và ký hiệu
 ├── scripts/build-audiences.mjs   # Đọc file Excel danh sách đối tượng
 ├── scripts/build-nhac-tet.mjs    # Soạn bản nhạc Tết làm nhạc nền
+├── scripts/build-tieng-qua.mjs   # Dựng tiếng tim, quà và nhạc nổ hũ
 └── data/                         # Lịch sử live, trạng thái buổi, bộ đệm giọng đọc
 ```
 

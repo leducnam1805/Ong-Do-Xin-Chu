@@ -5,6 +5,7 @@
 const SHAKE_MS = 1900;
 const TITLE_MS = 3200;
 const GAP_MS = 500;
+const SHOW_MS = 6600; // từ lúc vỡ tới khi nhạc dứt và ông đồ nhảy xong
 const MAX_WAITING = 3;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -16,8 +17,8 @@ const pageVisible = () => new Promise((resolve) => {
 });
 
 export class LuckJar {
-  constructor({ node, giver, particles, audio, onBurst }) {
-    Object.assign(this, { node, giver, particles, audio, onBurst });
+  constructor({ node, giver, particles, audio, onShake, onBurst }) {
+    Object.assign(this, { node, giver, particles, audio, onShake, onBurst });
     this.waiting = [];
     this.running = false;
     this.seen = new Set();
@@ -40,15 +41,17 @@ export class LuckJar {
       await pageVisible();
       this.giver.textContent = this.waiting.shift();
       this.node.className = 'luck-jar shaking';
-      this.audio.playJarShake(SHAKE_MS / 1000);
+      const show = this.onShake(); // nhạc dài từ lúc rung tới hết, nên chọn điệu nhảy từ đây
+      if (!show.playing) this.audio.playJarShake(SHAKE_MS / 1000);
       await wait(SHAKE_MS);
       this.node.className = 'luck-jar burst';
-      this.audio.playJarBurst();
+      if (!show.playing) this.audio.playJarBurst();
       this.particles.spawnLuckBurst();
-      this.onBurst();
+      this.onBurst(show);
       await wait(TITLE_MS);
       this.node.className = 'luck-jar';
-      await wait(GAP_MS);
+      // Hũ kế tiếp đợi hết nhạc và điệu nhảy của hũ này.
+      await wait(Math.max(GAP_MS, SHOW_MS - TITLE_MS));
     }
     this.running = false;
   }

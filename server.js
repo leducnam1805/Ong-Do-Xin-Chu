@@ -236,6 +236,7 @@ const DEFAULT_STATE = {
     viewerVoiceOn: true,        // tên rõ nữ, nam thì người xem tự nói bình luận
     viewerVoicesOff: [],        // giọng không dùng cho người xem
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
+    giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
   },
   tiktok: {

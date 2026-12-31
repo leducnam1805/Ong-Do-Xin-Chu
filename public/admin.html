@@ -122,6 +122,8 @@
     .voice-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; font-size: 14px; }
     .voice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; }
     .voice-row .btn { padding: 7px 14px; }
+    .sound-tests { display: grid; grid-template-columns: auto repeat(5, 1fr); align-items: center; gap: 8px; font-size: 14px; margin-top: 12px; }
+    .sound-tests .btn { padding: 8px 4px; white-space: nowrap; }
     .dance-preview { width: min(100%, 300px); aspect-ratio: 4 / 5; margin: 0 auto; }
     .conn { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); font-size: 14px; font-weight: 600; }
     .conn[data-kind="ok"] { border-color: #5fbf77; color: #a9ecb8; }
@@ -330,6 +332,14 @@
         <div class="dance-preview" id="dancePreview"></div>
         <button class="btn" id="btnDance">Xem thử ở đây</button>
         <p class="note" id="danceNote" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2>Tiếng tim và quà</h2>
+        <p class="note">Mỗi người thả đủ 50 tim, hoặc tặng quà lên tới mốc 1, 10, 20 xu thì có tiếng riêng. Từ 100 xu là nổ hũ: ông đồ nhảy điệu nào phát nhạc điệu đó, tắt nhảy thì phát tiếng Nổ hũ dưới đây.</p>
+        <label class="field">Bộ tiếng <select id="giftSounds"></select></label>
+        <div class="sound-tests" id="soundTests"></div>
+        <p class="note" id="soundNote" role="status"></p>
       </section>
     </div>
         </div>
@@ -956,32 +966,68 @@
   </script>
   <script type="module" src="/js/archive.js"></script>
   <script type="module">
-    import { DANCES, ElderDancer, NO_DANCE, RANDOM_DANCE } from '/js/elder-dance.js';
+    import { DANCES, ElderDancer, NO_DANCE, RANDOM_DANCE, pickDance } from '/js/elder-dance.js';
+    import { BURST_AT, LEVELS, RANDOM_SET, SOUND_SETS, danceSound, levelSound } from '/js/gift-sounds.js';
 
-    // Đổi điệu là lưu ngay, trang live dùng từ lần nổ hũ kế tiếp.
     const select = document.getElementById('jarDance');
     const note = document.getElementById('danceNote');
     const preview = new ElderDancer(document.getElementById('dancePreview'));
-    let saving = false;
+    const saving = new Set();
+    // Nghe thử chỉ phát ở trang này, bấm tiếng khác thì tiếng cũ dừng.
+    const player = new Audio();
+    function listen(url, from = 0) {
+      player.src = `${url}#t=${from}`;
+      player.play().catch(() => {});
+    }
+    function previewDance(setting) {
+      const dance = pickDance(setting, preview.last);
+      preview.dance(dance || NO_DANCE);
+      if (dance) listen(danceSound(dance), BURST_AT);
+      else player.pause();
+    }
+    /** Đổi là lưu ngay, trang live dùng từ lần kế tiếp. */
+    async function save(key, value, status) {
+      saving.add(key);
+      const { error } = await sendRpc('ongdo.updateSettings', { [key]: value }).catch((err) => ({ error: err }));
+      saving.delete(key);
+      status.textContent = error ? `Chưa lưu được: ${error.message}` : 'Đã lưu, dùng từ lần kế tiếp.';
+    }
+    function show(box, key, value, fallback) {
+      if (saving.has(key) || document.activeElement === box) return;
+      box.value = value;
+      if (box.selectedIndex < 0) box.value = fallback;
+    }
     select.append(
       new Option('Ngẫu nhiên, mỗi lần một điệu', RANDOM_DANCE),
       ...DANCES.map(({ id, name }) => new Option(name, id)),
       new Option('Không nhảy', NO_DANCE)
     );
-    function show({ jarDance }) {
-      if (saving || document.activeElement === select) return;
-      select.value = jarDance;
-      if (select.selectedIndex < 0) select.value = RANDOM_DANCE;
-    }
-    window.addEventListener('ongdo:settings', ({ detail }) => show(detail));
-    select.onchange = async () => {
-      preview.dance(select.value);
-      saving = true;
-      const { error } = await sendRpc('ongdo.updateSettings', { jarDance: select.value }).catch((err) => ({ error: err }));
-      saving = false;
-      note.textContent = error ? `Chưa lưu được: ${error.message}` : 'Đã lưu, dùng từ lần nổ hũ kế tiếp.';
+    select.onchange = () => {
+      previewDance(select.value);
+      save('jarDance', select.value, note);
     };
-    document.getElementById('btnDance').onclick = () => preview.dance(select.value === NO_DANCE ? RANDOM_DANCE : select.value);
+    document.getElementById('btnDance').onclick = () => previewDance(select.value === NO_DANCE ? RANDOM_DANCE : select.value);
+
+    const sets = document.getElementById('giftSounds');
+    sets.append(new Option('Ngẫu nhiên, mỗi lần một bộ', RANDOM_SET), ...SOUND_SETS.map(({ id, name }) => new Option(name, id)));
+    sets.onchange = () => save('giftSounds', sets.value, document.getElementById('soundNote'));
+    for (const { id, name } of SOUND_SETS) {
+      const label = document.createElement('span');
+      label.textContent = name.split(',')[0];
+      document.getElementById('soundTests').append(label, ...LEVELS.map((level, index) => {
+        const button = document.createElement('button');
+        button.className = 'btn';
+        button.textContent = level.name;
+        button.setAttribute('aria-label', `Nghe thử ${name}: ${level.name}`);
+        button.onclick = () => listen(levelSound(id, index));
+        return button;
+      }));
+    }
+    window.addEventListener('ongdo:settings', ({ detail }) => {
+      show(select, 'jarDance', detail.jarDance, RANDOM_DANCE);
+      show(sets, 'giftSounds', detail.giftSounds, RANDOM_SET);
+    });
+    refreshStatus(); // lần hỏi đầu tiên có thể xong trước khi phần này kịp nghe
   </script>
 </body>
 </html>

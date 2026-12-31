@@ -26,6 +26,9 @@ class InkAudioEngine {
     this.musicSource = null;
     this.musicLoading = null;
     this.musicDucked = false;
+    this.cue = null; // tiếng tim, quà hay nhạc nổ hũ đang phát
+    this.cueGain = null;
+    this.cueFiles = new Map();
     this.ttsQueue = [];
     this.ttsPlaying = false;
     this.currentAudio = null;
@@ -147,7 +150,7 @@ class InkAudioEngine {
   applyMusicVolume() {
     if (!this.musicGain) return;
     const volume = this.musicDucked ? this.getDuckedVolume() : this.bgBaseVolume;
-    this.musicGain.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.15);
+    this.musicGain.gain.setTargetAtTime(volume * (this.cue?.music ?? 1), this.ctx.currentTime, 0.15);
   }
 
   stopMusic() {
@@ -160,6 +163,7 @@ class InkAudioEngine {
   setBgDucking(ducked) {
     this.musicDucked = ducked;
     this.applyMusicVolume();
+    this.cueGain?.gain.setTargetAtTime(this.cueVolume(), this.ctx.currentTime, 0.12);
   }
 
   // --------------------------------------------------------------------------
@@ -238,6 +242,67 @@ class InkAudioEngine {
       this.playRustle({ duration: 0.5, frequency: 700, q: 0.3, volume: 0.4 });
       for (let i = 0; i < 26; i++) this.playClink(0.12 + 2.4 * (i / 26) ** 1.5, 0.06 * (1 - i / 34));
     } catch (_) {}
+  }
+
+  /** Tiếng tim, quà nhỏ lại khi có giọng đọc, để vẫn nghe rõ lời ông đồ. */
+  cueVolume() {
+    return this.musicDucked ? 0.35 : 1;
+  }
+
+  /** Tải sẵn để quà tới là có tiếng ngay. */
+  loadCues(urls) {
+    const ctx = this.ensureContext();
+    for (const url of urls) {
+      if (this.cueFiles.has(url)) continue;
+      this.cueFiles.set(url, null);
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => this.cueFiles.set(url, buffer))
+        .catch((err) => {
+          this.cueFiles.delete(url);
+          console.warn('[Tiếng quà] Không tải được', url, err);
+        });
+    }
+  }
+
+  /**
+   * Mỗi lúc chỉ một tiếng: mốc thấp hơn thì nhường, bằng hoặc cao hơn thì thay tiếng đang phát.
+   * `music` là phần nhạc nền còn giữ lại trong lúc phát. Trả về false khi file chưa sẵn sàng hoặc đã tắt hiệu ứng.
+   */
+  playCue(url, { level = 0, music = 0.5 } = {}) {
+    const buffer = this.cueFiles.get(url);
+    if (!this.sfxEnabled || !buffer) return false;
+    const ctx = this.ensureContext();
+    if (this.cue && this.cue.level > level) return true;
+    this.stopCue();
+    if (!this.cueGain) {
+      this.cueGain = ctx.createGain();
+      this.cueGain.gain.value = this.cueVolume();
+      this.cueGain.connect(this.sfxGain);
+    }
+    const source = ctx.createBufferSource();
+    const fade = ctx.createGain();
+    source.buffer = buffer;
+    source.connect(fade).connect(this.cueGain);
+    const cue = this.cue = { level, music, source, fade };
+    source.onended = () => {
+      fade.disconnect();
+      if (this.cue !== cue) return;
+      this.cue = null;
+      this.applyMusicVolume();
+    };
+    source.start();
+    this.applyMusicVolume();
+    return true;
+  }
+
+  stopCue() {
+    if (!this.cue) return;
+    const { source, fade } = this.cue;
+    this.cue = null;
+    fade.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    source.stop(this.ctx.currentTime + 0.25);
   }
 
   playThump({ at = 0, from, to, decay, volume }) {
