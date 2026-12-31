@@ -6,7 +6,8 @@ import { TurnQueue, linesOf } from '../public/js/calligraphy-queue.js';
 import liveDesk from '../lib/live-desk.cjs';
 
 const { LiveDesk } = liveDesk;
-const port = 40001 + (process.pid % 20000);
+// Dưới 32768 và khác khoảng của calligraphy-server.test.js, để không trùng cổng.
+const port = 26000 + (process.pid % 6000);
 let dir;
 let server;
 let socket;
