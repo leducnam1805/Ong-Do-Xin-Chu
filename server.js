@@ -24,6 +24,7 @@ const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { GREETER_VOICE, GREETING_LINES, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
 const { INTRO: ROOM_GIFT_INTRO, ROOM_GIFT_MINUTES, RoomGiftClock, speechOf } = require('./lib/room-gift.cjs');
+const { QUIZ_MINUTES, QUIZ_POINTS, Quiz, askOf, answerOf, praiseOf } = require('./lib/quiz.cjs');
 const { createStockVoices } = require('./lib/stock-voices.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -264,6 +265,7 @@ const DEFAULT_STATE = {
     greeterOn: true,            // trợ lý chào người mới vào phòng
     greeterVoice: GREETER_VOICE,
     roomGiftMinutes: 2,         // mấy phút tặng chữ cả phòng một lần, 0 là tắt (lib/room-gift.cjs)
+    quizMinutes: 3,             // mấy phút đố chữ một lần, 0 là tắt (lib/quiz.cjs)
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
     giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
@@ -474,6 +476,7 @@ const desk = new LiveDesk();     // bình luận và câu đã đọc, cho trang
 const announceTurns = new Map(); // loại lời với cả phòng -> lượt kế tiếp, để chữ và thơ đổi luân phiên
 
 function publish(event) {
+  if (event.type === 'calligraphy' || event.type === 'announce') quiz.hurry();
   const entry = pushEventLog(event);
   saveState();
   const result = { event: entry, state: getPublicState() };
@@ -695,6 +698,7 @@ const Rituals = {
 
   updateSettings(params = {}) {
     if ('roomGiftMinutes' in params && !ROOM_GIFT_MINUTES.includes(params.roomGiftMinutes)) throw new Error('Số phút tặng chữ không hợp lệ');
+    if ('quizMinutes' in params && !QUIZ_MINUTES.includes(params.quizMinutes)) throw new Error('Số phút đố chữ không hợp lệ');
     state.settings = {
       ...state.settings,
       ...params
@@ -706,6 +710,7 @@ const Rituals = {
       configureAutoSim(params.autoSim);
     }
     tickRoomGift();
+    tickQuiz();
     saveState();
     broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
@@ -730,6 +735,49 @@ const Rituals = {
 
 const roomGiftClock = new RoomGiftClock({ give: (gift) => Rituals.giveRoom(gift) });
 const tickRoomGift = () => roomGiftClock.tick({ minutes: state.settings.roomGiftMinutes, watched: wss.clients.size > 0 });
+
+const quiz = new Quiz({
+  offer: (puzzle) => {
+    const { id, work, riddle } = puzzle;
+    broadcastNotification('ongdo.quiz', {
+      id, type: 'quiz', user: EVERYONE, tier: 0, work: publicWork(work), riddle,
+      ttsIntro: askOf(puzzle), ttsText: answerOf(puzzle), ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
+    });
+  },
+  ended: ({ id }) => broadcastNotification('ongdo.quizEnd', { id, winner: null }),
+  hurried: (change) => broadcastNotification('ongdo.quizHurry', change)
+});
+
+/** Chỉ đố khi không còn câu nào chờ đọc, và chưa sắp tới giờ tặng chữ cả phòng. */
+function tickQuiz() {
+  const { quizMinutes, roomGiftMinutes } = state.settings;
+  const gift = roomGiftClock.view();
+  const quiet = !desk.waiting.length && (!gift || gift.leftMs >= Math.min(45000, roomGiftMinutes * 30000));
+  quiz.tick({ minutes: quizMinutes, watched: wss.clients.size > 0, quiet });
+}
+
+let quizNoticeAt = 0;
+/** @returns {string} vì sao bình luận này không phải lời xin chữ, hoặc rỗng nếu không phải câu đoán */
+function takeGuess(comment, { user, uniqueId, avatar }) {
+  const guess = quiz.guess(comment, user);
+  if (!guess) return '';
+  const name = sanitizeUserName(user || uniqueId);
+  if (guess.result === 'right') {
+    const scholar = recordScholar(user, uniqueId, avatar, QUIZ_POINTS);
+    const { id, work } = guess.quiz;
+    broadcastNotification('ongdo.quizEnd', {
+      id, winner: { user: scholar.name, avatar: scholar.avatar, points: QUIZ_POINTS, ttsPraise: praiseOf(scholar.name) }
+    });
+    publish({ type: 'quizWon', user: scholar.name, points: QUIZ_POINTS, work: publicWork(work) });
+    return 'quizRight';
+  }
+  // Thẻ dùng chung cho cả phòng và thưa ra, để lúc nhiều người đoán không che màn hình.
+  if (Date.now() - quizNoticeAt >= 3000) {
+    quizNoticeAt = Date.now();
+    broadcastNotification('ongdo.quizGuess', { user: name, avatar: avatar || '', result: guess.result, word: guess.word || '' });
+  }
+  return guess.result === 'late' ? 'quizLate' : 'quizWrong';
+}
 
 /** Trợ lý chào người mới vào: tên hiện ngay trên màn hình, giọng đọc gửi sau khi có. */
 const greeter = new Greeter({
@@ -836,6 +884,11 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   }
   if (blockList.has({ uniqueId, userId })) {
     unread('locked');
+    return null;
+  }
+  const guessed = !blocked && !distress && takeGuess(clean, { user, uniqueId, avatar });
+  if (guessed) {
+    unread(guessed);
     return null;
   }
   const key = userKey(sanitizeUserName(user), uniqueId);
@@ -1567,6 +1620,10 @@ async function handleRpcCall(method, params = {}) {
       return { greeted: welcome(params.user, params.uniqueId) };
     case 'ongdo.announce':
       return Rituals.announce(params);
+    case 'ongdo.quiz.now':
+      return { started: wss.clients.size > 0 && quiz.start(true), screens: wss.clients.size };
+    case 'ongdo.quiz.open':
+      return quiz.open(params.id);
     case 'ongdo.gift':
       return giveForGift({ ...params, live: false });
     case 'ongdo.updateSettings':
@@ -1840,7 +1897,10 @@ const greeterVoices = createStockVoices({
   voiceKey: () => state.settings.greeterVoice,
   prepare: (text) => zeroTts.prepare(text, state.settings.greeterVoice, 1)
 });
-setInterval(tickRoomGift, 1000).unref();
+setInterval(() => {
+  tickRoomGift();
+  tickQuiz();
+}, 1000).unref();
 setInterval(() => {
   greeterVoices.tick();
   stockVoices.tick();

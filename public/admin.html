@@ -277,6 +277,17 @@
           </select>
         </label>
         <p class="note" id="roomGiftNote" role="status">Màn hình live đếm ngược rồi ông đồ tự viết một chữ tặng cả phòng, chen trước người đang chờ chừng 11 giây.</p>
+        <label class="field">Đố chữ
+          <select id="quizMinutes">
+            <option value="0">Tắt</option>
+            <option value="2">Mỗi 2 phút</option>
+            <option value="3">Mỗi 3 phút</option>
+            <option value="5">Mỗi 5 phút</option>
+            <option value="10">Mỗi 10 phút</option>
+          </select>
+        </label>
+        <button class="btn" id="btnQuizNow">Đố ngay một chữ</button>
+        <p class="note" id="quizNote" role="status">Lúc không ai chờ, ông đồ viết chậm một chữ kèm gợi ý, khách có 40 giây để đoán. Ai đúng đầu tiên được xướng tên. Có người xin chữ thì câu đố khép lại sau 10 giây.</p>
         <button class="btn" id="btnNewSession">Bắt đầu buổi mới</button>
         <p style="font-size: 13px; color: var(--muted);">Buổi mới xóa bảng vàng, dây treo chữ và nghiên mực. Lịch sử live đã lưu không bị xóa.</p>
       </section>
@@ -737,6 +748,18 @@
       $('roomGiftNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : 'Đã lưu. Đồng hồ trên màn hình live đếm lại từ đầu.';
     };
 
+    $('quizMinutes').onchange = async () => {
+      const quizMinutes = Number($('quizMinutes').value);
+      const data = await sendRpc('ongdo.updateSettings', { quizMinutes }).catch((err) => ({ error: err }));
+      $('quizNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : quizMinutes ? `Đã lưu. Khoảng ${quizMinutes} phút nữa ông đồ đố, nếu lúc đó không ai chờ.` : 'Đã tắt đố chữ.';
+    };
+    $('btnQuizNow').onclick = async () => {
+      const data = await sendRpc('ongdo.quiz.now').catch((err) => ({ error: err }));
+      $('quizNote').textContent = data.error ? `Chưa đố được: ${data.error.message}`
+        : data.result.started ? 'Đã gửi. Ông đồ đố ngay khi viết xong cho những người đang chờ.'
+        : data.result.screens ? 'Đang có một câu đố rồi.' : 'Chưa mở màn hình live nào.';
+    };
+
     // Trợ lý chào khách: đổi là lưu ngay.
     function renderGreeter({ tts, settings }) {
       $('greeterOn').checked = settings.greeterOn;
@@ -1047,6 +1070,7 @@
       renderViewerVoices(st);
       renderGreeter(st);
       if (document.activeElement !== $('roomGiftMinutes')) $('roomGiftMinutes').value = String(st.settings.roomGiftMinutes);
+      if (document.activeElement !== $('quizMinutes')) $('quizMinutes').value = String(st.settings.quizMinutes);
       window.dispatchEvent(new CustomEvent('ongdo:settings', { detail: st.settings }));
     }
     refreshStatus();
