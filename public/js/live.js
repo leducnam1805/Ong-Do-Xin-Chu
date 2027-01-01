@@ -8,6 +8,7 @@ import { ElderDancer, NO_DANCE, DANCES, pickDance } from './elder-dance.js';
 import { GiftSoundCounter, JAR_LEVEL, LEVELS, SOUND_SETS, danceSound, levelSound, pickSet } from './gift-sounds.js';
 import { LuckJar } from './luck-jar.js';
 import { GreetingSlot } from './greeting-slot.js';
+import { countdownText, hasYellowPetals, sceneOf } from './tet-scene.js';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_PRACTICE_MS = 40000;
@@ -161,6 +162,7 @@ function updateState(state) {
   $('greeter').hidden = !settings.greeterOn;
   roomGift = state.roomGift && { at: performance.now() + state.roomGift.leftMs, hope: state.roomGift.hope };
   renderRoomClock();
+  updateTet(state.tet);
   followGoal = state.followGoal;
   renderFollowGoal();
   if (typeof settings.musicVolume === 'number') setSlider('Music', settings.musicVolume);
@@ -186,6 +188,61 @@ function renderRoomClock() {
 }
 setInterval(renderRoomClock, 250);
 
+// Không khí Tết. Server quyết định hôm nay là ngày nào, trang này vẽ cảnh và đếm giây.
+let tet = null;
+let tetScene = '';
+/** Còn bao lâu tới giao thừa, chỉ tính trong ngày cuối năm. */
+const tetLeftMs = () => (tet?.leftMs === undefined ? Infinity : tet.at - performance.now());
+const inviteNow = () => tet?.invite ?? INVITE;
+
+function updateTet(next) {
+  const invited = $('speechText').textContent === inviteNow();
+  tet = next && { ...next, at: performance.now() + (next.leftMs ?? 0) };
+  if (invited) $('speechText').textContent = inviteNow();
+  const scene = sceneOf(tet);
+  if (scene !== tetScene) {
+    tetScene = scene;
+    $('tetScene').innerHTML = scene;
+    particles.setMai(hasYellowPetals(tet));
+  }
+  renderTet();
+}
+
+function renderTet() {
+  $('tetClock').hidden = !tet;
+  const leftMs = tetLeftMs();
+  if (tet) {
+    const time = countdownText(tet, leftMs);
+    if ($('tetLabel').textContent !== tet.label) $('tetLabel').textContent = tet.label;
+    if ($('tetTime').textContent !== time) $('tetTime').textContent = time;
+  }
+  const last = leftMs > 0 && leftMs <= 10000 ? String(Math.ceil(leftMs / 1000)) : '';
+  if ($('tetLast').textContent === last) return;
+  $('tetLast').textContent = last;
+  $('tetLast').classList.remove('beat');
+  if (!last) return;
+  void $('tetLast').offsetWidth;
+  $('tetLast').classList.add('beat');
+  audio.playDrum(0.8);
+}
+setInterval(renderTet, 200);
+
+/** Đúng giao thừa: pháo hoa nở ngay, không đợi lượt đang viết dở. */
+const NEW_YEAR_FIREWORKS = 60;
+function celebrateNewYear() {
+  courtBow();
+  showBanner('Chúc mừng năm mới', 8000);
+  if (!playLevel(LEVELS.length - 1)) audio.playDrum(1);
+  let left = NEW_YEAR_FIREWORKS;
+  const timer = setInterval(() => {
+    particles.spawnFirework();
+    if (--left <= 0) clearInterval(timer);
+  }, 650);
+}
+// Đêm giao thừa sang mùng 1 thì lâu lâu lại có một chùm.
+setInterval(() => {
+  if (tet?.night && tet.id === 'mung-1') particles.spawnFirework();
+}, 7000);
 // Mục tiêu follow. Đủ rồi thì thanh giữ đầy tới khi viết xong bức tặng, dù server đã đếm sang mốc sau.
 let followGoal = null;
 let followTurn = null; // bức tặng đã đủ follow mà chưa viết xong
@@ -522,7 +579,7 @@ async function runQueue() {
   current = null;
   unsaid = [];
   reportWaiting();
-  $('speechText').textContent = INVITE;
+  $('speechText').textContent = inviteNow();
   greetAloud();
   scheduleIdlePractice();
 }
@@ -636,7 +693,7 @@ fetch('/api/works').then((res) => res.json()).then(({ works }) => {
 function scheduleIdlePractice() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (!library.length || performing) return scheduleIdlePractice();
+    if (!library.length || performing || tetLeftMs() < 60000) return scheduleIdlePractice();
     const work = library[Math.floor(Math.random() * library.length)];
     const blessing = work.blessings[Math.floor(Math.random() * work.blessings.length)];
     const text = `Lão luyện chữ ${work.name}. ${blessing}`;
@@ -755,6 +812,7 @@ function handleEvent(event) {
       break;
     case 'announce':
     case 'thanks':
+      if (event.kind === 'newYear') celebrateNewYear();
       if (event.kind === 'gift') {
         roomGiftTurn = { event, hope: event.hope };
         renderRoomClock();

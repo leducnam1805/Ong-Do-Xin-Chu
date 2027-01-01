@@ -16,6 +16,8 @@
     <div class="stage-wrapper" id="stageWrapper">
       <main class="stage-9x16" id="stage9x16">
         <img src="/assets/ong-do/san-chu.svg" alt="" class="courtyard" />
+        <!-- Cảnh Tết theo ngày (js/tet-scene.js) -->
+        <svg class="tet-scene" id="tetScene" viewBox="0 0 1080 1920" aria-hidden="true"></svg>
 
         <header class="top-bar">
           <div class="pill"><span class="live-dot" id="liveDot"></span><span id="liveStatusText">Xin chữ ông đồ</span></div>
@@ -80,6 +82,9 @@
         <!-- Đếm ngược tới lúc tặng chữ cả phòng -->
         <div class="room-clock" id="roomClock" hidden><span>Tặng chữ cả phòng</span><b id="roomClockTime"></b><span id="roomClockHope"></span></div>
 
+        <!-- Đếm ngược tới Tết; mười giây cuối hiện số lớn giữa sân -->
+        <div class="tet-clock" id="tetClock" hidden><span id="tetLabel"></span><b id="tetTime"></b></div>
+        <div class="tet-last" id="tetLast" aria-hidden="true"></div>
         <!-- Mục tiêu follow: đủ thì ông đồ viết bức bốn chữ tặng cả phòng -->
         <div class="follow-goal" id="followGoal" hidden>
           <span><b id="followCount"></b> follow mới</span>
