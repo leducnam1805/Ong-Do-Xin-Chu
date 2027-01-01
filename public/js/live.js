@@ -639,6 +639,8 @@ function connect() {
       showGift(params);
     } else if (method === 'ongdo.heard') {
       answerRepeat(params);
+    } else if (method === 'ongdo.cheer') {
+      showCard(`heard.${params.id}`, { ...params, ms: 9000 });
     } else if (method === 'ongdo.askBack') {
       showCard(`heard.${params.user}`, { ...params, text: 'Con muốn xin chữ gì? Gõ tên con cũng được.', ms: 7000 });
     } else if (method === 'ongdo.viewerCount') {
