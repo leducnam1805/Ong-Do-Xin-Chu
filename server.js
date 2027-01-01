@@ -21,7 +21,7 @@ const { toCsv } = require('./lib/csv.cjs');
 const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
 const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
-const { GREETER_VOICE, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
+const { GREETER_VOICE, GREETING_LINES, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
 const { createStockVoices } = require('./lib/stock-voices.cjs');
 
@@ -228,6 +228,12 @@ class ZeroTTSManager {
     const result = this.synthesize(text, voice, pace);
     this.askedAt = askedAt;
     return result;
+  }
+
+  /** Câu đã có giọng sẵn, hoặc null. Không bắt máy tạo. */
+  finishedLine(text, voice, pace) {
+    const done = this.finished.get(`${voice.toLowerCase()}::${readPace(pace)}::${text}`);
+    return done && fs.existsSync(path.join(TTS_CACHE_DIR, done.file)) ? done : null;
   }
 
   /** Đang live thì chờ vắng lâu hơn, vì lượt kế tiếp có thể tới bất cứ lúc nào. */
@@ -711,10 +717,15 @@ const greeter = new Greeter({
   }
 });
 
+const NAMED_GREETING_MS = 20000; // khớp QUIET_GAP_MS ở màn hình live, tạo dày hơn cũng không được đọc
+let namedGreetingAt = 0;
+
 /** Lúc đông chỉ dùng câu đã có giọng sẵn, để máy tạo giọng lo cho lời ông đồ. Vắng khách thì mới tạo câu có gọi tên. */
 async function voiceGreeting(names, line) {
   const voice = state.settings.greeterVoice;
-  const namedLine = !desk.waiting.length && zeroTts.idle ? composeNamedLine(names) : '';
+  const quiet = !desk.waiting.length && zeroTts.idle && Date.now() - namedGreetingAt >= NAMED_GREETING_MS;
+  const namedLine = quiet ? composeNamedLine(names) : '';
+  if (namedLine) namedGreetingAt = Date.now();
   const named = namedLine ? await zeroTts.prepare(namedLine, voice, 1) : null;
   const ready = named?.ok ? named : zeroTts.finishedLine(line, voice, 1);
   if (!ready) return;
@@ -1798,7 +1809,17 @@ const stockVoices = createStockVoices({
   voiceKey: () => `${state.settings.ttsVoice || DEFAULT_VOICE}::${currentPace()}`,
   prepare: (...line) => zeroTts.prepare(...line)
 });
-setInterval(() => stockVoices.tick(), 1000).unref();
+// Câu chào có giọng riêng và ít câu, nên làm trước.
+const greeterVoices = createStockVoices({
+  lines: GREETING_LINES,
+  isIdle: () => state.settings.greeterOn && zeroTts.idle,
+  voiceKey: () => state.settings.greeterVoice,
+  prepare: (text) => zeroTts.prepare(text, state.settings.greeterVoice, 1)
+});
+setInterval(() => {
+  greeterVoices.tick();
+  stockVoices.tick();
+}, 1000).unref();
 
 server.listen(PORT, () => {
   console.log(`============================================================`);
