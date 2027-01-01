@@ -32,6 +32,7 @@ export function planTurn(event, freeWaiting = 0) {
 
 /** Các câu sẽ đọc trong một lượt, theo đúng thứ tự đọc. `kind` khớp SPOKEN_KINDS ở server. */
 export function linesOf(event) {
+  if (event.type === 'quiz') return [{ kind: 'quiz', text: event.ttsIntro }, { kind: 'quizAnswer', text: event.ttsText }];
   const personal = event.type === 'calligraphy';
   return [
     { kind: personal ? 'intro' : 'room', text: event.ttsIntro },
@@ -44,8 +45,7 @@ export function linesOf(event) {
 export class TurnQueue {
   constructor({ maxFree = 40 } = {}) {
     this.maxFree = maxFree;
-    this.priority = [];
-    this.free = [];
+    this.clear();
   }
 
   /**
@@ -53,6 +53,10 @@ export class TurnQueue {
    * Lời cảm ơn tim chen trước lượt miễn phí, nhưng bỏ qua khi đông người chờ.
    */
   add(event) {
+    if (event.type === 'quiz') {
+      this.quiz = event; // câu mới thay câu cũ chưa kịp đố
+      return true;
+    }
     if (event.type === 'thanks' && (this.free.length > CROWDED_ABOVE || this.priority.some((item) => item.event.type === 'thanks'))) return false;
     const rank = event.type === 'announce' ? 9 : event.type === 'thanks' ? 0.5 : event.tier || 0;
     if (rank === 0) {
@@ -103,12 +107,20 @@ export class TurnQueue {
   }
 
   next() {
-    return this.priority.shift()?.event ?? this.free.shift() ?? null;
+    return this.priority.shift()?.event ?? this.free.shift() ?? this.takeQuiz();
+  }
+
+  /** Câu đố nhường mọi lượt khác, và không tính là một lượt đang chờ. */
+  takeQuiz() {
+    const { quiz } = this;
+    this.quiz = null;
+    return quiz;
   }
 
   clear() {
     this.priority = [];
     this.free = [];
+    this.quiz = null;
   }
 
   get freeWaiting() { return this.free.length; }

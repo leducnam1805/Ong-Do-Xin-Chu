@@ -26,6 +26,7 @@ const heard = [];
 const askedBack = [];
 const cheered = [];
 const welcomed = [];
+const quizzes = [];
 const states = [];
 
 const rpc = async (method, params = {}) => {
@@ -71,6 +72,7 @@ beforeAll(async () => {
   socket.onmessage = ({ data }) => {
     const { method, params } = JSON.parse(data);
     if (method === 'ongdo.event') events.push(params.event);
+    if (method === 'ongdo.quiz' || method === 'ongdo.quizEnd') quizzes.push(params);
     if (method === 'ongdo.attention') alerts.push(params);
     if (method === 'ongdo.giftReceived') gifts.push(params);
     if (method === 'ongdo.heard') heard.push(params);
@@ -107,6 +109,27 @@ describe('Sân chữ trong một buổi live', () => {
     await waitFor(() => turnsOf('Hà')[0]);
     expect(turnsOf('Lan')).toHaveLength(1);
     expect(turnsOf('Tú')).toHaveLength(0);
+  });
+
+  it('đố chữ: câu đoán không tốn lượt xin chữ, ai đúng đầu tiên thì thắng', async () => {
+    expect((await rpc('ongdo.quiz.now')).result.started).toBe(true);
+    const quiz = await waitFor(() => quizzes.find(({ type }) => type === 'quiz'));
+    expect((await rpc('ongdo.quiz.open', { id: quiz.id })).result.leftMs).toBeGreaterThan(30000);
+    const wrong = quiz.work.name === 'Lộc' ? 'Thọ' : 'Lộc';
+    live('CHAT', 'Đoán Sai', { content: wrong });
+    live('CHAT', 'Đoán Trúng', { content: `chữ ${quiz.work.name} ạ` });
+    live('CHAT', 'Đoán Chậm', { content: quiz.work.name });
+    live('CHAT', 'Đoán Sai', { content: `xin chữ ${wrong}` });
+    const won = await waitFor(() => events.find(({ type }) => type === 'quizWon'));
+    expect(won).toMatchObject({ user: 'Đoán Trúng', points: 30 });
+    expect(quizzes.filter(({ winner }) => winner)).toMatchObject([{ id: quiz.id, winner: { user: 'Đoán Trúng' } }]);
+    expect((await waitFor(() => turnsOf('Đoán Sai')[0])).work.name).toBe(wrong);
+    expect(turnsOf('Đoán Sai')).toHaveLength(1);
+    expect(turnsOf('Đoán Trúng')).toHaveLength(0);
+    expect(turnsOf('Đoán Chậm')).toHaveLength(0);
+    const { comments } = (await rpc('ongdo.desk')).result;
+    expect(comments.find(({ user }) => user === 'Đoán Trúng').status).toContain('đoán đúng đầu tiên');
+    expect((await rpc('ongdo.updateSettings', { quizMinutes: 7 })).error.message).toContain('không hợp lệ');
   });
 
   it('chúc ông đồ thì được cảm ơn rồi tặng chữ, và không mất chữ đã xin trước', async () => {

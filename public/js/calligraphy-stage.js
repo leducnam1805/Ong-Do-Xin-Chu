@@ -49,20 +49,23 @@ export class CalligraphyWriter {
     this.brush = brush;
     this.glyphs = glyphs;
     this.frame = 0;
+    this.finish = () => {}; // viết nốt phần còn lại ngay lập tức
   }
 
   clear() {
     cancelAnimationFrame(this.frame);
+    this.finish = () => {};
     this.brush.classList.remove('writing');
     this.paper.replaceChildren();
   }
 
   /**
    * @param {{han:string, kind?:string, name:string}} work bức chữ cần viết
-   * @param {{duration:number, onStroke?:Function}} options thời lượng cho cả bức
+   * @param {{duration:number, maxStroke?:number, onStroke?:Function}} options thời lượng cho cả bức; maxStroke: một nét
+   *   chạy lâu nhất chừng này, phần dư là nhấc bút chờ
    * @returns {Promise<void>} xong khi nét cuối khô; không bao giờ xong nếu bị clear()
    */
-  write(work, { duration, onStroke }) {
+  write(work, { duration, maxStroke = Infinity, onStroke }) {
     this.clear();
     const { width, height } = this.paper.viewBox.baseVal;
     const ink = work.kind ? LATIN_INK_WIDTH : INK_WIDTH;
@@ -95,7 +98,7 @@ export class CalligraphyWriter {
     steps.forEach((step, i) => {
       const span = (weights[i] / total) * duration;
       step.start = cursor;
-      step.draw = span * 0.74;
+      step.draw = Math.min(span * 0.74, maxStroke);
       cursor += span;
     });
 
@@ -103,6 +106,13 @@ export class CalligraphyWriter {
     const begun = performance.now();
     let current = -1;
     return new Promise((resolve) => {
+      this.finish = () => {
+        cancelAnimationFrame(this.frame);
+        this.finish = () => {};
+        for (const { line } of steps) line.setAttribute('stroke-dashoffset', 0);
+        this.brush.classList.remove('writing');
+        resolve();
+      };
       const tick = (now) => {
         const elapsed = now - begun;
         while (current + 1 < steps.length && elapsed >= steps[current + 1].start) {
@@ -118,8 +128,7 @@ export class CalligraphyWriter {
           this.moveBrush(step, eased, t >= 1);
         }
         if (elapsed >= duration) {
-          this.brush.classList.remove('writing');
-          resolve();
+          this.finish();
           return;
         }
         this.frame = requestAnimationFrame(tick);

@@ -191,6 +191,7 @@ function describe(event) {
     case 'grindInk': return `${event.user} mài mực ${event.count} vòng`;
     case 'beatDrum': return `${event.user} gióng trống`;
     case 'announce': return event.title;
+    case 'quizWon': return `${event.user} đoán đúng chữ ${event.work.name}`;
     case 'thanks': return event.text;
     default: return event.user || '';
   }
@@ -248,7 +249,7 @@ function courtBow() {
 
 function resetEasel(event) {
   writer.clear();
-  easel.classList.remove('named', 'sealed', 'hanging', 'busy');
+  easel.classList.remove('named', 'sealed', 'hanging', 'busy', 'quiz');
   easel.dataset.tier = event?.tier ?? 0;
   easel.dataset.size = event?.work?.kind ? 'code' : { 3: 4 }[event?.work?.size] ?? event?.work?.size ?? 1; // ba chữ viết trên giấy ngang của bức bốn chữ
   const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500], code: [2000, 760] }[easel.dataset.size];
@@ -391,6 +392,77 @@ async function perform(event) {
   resetEasel(null);
 }
 
+// Đố chữ. Server nhận câu đoán và giữ giờ; trang này viết chậm, hiện gợi ý rồi mở đáp án.
+const QUIZ_WRITE_MS = 24000;
+const QUIZ_LETTER_MS = 15000; // còn chừng này thì mở chữ cái đầu
+let quiz = null; // câu đang đố: { id, name, until, end }
+
+function renderQuiz() {
+  $('quizPanel').hidden = !quiz;
+  if (!quiz) return;
+  const seconds = Math.max(0, Math.ceil((quiz.until - performance.now()) / 1000));
+  if ($('quizTime').textContent !== String(seconds)) $('quizTime').textContent = String(seconds);
+  const letters = [...quiz.name];
+  const mask = letters.map((letter, at) => (at === 0 && seconds * 1000 <= QUIZ_LETTER_MS ? letter : '_')).join('\u2002');
+  if ($('workName').textContent !== mask) $('workName').textContent = mask;
+}
+setInterval(renderQuiz, 250);
+
+async function performQuiz(event) {
+  const { result: opened } = await callRpc('ongdo.quiz.open', { id: event.id });
+  if (!opened) return; // để lâu quá, server đã bỏ câu này
+  const askReady = prepareVoice(event, event.ttsIntro);
+  const answerReady = Promise.resolve(askReady).then(() => prepareVoice(event, event.ttsText));
+  resetEasel(event);
+  const ended = new Promise((end) => {
+    quiz = { id: event.id, name: event.work.name, until: performance.now() + opened.leftMs, end };
+  });
+  $('workExample').textContent = '';
+  $('workUser').textContent = event.riddle;
+  renderQuiz();
+  easel.classList.add('busy', 'quiz');
+  showBanner('Đố chữ: đây là chữ gì?');
+  $('speechText').textContent = `${event.riddle} Là chữ gì nào? Gõ đáp án vào bình luận.`;
+  $('master').classList.add('writing');
+  const asked = speak(event, 'quiz', event.ttsIntro, askReady, 0);
+  writer.write(event.work, { duration: QUIZ_WRITE_MS, maxStroke: 1100, onStroke: (ms) => audio.playBrushStroke(ms / 1000) })
+    .then(() => $('master').classList.remove('writing'));
+
+  // Mất kết nối thì không ai báo hết giờ, nên tự khép lại.
+  const winner = await Promise.race([ended, wait(opened.leftMs + 4000)]);
+  quiz = null;
+  renderQuiz();
+  writer.finish();
+  const praiseReady = winner && answerReady.then(() => prepareVoice(event, winner.ttsPraise));
+  $('workName').textContent = event.work.name;
+  $('workUser').textContent = winner ? `${winner.user} đoán đúng đầu tiên` : 'Lần này chưa ai đoán trúng';
+  easel.classList.add('named', 'sealed');
+  audio.playStamp();
+  $('speechText').textContent = `${event.ttsText}${winner ? ` ${winner.ttsPraise}` : ' Lần này chưa ai đoán trúng, lát nữa lão đố chữ khác.'}`;
+  if (winner) {
+    showBanner(`${winner.user} đoán đúng rồi!`, 3500);
+    particles.spawnFloatingText(`+${winner.points} điểm bút`, 540, 1330, '#ffe3a1');
+    particles.spawnPetalRain();
+    audio.playDrum(0.8);
+  }
+  const shown = wait(winner ? 7000 : 5000);
+  await asked;
+  await speak(event, 'quizAnswer', event.ttsText, answerReady, 2500);
+  if (winner) await speak({ ...event, user: winner.user }, 'quizPraise', winner.ttsPraise, praiseReady, 2500);
+  await shown;
+  easel.classList.add('hanging');
+  await wait(1000);
+  if (winner) hangWork({ work: event.work, user: winner.user, tier: 0 });
+  resetEasel(null);
+}
+
+/** Đoán sai, hoặc đúng mà chậm. Chữ gõ trơn lúc này không tính là lời xin, nên chỉ luôn cách xin. */
+function answerGuess({ user, avatar, result, word }) {
+  const text = result === 'late' ? 'Đúng rồi, mà chậm hơn một chút. Lát nữa lão đố tiếp.'
+    : `Chưa phải chữ này. Muốn xin chữ đó thì gõ: xin chữ ${word}`;
+  showCard('quiz', { user, avatar, text, ms: 5000 });
+}
+
 async function runQueue() {
   if (performing) return;
   performing = true;
@@ -402,11 +474,12 @@ async function runQueue() {
     reportWaiting();
     if (event.type === 'calligraphy' && !event.practice) callRpc('ongdo.turnStarted', { id: event.id });
     try {
-      await perform(event);
+      await (event.type === 'quiz' ? performQuiz(event) : perform(event));
     } catch (err) {
       console.error('[Sân chữ] Lỗi khi diễn một lượt:', err);
       $('visitor').className = 'visitor';
       $('master').className = 'master';
+      quiz = null;
       resetEasel(null);
     }
     if (event === roomGiftTurn?.event) roomGiftTurn = null;
@@ -717,6 +790,14 @@ function connect() {
     } else if (method === 'ongdo.greeting') {
       greetingSlot.hold(params);
       if (!performing) greetAloud();
+    } else if (method === 'ongdo.quiz') {
+      enqueueRoom(params);
+    } else if (method === 'ongdo.quizHurry') {
+      if (quiz?.id === params.id) quiz.until = performance.now() + params.leftMs;
+    } else if (method === 'ongdo.quizEnd') {
+      if (quiz?.id === params.id) quiz.end(params.winner);
+    } else if (method === 'ongdo.quizGuess') {
+      answerGuess(params);
     } else if (method === 'ongdo.askBack') {
       showCard(`heard.${params.user}`, { ...params, text: 'Con muốn xin chữ gì? Gõ tên con cũng được.', ms: 7000 });
     } else if (method === 'ongdo.viewerCount') {
