@@ -40,6 +40,31 @@ afterEach(() => {
 });
 
 describe('Live history', () => {
+  it('nhận ra người đã được chữ ở buổi trước, không tính buổi này hay phòng vừa mở lại', () => {
+    let now = 1798379000000;
+    history.now = () => now;
+    const give = (roomId, uniqueId, work) => {
+      history.sessionId = history.openSession(roomId, 'chua_online');
+      return history.recordCalligraphy({ uniqueId, work, tier: 0, coins: 0 });
+    };
+    const first = give('buổi 1', 'lan', 'An');
+    give('buổi 1', 'ha', 'Phúc');
+    expect(history.lastVisit('lan')).toBeNull();
+    now += 30 * 60000;
+    history.sessionId = history.openSession('mở lại', 'chua_online');
+    expect(history.lastVisit('lan')).toBeNull();
+    now += 86400000;
+    history.sessionId = history.openSession('buổi 2', 'chua_online');
+    expect(history.lastVisit('lan')).toEqual({ work: 'An' }); // buổi cũ chưa ghi giờ viết
+    expect(history.lastVisit('ai đó')).toBeNull();
+    expect(history.lastVisit('')).toBeNull();
+    history.markStarted(first);
+    history.markWritten(first);
+    expect(history.lastVisit('ha')).toEqual({ work: '' }); // chờ mà chưa được viết
+    give('buổi 2', 'lan', 'Lộc');
+    expect(history.lastVisit('lan')).toEqual({ work: 'An' });
+  });
+
   it('stores comments with their author and TikTok timestamp', () => {
     connect().emit('chat', message('1', { content: 'Cầu bình an 🙏' }));
     expect(rows('SELECT * FROM events')).toMatchObject([{

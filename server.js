@@ -22,6 +22,7 @@ const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/co
 const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { GREETER_VOICE, GREETING_LINES, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
+const { DOOR_LINES, TURN_LINES, TURN_THANKS, composeDoorCard, composeDoorName } = require('./lib/regulars.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
 const { INTRO: ROOM_GIFT_INTRO, ROOM_GIFT_MINUTES, RoomGiftClock, speechOf } = require('./lib/room-gift.cjs');
 const { QUIZ_MINUTES, QUIZ_POINTS, Quiz, askOf, answerOf, praiseOf } = require('./lib/quiz.cjs');
@@ -264,6 +265,7 @@ const DEFAULT_STATE = {
     viewerVoicesOff: [],        // giọng không dùng cho người xem
     greeterOn: true,            // trợ lý chào người mới vào phòng
     greeterVoice: GREETER_VOICE,
+    regularsOn: true,           // ông đồ nhận ra người đã được chữ ở buổi trước (lib/regulars.cjs)
     roomGiftMinutes: 2,         // mấy phút tặng chữ cả phòng một lần, 0 là tắt (lib/room-gift.cjs)
     quizMinutes: 3,             // mấy phút đố chữ một lần, 0 là tắt (lib/quiz.cjs)
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
@@ -567,6 +569,11 @@ const Rituals = {
     const askVoice = viewerVoice(scholar);
     const ask = askVoice ? composeAsk(comment, { wish, work }) : '';
 
+    const returning = replaces ? replaces.returning : !wish?.distress && meetAtTurn(params.uniqueId);
+    const thanked = wish?.greets && !params.remembered;
+    const reply = thanked ? (returning ? TURN_THANKS : replyToGreeting())
+      : returning ? TURN_LINES[Math.floor(Math.random() * TURN_LINES.length)] : '';
+
     const composeIntro = () => {
       const reading = ask ? '' : composeReading(scholar.name, comment, { wish, work });
       if (!coins) return reading;
@@ -602,7 +609,8 @@ const Rituals = {
       // Viết xong thì ông đồ đọc lời tặng.
       ttsIntro: composeIntro(),
       ttsAsk: ask,
-      ttsReply: wish?.greets && !params.remembered ? replyToGreeting() : '', // đáp ngay sau lời chúc
+      ttsReply: reply, // đáp ngay sau lời người xem
+      returning,
       ttsAskVoice: ask ? askVoice : '',
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
@@ -624,7 +632,7 @@ const Rituals = {
     if (params.free) {
       const key = userKey(sanitizeUserName(params.user), params.uniqueId);
       freeTurns.delete(key);
-      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, started: false });
+      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, returning, started: false });
       trimMap(freeTurns, 5000);
     }
     if (entry) {
@@ -724,6 +732,8 @@ const Rituals = {
     askedBack.clear();
     lastWishes.clear();
     greeter.clear();
+    metAtDoor.clear();
+    metAtTurn.clear();
     lastCommunalWorkAt = 0;
     resetLikeThanks();
     likeThanksAt = 0;
@@ -784,25 +794,60 @@ const greeter = new Greeter({
   greet: ({ names, total, line }) => {
     if (!state.settings.greeterOn) return;
     broadcastNotification('ongdo.welcome', { text: composeWelcome(names, total) });
-    voiceGreeting(names, line).catch((err) => console.warn('[Trợ lý chào]', err.message));
+    voiceGreeting({ line, namedLine: composeNamedLine(names), voice: state.settings.greeterVoice, pace: 1 }).catch(logGreetingError);
   }
 });
 
 const NAMED_GREETING_MS = 20000; // khớp QUIET_GAP_MS ở màn hình live, tạo dày hơn cũng không được đọc
 let namedGreetingAt = 0;
 
+const logGreetingError = (err) => console.warn('[Lời chào]', err.message);
+
 /** Lúc đông chỉ dùng câu đã có giọng sẵn, để máy tạo giọng lo cho lời ông đồ. Vắng khách thì mới tạo câu có gọi tên. */
-async function voiceGreeting(names, line) {
-  const voice = state.settings.greeterVoice;
+async function voiceGreeting({ line, namedLine, voice, pace, regular = false }) {
   const quiet = !desk.waiting.length && zeroTts.idle && Date.now() - namedGreetingAt >= NAMED_GREETING_MS;
-  const namedLine = quiet ? composeNamedLine(names) : '';
-  if (namedLine) namedGreetingAt = Date.now();
-  const named = namedLine ? await zeroTts.prepare(namedLine, voice, 1) : null;
-  const ready = named?.ok ? named : zeroTts.finishedLine(line, voice, 1);
+  const callName = quiet && Boolean(namedLine);
+  if (callName) namedGreetingAt = Date.now();
+  const named = callName ? await zeroTts.prepare(namedLine, voice, pace) : null;
+  const ready = named?.ok ? named : zeroTts.finishedLine(line, voice, pace);
   if (!ready) return;
   broadcastNotification('ongdo.greeting', {
-    id: `chao_${Date.now()}`, text: named?.ok ? namedLine : line, url: ready.url, voice, named: Boolean(named?.ok)
+    id: `chao_${Date.now()}`, text: named?.ok ? namedLine : line, url: ready.url, voice, named: Boolean(named?.ok), regular
   });
+}
+
+// Khách quen đã được chào trong buổi này: lúc vào phòng, và lúc tới lượt viết chữ.
+const metAtDoor = new Set();
+const metAtTurn = new Set();
+let doorTurn = 0;
+
+const lastVisitOf = (uniqueId) => (state.settings.regularsOn && !isHost(uniqueId) ? liveHistory.lastVisit(uniqueId) : null);
+
+/** @returns {boolean} true khi lượt này là lượt đầu trong buổi của một khách quen */
+function meetAtTurn(uniqueId) {
+  if (metAtTurn.has(uniqueId) || !lastVisitOf(uniqueId)) return false;
+  metAtTurn.add(uniqueId);
+  return true;
+}
+
+/** Ông đồ chào khách quen vừa vào phòng, mỗi buổi một lần. @returns {boolean} false khi không phải khách quen */
+function meetAtDoor({ user, uniqueId, avatar }) {
+  const visit = lastVisitOf(uniqueId);
+  if (!visit) return false;
+  if (metAtDoor.has(uniqueId) || metAtTurn.has(uniqueId)) return true;
+  metAtDoor.add(uniqueId);
+  greetRegular({ user, uniqueId, avatar, work: visit.work });
+  return true;
+}
+
+function greetRegular({ user, uniqueId, avatar, work }) {
+  const name = sanitizeUserName(user || uniqueId);
+  const nameless = name === NAMELESS || hasContact(user);
+  broadcastNotification('ongdo.regular', { user: nameless ? NAMELESS : name, avatar: avatar || '', text: composeDoorCard(work) });
+  voiceGreeting({
+    line: DOOR_LINES[doorTurn++ % DOOR_LINES.length], namedLine: nameless ? '' : composeDoorName(name),
+    voice: state.settings.ttsVoice || DEFAULT_VOICE, pace: currentPace(), regular: true
+  }).catch(logGreetingError);
 }
 
 /** @returns {boolean} false khi đang tắt, là chủ phòng, hoặc người này vừa được chào */
@@ -902,6 +947,8 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   }
   if (hand) answerRaisedHand(key, { user, uniqueId, avatar }, now);
   if (!wish) {
+    // TikTok không báo mọi người vào phòng, nên khách quen chỉ trò chuyện cũng được chào.
+    if (live && !distress && !blocked && !hand) meetAtDoor({ user, uniqueId, avatar });
     unread(distress ? 'distress' : blocked ? 'blocked' : hand ? 'hand' : soundsLikeAsking(clean) ? 'missed' : 'chat');
     return null;
   }
@@ -999,6 +1046,7 @@ function returnTurn(id, reason = 'full') {
     scholar.works = scholar.works.filter((work) => work !== turn.work.id);
     scholar.points -= turn.points;
     state.totalPoints -= turn.points;
+    if (turn.returning) metAtTurn.delete(scholar.uniqueId); // chưa kịp chào
   }
   if (turn.historyId) liveHistory.removeCalligraphy(turn.historyId, reason);
   historyRows.delete(id);
@@ -1438,7 +1486,7 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     recordScholar(user, uniqueId, avatar, 1);
     broadcastStateSoon();
     // Tin TikTok phát lại trong lúc nối là người vào từ trước, không chào.
-    if (state.tiktok.connected) welcome(user, uniqueId);
+    if (state.tiktok.connected && !meetAtDoor({ user, uniqueId, avatar })) welcome(user, uniqueId);
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
@@ -1618,6 +1666,9 @@ async function handleRpcCall(method, params = {}) {
       return Rituals.beatDrum(params);
     case 'ongdo.join':
       return { greeted: welcome(params.user, params.uniqueId) };
+    case 'ongdo.regular.test':
+      greetRegular({ user: params.user, work: 'An' });
+      return { screens: wss.clients.size };
     case 'ongdo.announce':
       return Rituals.announce(params);
     case 'ongdo.quiz.now':
