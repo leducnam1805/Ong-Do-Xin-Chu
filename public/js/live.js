@@ -533,7 +533,7 @@ function enqueue(event) {
     return;
   }
   // Tới lượt ngay thì khỏi báo. Người tặng quà đã có thẻ quà.
-  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
+  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.returning ? 'Lão cảm ơn con đã quay lại, tặng' : event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
   renderQueue();
   runQueue();
 }
@@ -616,7 +616,7 @@ function showWelcome({ text }) {
 function greetAloud() {
   const line = audio.ttsEnabled && greetingSlot.take({ busy: performing });
   if (!line) return;
-  const spoken = { id: line.id, kind: 'greet', user: '', text: line.text, voice: line.voice };
+  const spoken = { id: line.id, kind: line.regular ? 'regular' : 'greet', user: '', text: line.text, voice: line.voice };
   audio.enqueueTts(line.url, {
     id: line.id,
     onStart: () => callRpc('ongdo.speaking', spoken),
@@ -821,6 +821,9 @@ function connect() {
       showCard(`heard.${params.id}`, { ...params, ms: 9000 });
     } else if (method === 'ongdo.welcome') {
       showWelcome(params);
+    } else if (method === 'ongdo.regular') {
+      // Một thẻ dùng chung, để nhiều khách quen vào một lúc không che màn hình.
+      showCard('heard.regular', { ...params, note: 'Khách quen', ms: 8000 });
     } else if (method === 'ongdo.greeting') {
       greetingSlot.hold(params);
       if (!performing) greetAloud();
