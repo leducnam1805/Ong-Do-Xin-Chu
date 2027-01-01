@@ -88,7 +88,7 @@ describe('bình luận đi đâu', () => {
     const { rows } = await archive.browse({ outcome: 'excluded' });
     expect(rows.map(({ comment, reason }) => [comment, reason])).toEqual([
       ['xin Phúc', 'Người trực đã xóa khỏi danh sách'], ['[nhãn dán]', 'Chỉ gửi nhãn dán'], ['bậy', 'Bị bộ lọc chặn'],
-      ['chào ông', 'Trò chuyện, không phải lời xin chữ'], ['xin Lộc', 'Gõ lại điều đã xin, mỗi người một lượt trong 10 phút']
+      ['chào ông', 'Trò chuyện, không phải lời xin chữ'], ['xin Lộc', 'Gõ lại điều vừa xin: chữ đó đang chờ viết hoặc đã viết rồi']
     ]);
     expect(await texts(archive, { outcome: 'again' })).toEqual(['xin Lộc']);
     expect(await texts(archive, { outcome: 'deleted' })).toEqual(['xin Phúc']);

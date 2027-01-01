@@ -10,14 +10,16 @@ const { LiveHistory, eventTime } = require('./lib/live-history.cjs');
 const { isBareWorry, pickCheer } = require('./lib/exam-talk.cjs');
 const { WORKS, GROUP_LABELS, BY_ID, readWish, isRaisingHand, isInDistress, soundsLikeAsking, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
 const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs');
+const { normalizeWords } = require('./lib/comment-text.cjs');
 const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks, LIKE_THANKS } = require('./lib/thanks.cjs');
-const { CommentArchive, EXCLUDED, INTENTS } = require('./lib/comment-archive.cjs');
+const { CommentArchive, EXCLUDED, INTENTS, intentOf } = require('./lib/comment-archive.cjs');
 const { PolicyFile } = require('./lib/policy-file.cjs');
 const { listKeepsakes } = require('./lib/keepsakes.cjs');
 const { PinnedLines } = require('./lib/pinned-lines.cjs');
+const { TaughtLines, isRequest, keyOf } = require('./lib/taught-lines.cjs');
 const { toCsv } = require('./lib/csv.cjs');
 const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
 const { LiveDesk } = require('./lib/live-desk.cjs');
@@ -51,6 +53,8 @@ trimCache(TTS_CACHE_DIR, TTS_CACHE_MB * 1024 * 1024);
 // 1. NHỊP CỦA BUỔI CHO CHỮ
 // ============================================================================
 const FREE_TURN_MS = 10 * 60 * 1000;      // mỗi người một lượt miễn phí trong 10 phút
+const FEW_WAITING = 2;                     // còn ít người chờ thế này thì người đã có chữ được xin thêm chữ khác
+const REPEAT_MS = 2 * 60 * 1000;          // không còn ai chờ thì sau chừng này được xin lại đúng chữ cũ
 const INK_GOAL = 1000;                    // số tim để đầy một nghiên mực
 const COMMUNAL_WORK_MS = 10 * 60 * 1000;  // bức chữ tặng cả phòng cách nhau ít nhất 10 phút
 const GIFT_IDLE_MS = 5000;                // chuỗi quà ngưng 5 giây thì coi là xong
@@ -934,7 +938,12 @@ function lockViewer({ user, uniqueId, userId, comment, reason, at }) {
 
 function parseViewerComment(commentText, user, uniqueId, avatar, { live = false, userId = '', at } = {}) {
   const raw = String(commentText || '').trim();
-  const { blocked, clean, distress, moderation, wish, hand, shown: comment } = understandComment(raw);
+  const understood = understandComment(raw);
+  const { blocked, clean, distress, moderation } = understood;
+  const lesson = blocked || distress ? null : taught.find(raw);
+  const wish = wishAsTaught(lesson, understood);
+  const comment = wish ? presentWish(raw, wish) : '';
+  const hand = understood.hand && !wish;
   const entry = raw ? desk.addComment({
     user: sanitizeCommentName(user, uniqueId), uniqueId, userId, avatar, comment: raw.slice(0, 300), live, eventId: live ? liveHistory.lastCommentId : null
   }) : null;
@@ -969,6 +978,19 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   }
   const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
+  // Người trực đã dặn đọc câu này, mà không phải lời xin chữ: chỉ đọc lên.
+  if (live && !wish && lesson?.speak) {
+    const said = `${key}|${keyOf(raw)}`;
+    if (now - (readAloudAt.get(said) || 0) < FREE_TURN_MS) {
+      unread('again');
+      return null;
+    }
+    readAloudAt.delete(said);
+    readAloudAt.set(said, now);
+    trimMap(readAloudAt, 2000);
+    readAloud({ user, uniqueId, avatar, comment: raw, eventId: liveHistory.lastCommentId, entry }).catch((err) => console.warn('[Đọc bình luận]', err.message));
+    return null;
+  }
   // Vừa nói chuyện thi xong mà than "lo quá ông ơi" thì vẫn là lo thi.
   const turnBefore = freeTurns.get(key);
   if (!wish && !blocked && !distress && turnBefore && now - turnBefore.at < FREE_TURN_MS && (turnBefore.cheeredAt || turnBefore.wish?.group === 'exam') && isBareWorry(clean)) {
@@ -984,12 +1006,14 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
     return null;
   }
 
-  if (now - (commentCooldownMap.get(key) || 0) < 3500) {
+  // Gõ "xin chữ" rồi gõ tiếp "An" ngay là nói thêm, chỉ gõ lại y câu cũ mới là dồn dập.
+  const before = commentCooldownMap.get(key);
+  if (before && now - before.at < (before.raw === raw ? 3500 : 800)) {
     unread('fast');
     return null;
   }
   commentCooldownMap.delete(key);
-  commentCooldownMap.set(key, now);
+  commentCooldownMap.set(key, { at: now, raw });
   trimMap(commentCooldownMap, 600);
 
   // Lời chúc ông đồ, hay chuyện thi cử kể thêm, không thay chữ mà họ đã xin trước đó.
@@ -1016,9 +1040,64 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
     Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, entry, replaces: turn });
     return null;
   }
-  unread(wantsAnother(turn, wish) ? 'another' : 'again');
+  // Chữ trước đã viết: ít người chờ, hoặc người trực đã dặn đọc câu này, thì viết luôn chữ họ xin thêm.
+  const another = wantsAnother(turn, wish);
+  if (turn.started && (another ? lesson?.speak || countWaiting() <= FEW_WAITING : now - turn.at >= REPEAT_MS && countWaiting() === 0)) {
+    return Rituals.requestCalligraphy({ user, uniqueId, avatar, comment, wish, live, free: true, entry });
+  }
+  unread(another ? 'another' : 'again');
   remindOfTurn(turn, { user, uniqueId, avatar }, now, wish.greets);
   return null;
+}
+
+/** Số lượt miễn phí chưa viết. */
+function countWaiting(now = Date.now()) {
+  let waiting = 0;
+  for (const turn of freeTurns.values()) if (!turn.started && now - turn.at < FREE_TURN_MS) waiting += 1;
+  return waiting;
+}
+
+/** Lời xin theo ý người trực đã dạy. null: live đã hiểu đúng như vậy rồi, hoặc câu này không phải lời xin. */
+function taughtWish({ intent, want }, own) {
+  if (!isRequest(intent)) return null;
+  const sameWord = intent !== 'word' || !want || normalizeWords(own.wish?.work?.name) === normalizeWords(want);
+  if (own.wish && intentOf(own) === intent && sameWord) return null;
+  if (intent === 'word') return want ? understandComment(`xin chữ ${want}`).wish ?? null : null;
+  if (intent === 'greet') return { kind: 'wish', group: 'peace', work: null, greets: true };
+  if (intent === 'ask') return readWish('xin chữ');
+  return intent === 'code' ? readWish('xin chữ lập trình') : { kind: 'wish', group: intent, work: null };
+}
+
+/** Lời xin của một câu, sau khi xét điều người trực đã dạy. null: không phải lời xin. */
+function wishAsTaught(lesson, own) {
+  if (!lesson) return own.wish;
+  if (lesson.speak && !isRequest(lesson.intent)) return null; // dặn chỉ đọc lên
+  return taughtWish(lesson, own) ?? own.wish;
+}
+
+const readAloudAt = new Map();     // người và câu -> lúc đọc, để một người gõ đi gõ lại thì chỉ đọc một lần
+const readAloudEvents = new Map(); // mã câu đang phát -> bình luận được đọc
+
+/** Đọc một bình luận lên live mà không viết chữ: bằng giọng người xem, hoặc ông đồ đọc hộ. */
+async function readAloud({ user, uniqueId, avatar, comment: raw, eventId, entry = null }) {
+  const mark = (reading) => {
+    if (entry) desk.mark(entry, reading);
+    liveHistory.markReading(eventId, reading);
+  };
+  const scholar = recordScholar(user, uniqueId, avatar, 0);
+  const comment = hasContact(raw) ? '' : sanitizeWishText(raw);
+  const voice = viewerVoice(scholar);
+  const ask = voice ? composeAsk(comment) : '';
+  const text = ask || composeReading(scholar.name, comment);
+  if (!text) throw new Error('Câu này không có gì để đọc lên');
+  mark('waiting');
+  const id = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  readAloudEvents.set(id, mark);
+  trimMap(readAloudEvents, 500);
+  const spoken = await sayOnLive({ id, text, voice: ask ? voice : state.settings.ttsVoice || DEFAULT_VOICE, pace: ask ? 1 : undefined, viewer: { user, avatar }, said: comment });
+  if (spoken.ok) return;
+  mark('error');
+  throw new Error(spoken.error || 'Không tạo được giọng');
 }
 
 /** Không thêm lượt, nhưng báo cho người xem biết ông đồ đã nghe. Màn hình live biết còn mấy người trước họ. */
@@ -1091,6 +1170,7 @@ function returnTurn(id, reason = 'full') {
 function recordSpoken({ id, kind, user, text, result, ago, voice }) {
   if (!id || !text || !SPOKEN_KINDS[kind] || !SPOKEN_RESULTS[result]) return false;
   desk.addSpoken({ id: String(id), kind, user: String(user || '').slice(0, 80), text: String(text).slice(0, 600), result, voice: String(voice || '').slice(0, 40) });
+  readAloudEvents.get(String(id))?.(result);
   liveHistory.recordSpoken({
     turnId: String(id), kind, user: String(user || '').slice(0, 80), text: String(text).slice(0, 600), result,
     ago: Math.min(120000, Math.max(0, Number(ago) || 0)), calligraphyId: historyRows.get(id)
@@ -1128,16 +1208,76 @@ function markTurnWritten(id) {
 const sanitizeCommentName = (user, uniqueId) => String(user || uniqueId || 'Không tên').slice(0, 60);
 
 /** Tạo giọng rồi phát trên màn hình live. Lời đáp riêng một người thì hiện thêm thẻ có tên họ. */
-async function sayOnLive({ text, voice, pace, viewer = null }) {
+async function sayOnLive({ id = `tay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, voice, pace, viewer = null, said = '' }) {
   const spoken = await zeroTts.synthesize(text, voice, pace);
   if (spoken.ok) {
     broadcastNotification('tts.play', {
-      id: `tay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, voice: spoken.voice, url: spoken.url,
+      id, text, voice: spoken.voice, url: spoken.url, said,
       ...(viewer && { user: sanitizeUserName(viewer.user), avatar: viewer.avatar })
     });
   }
   return spoken;
 }
+
+/** Người trực đánh giá một bình luận bị loại là đúng: nhớ cho các buổi sau, và đọc ngay nếu câu đó thuộc buổi đang live. */
+const Lessons = {
+  relearn() {
+    taught.load(liveHistory.taughtRows());
+  },
+
+  save(params) {
+    const saved = archive.save(params);
+    this.relearn();
+    return saved;
+  },
+
+  setDeleted(key, deleted) {
+    const done = liveHistory.setReviewDeleted(key, deleted);
+    this.relearn();
+    return done;
+  },
+
+  /** @returns {{now:boolean, reason:string, intent:string, want:string}} now: đã đưa vào live; không thì reason nói vì sao */
+  approve({ key }) {
+    const item = liveHistory.commentByKey(key);
+    const plan = archive.planOf(item);
+    if (!plan) throw new Error('Câu này không đọc lên live được: bị bộ lọc chặn, cần quan tâm, có số điện thoại hoặc link, hay không có chữ nào');
+    liveHistory.setReviewSpeak(key, { speak: true, ...plan });
+    this.relearn();
+    return { ...plan, ...this.speakNow(item) };
+  },
+
+  forget({ key }) {
+    const { intent = '', want = '' } = liveHistory.commentByKey(key);
+    liveHistory.setReviewSpeak(key, { speak: false, intent: intent ?? '', want: want ?? '' });
+    this.relearn();
+    return { key };
+  },
+
+  speakNow(item) {
+    const later = (reason) => ({ now: false, reason });
+    const { id: eventId, nickname: user, uniqueId, userId, comment: raw } = item;
+    if (!item.session || item.session !== liveHistory.sessionId) return later('câu này không thuộc buổi đang live');
+    if (!wss.clients.size) return later('chưa mở màn hình live');
+    if (blockList.has({ uniqueId, userId })) return later('nick này đang bị khóa');
+    if (['read', 'waiting'].includes(item.reading)) return later('câu này đã đọc hoặc đang chờ đọc');
+    const entry = desk.findEvent(eventId) ?? { eventId, user, uniqueId, userId, comment: raw, live: true };
+    const avatar = entry.avatar || '';
+    const own = understandComment(raw);
+    const wish = wishAsTaught(taught.find(raw), own);
+    const turn = freeTurns.get(userKey(sanitizeUserName(user), uniqueId));
+    const waiting = turn && !turn.started;
+    // Đang chờ đúng chữ đó rồi thì không thêm lượt, chỉ đọc câu này lên.
+    if (wish && !(waiting && !wantsAnother(turn, wish))) {
+      Rituals.requestCalligraphy({
+        user, uniqueId, avatar, comment: presentWish(raw, wish), wish, live: true, free: true, entry, byHand: true, replaces: waiting ? turn : null
+      });
+    } else {
+      readAloud({ user, uniqueId, avatar, comment: raw, eventId, entry }).catch((err) => console.warn('[Đọc bình luận]', err.message));
+    }
+    return { now: true, reason: '' };
+  }
+};
 
 /** Những việc người trực làm được với một bình luận hay một câu đọc, từ trang quản trị. */
 const Desk = {
@@ -1295,6 +1435,7 @@ const commentFiles = new CommentFiles(COMMENT_DIR, understandComment, { isLocked
 const liveHistory = new LiveHistory(HISTORY_FILE, { onComment: () => commentFiles.schedule(), onReading: (sessionId) => commentFiles.scheduleReadings(sessionId) });
 commentFiles.start(liveHistory);
 const archive = new CommentArchive(liveHistory, understandComment);
+const taught = new TaughtLines(liveHistory.taughtRows());
 
 async function resolveTikTokUsername(rawInput) {
   let input = String(rawInput || '').trim();
@@ -1746,11 +1887,15 @@ async function handleRpcCall(method, params = {}) {
     case 'ongdo.desk.hush':
       return Desk.hush(params);
     case 'ongdo.review.save':
-      return archive.save(params);
+      return Lessons.save(params);
+    case 'ongdo.review.approve':
+      return Lessons.approve(params);
+    case 'ongdo.review.forget':
+      return Lessons.forget(params);
     case 'ongdo.review.remove':
-      return liveHistory.setReviewDeleted(params.key, true);
+      return Lessons.setDeleted(params.key, true);
     case 'ongdo.review.restore':
-      return liveHistory.setReviewDeleted(params.key, false);
+      return Lessons.setDeleted(params.key, false);
     case 'ongdo.policy.save':
       return policyFile.save(params);
     case 'ongdo.policy.remove':
