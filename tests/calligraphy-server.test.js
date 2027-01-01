@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import calligraphy from '../lib/calligraphy.cjs';
 import examTalk from '../lib/exam-talk.cjs';
+import thanks from '../lib/thanks.cjs';
 
 const { readWish } = calligraphy;
 const { CHEERS } = examTalk;
+const { LIKE_THANKS } = thanks;
 
 const root = path.join(import.meta.dir, '..');
 // Dưới 32768: từ đó trở lên hệ điều hành cấp cho kết nối ra ngoài, dễ trùng.
@@ -320,9 +322,10 @@ describe('Sân chữ trong một buổi live', () => {
     await waitFor(() => events.some((event) => event.type === 'thanks'));
     const said = events.filter((event) => event.type === 'thanks');
     expect(said.length).toBe(1);
-    expect(said[0].ttsText).toContain('Thả Tim');
+    expect(said[0].text).toContain('Thả Tim');
+    expect(LIKE_THANKS).toContain(said[0].ttsText); // câu cố định, không tên, để có giọng sẵn
     // Tim của người xem giả ở phép thử trước cũng được gộp vào.
-    expect(Number(said[0].ttsText.match(/(\d+) tim/)[1])).toBeGreaterThanOrEqual(150);
+    expect(Number(said[0].text.match(/(\d+) tim/)[1])).toBeGreaterThanOrEqual(150);
   });
 
   it('tên rõ nam nữ thì người xem tự nói bình luận, không thì ông đồ đọc hộ', async () => {

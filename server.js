@@ -13,7 +13,7 @@ const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs
 const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
-const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
+const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks, LIKE_THANKS } = require('./lib/thanks.cjs');
 const { CommentArchive, EXCLUDED, INTENTS } = require('./lib/comment-archive.cjs');
 const { PolicyFile } = require('./lib/policy-file.cjs');
 const { PinnedLines } = require('./lib/pinned-lines.cjs');
@@ -22,6 +22,7 @@ const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/co
 const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
+const { createStockVoices } = require('./lib/stock-voices.cjs');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -68,6 +69,7 @@ class ZeroTTSManager {
     this.inflight = new Map();
     this.finished = new Map(); // câu đã tạo giọng -> kết quả của worker
     this.reqCounter = 0;
+    this.askedAt = 0; // lần cuối có người cần giọng, không kể câu tạo sẵn
     this.buffer = '';
     if (process.env.DISABLE_ZEROTTS_WORKER === '1') {
       this.status = 'disabled';
@@ -183,6 +185,7 @@ class ZeroTTSManager {
     const voice = (voiceOverride || state.settings.ttsVoice || DEFAULT_VOICE).toLowerCase();
     const pace = paceOverride ? readPace(paceOverride) : currentPace();
     const dedupKey = `${voice}::${pace}::${cleanText}`;
+    this.askedAt = Date.now();
 
     if (this.inflight.has(dedupKey)) {
       return this.inflight.get(dedupKey);
@@ -216,6 +219,20 @@ class ZeroTTSManager {
 
     this.inflight.set(dedupKey, promise);
     return promise;
+  }
+
+  /** Tạo sẵn một câu cố định, không tính là có người cần giọng. */
+  prepare(text, voice, pace) {
+    const { askedAt } = this;
+    const result = this.synthesize(text, voice, pace);
+    this.askedAt = askedAt;
+    return result;
+  }
+
+  /** Đang live thì chờ vắng lâu hơn, vì lượt kế tiếp có thể tới bất cứ lúc nào. */
+  get idle() {
+    const quietMs = state.tiktok.connected ? 20000 : 4000;
+    return this.ready && !this.pending.size && Date.now() - this.askedAt >= quietMs;
   }
 }
 
@@ -461,6 +478,7 @@ const LIKE_THANKS_MIN = 20;
 let likesToThank = new Map();
 let likeThanksAt = 0;
 let likeThanksTimer = null;
+let likeThanksTurn = 0;
 
 function resetLikeThanks() {
   clearTimeout(likeThanksTimer);
@@ -476,7 +494,7 @@ function countLikes(name, count, everyMs) {
     const text = composeLikeThanks(likesToThank);
     resetLikeThanks();
     likeThanksAt = Date.now();
-    publish({ type: 'thanks', user: EVERYONE, text, ttsText: text, ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE });
+    publish({ type: 'thanks', user: EVERYONE, text, ttsText: LIKE_THANKS[likeThanksTurn++ % LIKE_THANKS.length], ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE });
   }, Math.max(1500, likeThanksAt + everyMs - Date.now()));
 }
 
@@ -1737,6 +1755,12 @@ wss.on('connection', (ws) => {
 });
 
 const zeroTts = new ZeroTTSManager();
+const stockVoices = createStockVoices({
+  isIdle: () => zeroTts.idle,
+  voiceKey: () => `${state.settings.ttsVoice || DEFAULT_VOICE}::${currentPace()}`,
+  prepare: (...line) => zeroTts.prepare(...line)
+});
+setInterval(() => stockVoices.tick(), 1000).unref();
 
 server.listen(PORT, () => {
   console.log(`============================================================`);
