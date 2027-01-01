@@ -158,11 +158,30 @@ function updateState(state) {
   jarDance = settings.jarDance;
   giftSounds = settings.giftSounds;
   $('greeter').hidden = !settings.greeterOn;
+  roomGift = state.roomGift && { at: performance.now() + state.roomGift.leftMs, hope: state.roomGift.hope };
+  renderRoomClock();
   if (typeof settings.musicVolume === 'number') setSlider('Music', settings.musicVolume);
   if (typeof settings.ttsVolume === 'number') setSlider('Tts', settings.ttsVolume);
 
   $('eventFeed').replaceChildren(...state.recentEvents.slice(0, 8).map((event) => el('div', '', describe(event))));
 }
+
+// Đồng hồ tặng chữ cả phòng. Tới giờ mà đang viết dở cho ai thì báo là sắp viết, không đếm lại ngay.
+let roomGift = null;
+let roomGiftTurn = null; // lượt tặng đã tới giờ mà chưa viết xong
+const roomGiftSeconds = () => (roomGift && !roomGiftTurn ? Math.max(0, Math.ceil((roomGift.at - performance.now()) / 1000)) : 0);
+
+function renderRoomClock() {
+  const seconds = roomGiftSeconds();
+  const clock = $('roomClock');
+  clock.hidden = !roomGift && !roomGiftTurn;
+  clock.classList.toggle('now', !seconds);
+  clock.classList.toggle('soon', seconds > 0 && seconds <= 10);
+  const time = seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : current?.kind === 'gift' ? 'Đang viết' : 'Sắp viết';
+  if ($('roomClockTime').textContent !== time) $('roomClockTime').textContent = time;
+  $('roomClockHope').textContent = `cầu ${roomGiftTurn?.hope ?? roomGift?.hope ?? ''}`;
+}
+setInterval(renderRoomClock, 250);
 
 function describe(event) {
   switch (event.type) {
@@ -390,6 +409,7 @@ async function runQueue() {
       $('master').className = 'master';
       resetEasel(null);
     }
+    if (event === roomGiftTurn?.event) roomGiftTurn = null;
     if (queue.length) greetAloud();
   }
   performing = false;
@@ -481,7 +501,9 @@ let greeterTimer = 0;
 
 function showWelcome({ text }) {
   $('greeterHello').textContent = text;
-  $('greeterHint').textContent = performing || queue.length ? 'Gõ tên mình, ông đồ viết tặng.' : 'Gõ tên mình là tới lượt ngay.';
+  const seconds = roomGiftSeconds();
+  $('greeterHint').textContent = !performing && !queue.length ? 'Gõ tên mình là tới lượt ngay.'
+    : seconds >= 10 && seconds <= 90 ? `Gõ tên mình xin chữ, hoặc đợi ${seconds} giây nhận chữ cả phòng.` : 'Gõ tên mình, ông đồ viết tặng.';
   $('greeter').classList.add('greeting');
   clearTimeout(greeterTimer);
   greeterTimer = setTimeout(() => $('greeter').classList.remove('greeting'), 6500);
@@ -627,6 +649,10 @@ function handleEvent(event) {
       break;
     case 'announce':
     case 'thanks':
+      if (event.kind === 'gift') {
+        roomGiftTurn = { event, hope: event.hope };
+        renderRoomClock();
+      }
       enqueueRoom(event);
       break;
     case 'changeWork':

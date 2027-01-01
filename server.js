@@ -23,6 +23,7 @@ const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { GREETER_VOICE, GREETING_LINES, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
+const { INTRO: ROOM_GIFT_INTRO, ROOM_GIFT_MINUTES, RoomGiftClock, speechOf } = require('./lib/room-gift.cjs');
 const { createStockVoices } = require('./lib/stock-voices.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -262,6 +263,7 @@ const DEFAULT_STATE = {
     viewerVoicesOff: [],        // giọng không dùng cho người xem
     greeterOn: true,            // trợ lý chào người mới vào phòng
     greeterVoice: GREETER_VOICE,
+    roomGiftMinutes: 2,         // mấy phút tặng chữ cả phòng một lần, 0 là tắt (lib/room-gift.cjs)
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
     giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
@@ -454,6 +456,7 @@ function getPublicState() {
     recentWorks: state.recentWorks,
     recentEvents: state.recentEvents.slice(0, 15),
     settings: state.settings,
+    roomGift: roomGiftClock.view(),
     tiktok: state.tiktok,
     tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: DEFAULT_VOICE }
   };
@@ -675,7 +678,23 @@ const Rituals = {
     });
   },
 
+  /** Tới giờ tặng chữ cả phòng. Khổ giấy thường nên viết nhanh, không xin ai điều gì. */
+  giveRoom(gift) {
+    return publish({
+      type: 'announce', kind: 'gift', user: EVERYONE, title: 'Tặng chữ cả phòng', text: ROOM_GIFT_INTRO,
+      work: publicWork(gift.work),
+      tier: 0,
+      blessing: gift.blessing,
+      meaning: '',
+      hope: gift.hope,
+      ttsIntro: ROOM_GIFT_INTRO,
+      ttsText: speechOf(gift),
+      ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
+    });
+  },
+
   updateSettings(params = {}) {
+    if ('roomGiftMinutes' in params && !ROOM_GIFT_MINUTES.includes(params.roomGiftMinutes)) throw new Error('Số phút tặng chữ không hợp lệ');
     state.settings = {
       ...state.settings,
       ...params
@@ -686,6 +705,7 @@ const Rituals = {
     if (typeof params.autoSim === 'boolean') {
       configureAutoSim(params.autoSim);
     }
+    tickRoomGift();
     saveState();
     broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
@@ -707,6 +727,9 @@ const Rituals = {
     return getPublicState();
   }
 };
+
+const roomGiftClock = new RoomGiftClock({ give: (gift) => Rituals.giveRoom(gift) });
+const tickRoomGift = () => roomGiftClock.tick({ minutes: state.settings.roomGiftMinutes, watched: wss.clients.size > 0 });
 
 /** Trợ lý chào người mới vào: tên hiện ngay trên màn hình, giọng đọc gửi sau khi có. */
 const greeter = new Greeter({
@@ -1762,6 +1785,7 @@ function broadcastStateSoon() {
 }
 
 wss.on('connection', (ws) => {
+  tickRoomGift(); // màn hình đầu tiên mở thì bắt đầu đếm
   ws.send(
     JSON.stringify({
       jsonrpc: '2.0',
@@ -1816,6 +1840,7 @@ const greeterVoices = createStockVoices({
   voiceKey: () => state.settings.greeterVoice,
   prepare: (text) => zeroTts.prepare(text, state.settings.greeterVoice, 1)
 });
+setInterval(tickRoomGift, 1000).unref();
 setInterval(() => {
   greeterVoices.tick();
   stockVoices.tick();
