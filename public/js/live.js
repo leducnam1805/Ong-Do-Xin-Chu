@@ -7,6 +7,7 @@ import { CalligraphyWriter, drawStaticGlyph, drawStaticWork } from './calligraph
 import { ElderDancer, NO_DANCE, DANCES, pickDance } from './elder-dance.js';
 import { GiftSoundCounter, JAR_LEVEL, LEVELS, SOUND_SETS, danceSound, levelSound, pickSet } from './gift-sounds.js';
 import { LuckJar } from './luck-jar.js';
+import { GreetingSlot } from './greeting-slot.js';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_PRACTICE_MS = 40000;
@@ -156,6 +157,7 @@ function updateState(state) {
   renderVoices(tts, settings);
   jarDance = settings.jarDance;
   giftSounds = settings.giftSounds;
+  $('greeter').hidden = !settings.greeterOn;
   if (typeof settings.musicVolume === 'number') setSlider('Music', settings.musicVolume);
   if (typeof settings.ttsVolume === 'number') setSlider('Tts', settings.ttsVolume);
 
@@ -384,12 +386,14 @@ async function runQueue() {
       $('master').className = 'master';
       resetEasel(null);
     }
+    if (queue.length) greetAloud();
   }
   performing = false;
   current = null;
   unsaid = [];
   reportWaiting();
   $('speechText').textContent = INVITE;
+  greetAloud();
   scheduleIdlePractice();
 }
 
@@ -453,6 +457,30 @@ function playManual({ id, url, text, voice, user, avatar }) {
       started();
       callRpc('ongdo.spoken', { ...line, result });
     }
+  });
+}
+
+// Trợ lý chào người mới vào. Thẻ hiện ngay, còn giọng thì đợi khe giữa hai lượt để không đè lời ông đồ.
+const greetingSlot = new GreetingSlot();
+let greeterTimer = 0;
+
+function showWelcome({ text }) {
+  $('greeterHello').textContent = text;
+  $('greeterHint').textContent = performing || queue.length ? 'Gõ tên mình, ông đồ viết tặng.' : 'Gõ tên mình là tới lượt ngay.';
+  $('greeter').classList.add('greeting');
+  clearTimeout(greeterTimer);
+  greeterTimer = setTimeout(() => $('greeter').classList.remove('greeting'), 6500);
+}
+
+/** Không đợi đọc xong: lượt kế tiếp vẫn bắt đầu viết, lời của lượt đó xếp ngay sau câu chào. */
+function greetAloud() {
+  const line = audio.ttsEnabled && greetingSlot.take({ busy: performing });
+  if (!line) return;
+  const spoken = { id: line.id, kind: 'greet', user: '', text: line.text, voice: line.voice };
+  audio.enqueueTts(line.url, {
+    id: line.id,
+    onStart: () => callRpc('ongdo.speaking', spoken),
+    onEnd: (result) => callRpc('ongdo.spoken', { ...spoken, result })
   });
 }
 
@@ -641,6 +669,11 @@ function connect() {
       answerRepeat(params);
     } else if (method === 'ongdo.cheer') {
       showCard(`heard.${params.id}`, { ...params, ms: 9000 });
+    } else if (method === 'ongdo.welcome') {
+      showWelcome(params);
+    } else if (method === 'ongdo.greeting') {
+      greetingSlot.hold(params);
+      if (!performing) greetAloud();
     } else if (method === 'ongdo.askBack') {
       showCard(`heard.${params.user}`, { ...params, text: 'Con muốn xin chữ gì? Gõ tên con cũng được.', ms: 7000 });
     } else if (method === 'ongdo.viewerCount') {
@@ -747,6 +780,7 @@ $('btnClearAttention').addEventListener('click', () => {
   $('attention').hidden = true;
 });
 $('btnLike').addEventListener('click', () => callRpc('ongdo.grindInk', { ...tester(), count: 50 }));
+$('btnJoin').addEventListener('click', () => callRpc('ongdo.join', { ...tester(), uniqueId: `thu.${Date.now()}` }));
 $('btnFollow').addEventListener('click', () => callRpc('ongdo.beatDrum', tester()));
 for (const button of document.querySelectorAll('[data-coins]')) {
   button.addEventListener('click', () => callRpc('ongdo.gift', {

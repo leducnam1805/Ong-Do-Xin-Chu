@@ -23,6 +23,7 @@ const gifts = [];
 const heard = [];
 const askedBack = [];
 const cheered = [];
+const welcomed = [];
 const states = [];
 
 const rpc = async (method, params = {}) => {
@@ -74,6 +75,7 @@ beforeAll(async () => {
     if (method === 'ongdo.state') states.push(params);
     if (method === 'ongdo.askBack') askedBack.push(params);
     if (method === 'ongdo.cheer') cheered.push(params);
+    if (method === 'ongdo.welcome') welcomed.push(params.text);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
   await rpc('live.connect', { username: 'kenh_thu' });
@@ -232,6 +234,21 @@ describe('Sân chữ trong một buổi live', () => {
     expect(states.length).toBeGreaterThan(0);
     expect(states.length).toBeLessThanOrEqual(3);
   }, 10000);
+
+  it('trợ lý chào người mới vào, không chào chủ phòng, không lộ tên bậy; tắt thì thôi', async () => {
+    await waitFor(() => welcomed.length, 9000); // khách của các bài trước
+    await Bun.sleep(300);
+    welcomed.length = 0;
+    live('MEMBER', 'kenh_thu', {});
+    live('MEMBER', 'địt mẹ', {});
+    live('MEMBER', 'Thu Trang', {});
+    live('MEMBER', 'Thu Trang', {});
+    await waitFor(() => welcomed.length, 9000);
+    expect(welcomed).toEqual(['Em chào Thu Trang và 1 bạn nữa!']);
+    await rpc('ongdo.updateSettings', { greeterOn: false });
+    expect((await rpc('ongdo.join', { user: 'Hải Yến', uniqueId: 'hai.yen' })).result.greeted).toBe(false);
+    await rpc('ongdo.updateSettings', { greeterOn: true });
+  }, 20000);
 
   it('viết chữ lập trình còn nguyên ký hiệu', async () => {
     live('CHAT', 'Kiệt', { content: 'Em code C++, xin chữ [ ]( )' });

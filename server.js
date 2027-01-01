@@ -21,6 +21,7 @@ const { toCsv } = require('./lib/csv.cjs');
 const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
 const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
+const { GREETER_VOICE, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -236,6 +237,8 @@ const DEFAULT_STATE = {
     ttsVoice: DEFAULT_VOICE,
     viewerVoiceOn: true,        // tên rõ nữ, nam thì người xem tự nói bình luận
     viewerVoicesOff: [],        // giọng không dùng cho người xem
+    greeterOn: true,            // trợ lý chào người mới vào phòng
+    greeterVoice: GREETER_VOICE,
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
     giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
@@ -335,6 +338,7 @@ function isBlockedSpamOrToxic(raw) {
   return Boolean(moderate(s));
 }
 
+const NAMELESS = 'Sĩ Tử Hữu Duyên'; // thay cho tên không hiện được
 function sanitizeUserName(rawName) {
   const normalized = String(rawName || '')
     .normalize('NFKC')
@@ -347,11 +351,11 @@ function sanitizeUserName(rawName) {
     .slice(0, 26);
 
   if (!normalized || moderate(rawName)) {
-    return 'Sĩ Tử Hữu Duyên';
+    return NAMELESS;
   }
   const letters = normalized.match(VI_LETTER_RE) || [];
   if (letters.length < 2) {
-    return 'Sĩ Tử Hữu Duyên';
+    return NAMELESS;
   }
   return normalized;
 }
@@ -670,6 +674,7 @@ const Rituals = {
     freeTurns.clear();
     askedBack.clear();
     lastWishes.clear();
+    greeter.clear();
     lastCommunalWorkAt = 0;
     resetLikeThanks();
     likeThanksAt = 0;
@@ -678,6 +683,35 @@ const Rituals = {
     return getPublicState();
   }
 };
+
+/** Trợ lý chào người mới vào: tên hiện ngay trên màn hình, giọng đọc gửi sau khi có. */
+const greeter = new Greeter({
+  greet: ({ names, total, line }) => {
+    if (!state.settings.greeterOn) return;
+    broadcastNotification('ongdo.welcome', { text: composeWelcome(names, total) });
+    voiceGreeting(names, line).catch((err) => console.warn('[Trợ lý chào]', err.message));
+  }
+});
+
+/** Lúc đông chỉ dùng câu đã có giọng sẵn, để máy tạo giọng lo cho lời ông đồ. Vắng khách thì mới tạo câu có gọi tên. */
+async function voiceGreeting(names, line) {
+  const voice = state.settings.greeterVoice;
+  const namedLine = !desk.waiting.length && zeroTts.idle ? composeNamedLine(names) : '';
+  const named = namedLine ? await zeroTts.prepare(namedLine, voice, 1) : null;
+  const ready = named?.ok ? named : zeroTts.finishedLine(line, voice, 1);
+  if (!ready) return;
+  broadcastNotification('ongdo.greeting', {
+    id: `chao_${Date.now()}`, text: named?.ok ? namedLine : line, url: ready.url, voice, named: Boolean(named?.ok)
+  });
+}
+
+/** @returns {boolean} false khi đang tắt, là chủ phòng, hoặc người này vừa được chào */
+function welcome(user, uniqueId) {
+  if (!state.settings.greeterOn || isHost(uniqueId)) return false;
+  const name = sanitizeUserName(user || uniqueId);
+  const nameless = name === NAMELESS || hasContact(user);
+  return greeter.arrive({ key: userKey(name, uniqueId), name: nameless ? '' : name });
+}
 
 /** Nối lại cùng một phòng live thì giữ bảng vàng; phòng khác là buổi mới. */
 function ensureSession(roomId) {
@@ -1298,6 +1332,8 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     if (blockList.has({ uniqueId, userId })) return;
     recordScholar(user, uniqueId, avatar, 1);
     broadcastStateSoon();
+    // Tin TikTok phát lại trong lúc nối là người vào từ trước, không chào.
+    if (state.tiktok.connected) welcome(user, uniqueId);
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
@@ -1475,6 +1511,8 @@ async function handleRpcCall(method, params = {}) {
       return Rituals.grindInk({ ...params, manual: true });
     case 'ongdo.beatDrum':
       return Rituals.beatDrum(params);
+    case 'ongdo.join':
+      return { greeted: welcome(params.user, params.uniqueId) };
     case 'ongdo.announce':
       return Rituals.announce(params);
     case 'ongdo.gift':

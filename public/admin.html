@@ -327,6 +327,18 @@
       </section>
 
       <section class="card">
+        <h2>Trợ lý chào khách</h2>
+        <p class="note">Có người vào phòng thì trợ lý hiện lời chào kèm tên họ. Giọng chào đọc ở khe giữa hai lượt viết: đông thì cách nhau ít nhất 45 giây, vắng thì 20 giây và gọi cả tên.</p>
+        <label class="check"><input type="checkbox" id="greeterOn" /> Chào người mới vào phòng</label>
+        <label class="field">Giọng trợ lý <select id="greeterVoice"></select></label>
+        <div class="row">
+          <button class="btn" id="btnGreeterListen">Nghe thử ở đây</button>
+          <button class="btn" id="btnJoinTest">Thử một người vào phòng</button>
+        </div>
+        <p class="note" id="greeterNote" role="status"></p>
+      </section>
+
+      <section class="card">
         <h2>Ông đồ nhảy khi nổ hũ</h2>
         <p class="note">Có quà từ 100 xu thì hũ lộc vỡ và ông đồ đứng lên bàn nhảy 6 giây. Đang viết dở thì bút vẫn viết tiếp.</p>
         <label class="field">Điệu nhảy <select id="jarDance"></select></label>
@@ -700,15 +712,35 @@
       $('viewerVoiceNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : 'Đã lưu, dùng cho người xin chữ kế tiếp.';
     }
     $('viewerVoiceOn').onchange = () => saveViewerVoice({ viewerVoiceOn: $('viewerVoiceOn').checked });
-    async function listenTo(voice) {
-      $('viewerVoiceNote').textContent = 'Đang tạo tiếng, câu mới mất vài giây.';
-      const { result } = await sendRpc('ongdo.speak', { text: $('rpcComment').value, voice, pace: 1, broadcast: false })
+    async function listenTo(voice, text = $('rpcComment').value, note = $('viewerVoiceNote')) {
+      note.textContent = 'Đang tạo tiếng, câu mới mất vài giây.';
+      const { result } = await sendRpc('ongdo.speak', { text, voice, pace: 1, broadcast: false })
         .catch((err) => ({ result: { error: err.message } }));
-      $('viewerVoiceNote').textContent = result?.url ? 'Đang phát ở trang này.' : `Chưa đọc được: ${result?.error || 'server không trả lời'}`;
+      note.textContent = result?.url ? 'Đang phát ở trang này.' : `Chưa đọc được: ${result?.error || 'server không trả lời'}`;
       if (!result?.url) return;
       $('preview').src = result.url;
       $('preview').play().catch(() => {});
     }
+
+    // Trợ lý chào khách: đổi là lưu ngay.
+    function renderGreeter({ tts, settings }) {
+      $('greeterOn').checked = settings.greeterOn;
+      const voices = [...new Set([...tts.groups.female.filter((voice) => tts.voices.includes(voice) && voice !== tts.voice), settings.greeterVoice])];
+      if (document.activeElement === $('greeterVoice')) return;
+      $('greeterVoice').replaceChildren(...voices.map((voice) => new Option(voice, voice, false, voice === settings.greeterVoice)));
+    }
+    async function saveGreeter(settings) {
+      const data = await sendRpc('ongdo.updateSettings', settings).catch((err) => ({ error: err }));
+      if (data.result) renderGreeter(data.result);
+      $('greeterNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : 'Đã lưu, dùng từ lời chào kế tiếp.';
+    }
+    $('greeterOn').onchange = () => saveGreeter({ greeterOn: $('greeterOn').checked });
+    $('greeterVoice').onchange = () => saveGreeter({ greeterVoice: $('greeterVoice').value });
+    $('btnGreeterListen').onclick = () => listenTo($('greeterVoice').value, 'Em chào cả nhà mới vào! Gõ tên mình, ông đồ viết tặng một chữ nhé.', $('greeterNote'));
+    $('btnJoinTest').onclick = async () => {
+      const data = await sendRpc('ongdo.join', { user: $('rpcUser').value, uniqueId: `thu.${Date.now()}` }).catch((err) => ({ error: err }));
+      $('greeterNote').textContent = data.error ? `Chưa thử được: ${data.error.message}` : data.result.greeted ? 'Đã gửi, lời chào hiện trên màn hình live sau vài giây.' : 'Trợ lý đang tắt.';
+    };
 
     // Nick bị khóa. Tên và bình luận là lời người lạ gõ, nên chỉ đưa vào trang bằng textContent.
     let lockedShown = '';
@@ -998,6 +1030,7 @@
       voiceState = st;
       renderVoice();
       renderViewerVoices(st);
+      renderGreeter(st);
       window.dispatchEvent(new CustomEvent('ongdo:settings', { detail: st.settings }));
     }
     refreshStatus();
