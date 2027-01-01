@@ -193,7 +193,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 Menu **Bình luận**, mục **Đang live** ở trang quản trị có ba danh sách, tự cập nhật mỗi 1,5 giây:
 
 - **Bình luận**: ai nhắn gì và ông đồ xử lý ra sao. Lọc **Cần xem lại** để thấy người đang xin mà ông đồ không hiểu, hàng đầy, hoặc giọng không kịp.
-- **Đang chờ nói**: các câu sẽ đọc tiếp, gom theo từng lượt, lượt sắp tới ở trên cùng. Màn hình live giữ hàng chờ này và báo sang.
+- **Sắp nói** (có cả mục riêng): các câu sẽ đọc tiếp, gom theo từng lượt, lượt sắp tới ở trên cùng. Màn hình live giữ hàng chờ này và báo sang.
 - **Ông đồ đã nói**: câu đang đọc và mọi câu đã đọc hoặc phải bỏ.
 
 | Nút | Việc |
@@ -206,7 +206,7 @@ Menu **Bình luận**, mục **Đang live** ở trang quản trị có ba danh s
 | Ngừng đọc | Ngừng câu đang đọc và các câu còn lại của lượt đó, chữ vẫn viết tiếp |
 | Đọc lại, Đọc câu này | Đọc câu đó lên live lần nữa |
 
-Lượt đã bắt đầu viết thì không đổi hay bỏ được nữa. Mỗi danh sách giữ 300 dòng mới nhất và trống lại khi khởi động server hoặc sang phòng live khác; bản lưu đầy đủ là các file trong `data/binh-luan`.
+Lượt đã bắt đầu viết thì không đổi hay bỏ được nữa. Mỗi danh sách giữ 300 dòng mới nhất và trống lại khi khởi động server hoặc sang phòng live khác; bản lưu đầy đủ ở các mục bên dưới và các file trong `data/binh-luan`.
 
 ### Sửa danh sách đối tượng và chữ lập trình
 
@@ -264,10 +264,12 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 
 ## Bình luận, thống kê và chính sách trong trang quản trị
 
-Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Thống kê**), **Câu ghim**, **Nick bị khóa** và **Chính sách TikTok**.
+Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Sắp nói**, **Đã nói**, **Đã loại trừ**), **Thống kê**, **Câu ghim**, **Nick bị khóa** và **Chính sách TikTok**.
 
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
-- **Thống kê**: live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.
+- **Đã nói**: mọi câu đã phát trên live qua từng buổi, lọc theo loại câu; đổi bộ lọc để xem cả câu phải bỏ.
+- **Đã loại trừ**: bình luận ông đồ không đọc lên, kèm lý do (trò chuyện, gõ lại, bị lọc, không hiểu, nhãn dán, người trực xóa...). Buổi live cũ chưa ghi lý do thì suy từ cách hiểu câu; không suy được thì tính là "Không có ghi chép", không tính là loại trừ.
+- **Thống kê**: có bao nhiêu bình luận, đã nói, đã loại trừ và vì sao, bấm **Xem** để mở đúng danh sách đó. Bên dưới là live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.
 - **Chính sách TikTok**: lọc theo loại, theo nhóm, tìm kiếm; thêm, sửa, xóa từng dòng. Bản đã sửa lưu ở `data/chinh-sach-tiktok.csv`, bản gốc trong `docs` giữ nguyên; xóa file trong `data` là về bản gốc. Bảng này không đổi từ mà live lọc, từ đó nằm trong `lib/moderation.cjs`.
 
 Phần duyệt nằm trong bảng `reviews` của `data/live-history.sqlite`. Bình luận gốc của người xem và các file trong `data/binh-luan` không bị sửa.

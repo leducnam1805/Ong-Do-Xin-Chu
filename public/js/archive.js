@@ -82,60 +82,71 @@ $('editorForm').onsubmit = async (event) => {
 // --- Bình luận ---
 let sessions = new Map();
 let intents = {};
-let next = null;
-let turn = 0; // đổi bộ lọc giữa chừng thì bỏ kết quả cũ
 
-/** saved: vừa lưu xong một dòng thì tải lại đủ số dòng đang xem, để không bị đưa về đầu danh sách. */
-async function fetchComments(restart, saved = '') {
-  const wanted = saved ? Math.max(100, $('commentRows').childElementCount) : 100;
-  const mine = restart ? ++turn : turn;
-  if (restart) next = 0;
-  $('more').disabled = true;
-  $('commentNote').textContent = 'Đang tìm...';
-  const found = [];
-  try {
-    // Mỗi lần server chỉ dò một khúc; hỏi tiếp tới khi đủ một trang hoặc hết.
-    do {
-      const params = new URLSearchParams({
-        session: $('session').value, q: $('query').value, status: $('status').value, review: $('review').value, before: next
-      });
-      const page = await load(`/api/comments?${params}`);
+/**
+ * Bảng dài tải dần từng khúc. Trả về hàm tải: restart là tải lại từ đầu;
+ * saved: vừa lưu xong một dòng thì tải lại đủ số dòng đang xem, để không bị đưa về đầu danh sách.
+ */
+function pagedTable({ rows, note, more, noun, url, draw }) {
+  let next = null;
+  let turn = 0; // đổi bộ lọc giữa chừng thì bỏ kết quả cũ
+  return async (restart, saved = '') => {
+    const wanted = saved ? Math.max(100, $(rows).childElementCount) : 100;
+    const mine = restart ? ++turn : turn;
+    if (restart) next = 0;
+    $(more).disabled = true;
+    $(note).textContent = 'Đang tìm...';
+    const found = [];
+    try {
+      // Mỗi lần server chỉ dò một khúc; hỏi tiếp tới khi đủ một trang hoặc hết.
+      do {
+        const page = await load(url(next));
+        if (mine !== turn) return;
+        found.push(...page.rows);
+        next = page.next;
+      } while (next && found.length < wanted);
+    } catch (err) {
       if (mine !== turn) return;
-      found.push(...page.rows);
-      next = page.next;
-    } while (next && found.length < wanted);
-  } catch (err) {
-    if (mine !== turn) return;
-    $('commentNote').textContent = `Chưa tải được: ${err.message}`;
-    $('more').hidden = false;
-    $('more').disabled = false;
-    return;
-  }
-  const rows = found.map(commentRow);
-  if (restart) $('commentRows').replaceChildren(...rows);
-  else $('commentRows').append(...rows);
-  const shown = $('commentRows').childElementCount;
-  $('commentNote').textContent = [saved, !shown ? 'Không có bình luận nào khớp.' : next ? `Đang hiện ${shown} bình luận mới nhất.` : `Đủ ${shown} bình luận.`].filter(Boolean).join(' ');
-  $('more').hidden = !next;
-  $('more').disabled = false;
+      $(note).textContent = `Chưa tải được: ${err.message}`;
+      $(more).hidden = false;
+      $(more).disabled = false;
+      return;
+    }
+    if (restart) $(rows).replaceChildren();
+    $(rows).append(...found.map(draw));
+    const shown = $(rows).childElementCount;
+    $(note).textContent = [saved, !shown ? `Không có ${noun} nào khớp.` : next ? `Đang hiện ${shown} ${noun} mới nhất.` : `Đủ ${shown} ${noun}.`].filter(Boolean).join(' ');
+    $(more).hidden = !next;
+    $(more).disabled = false;
+  };
 }
+
+const EXCLUDED_PAGE = '#binh-luan/loai-tru';
+const fetchComments = pagedTable({
+  rows: 'commentRows', note: 'commentNote', more: 'more', noun: 'bình luận', draw: commentRow,
+  // Mục Đã loại trừ dùng chung bảng này, chỉ lọc theo lý do.
+  url: (before) => `/api/comments?${new URLSearchParams({
+    session: $('session').value, q: $('query').value, before,
+    ...(location.hash === EXCLUDED_PAGE ? { outcome: $('reason').value } : { outcome: $('outcome').value, status: $('status').value, review: $('review').value })
+  })}`
+});
 
 const withWork = (intent, work) => `${intents[intent] ?? ''}${intent === 'word' && work ? `: ${work}` : ''}`;
 
 function commentRow(item) {
-  const live = [item.violation, item.work && `Đã cho chữ ${item.work}`, item.result && item.result !== 'Không tính' && [item.result, item.reason].filter(Boolean).join(': ')];
   const verdict = item.right === null ? '' : item.right ? 'Live hiểu đúng' : 'Live hiểu sai';
   const about = item.comment.slice(0, 60);
   const buttons = item.deleted ? [button('Khôi phục', `Khôi phục "${about}"`, () => change('restore', item, 'Đã khôi phục.'))] : [
     ...(item.intent ? [] : [button('Đúng', `Live hiểu đúng "${about}"`, () => confirmRight(item))]),
     button('Sửa', `Sửa "${about}"`, () => editComment(item)),
-    button('Xóa', `Xóa "${about}"`, () => change('remove', item, 'Đã xóa. Muốn lấy lại thì lọc "Đã xóa" rồi bấm Khôi phục.'))
+    button('Xóa', `Xóa "${about}"`, () => change('remove', item, 'Đã xóa. Muốn lấy lại thì vào mục Đã loại trừ rồi bấm Khôi phục.'))
   ];
   return rowOf([
     cell(timeOf(item.at, { second: '2-digit' }), { className: 'time', small: item.session ? sessions.get(item.session) : 'câu tự thêm' }),
     cell(item.user || 'Không tên', { small: item.uniqueId && `@${item.uniqueId}` }),
     cell(item.fixed || item.comment, { className: 'main', small: item.fixed && `Câu gốc: ${item.comment}` }),
-    cell(withWork(item.liveIntent, item.liveWork), { small: live.filter(Boolean).join('. ') }),
+    cell(item.result, { small: [item.work && `Đã cho chữ ${item.work}`, item.reason].filter(Boolean).join('. ') }),
+    cell(withWork(item.liveIntent, item.liveWork), { small: item.violation }),
     cell(item.intent ? withWork(item.intent, item.want) : 'Chưa duyệt', {
       className: item.right === null ? '' : item.right ? 'good' : 'bad', small: [verdict, item.note].filter(Boolean).join('. ')
     }),
@@ -185,7 +196,7 @@ function editComment(item) {
       const { same } = await rpc('ongdo.review.save', { key: item?.key, nickname: item?.user, ...values });
       if (!item) {
         $('session').value = '-1';
-        $('query').value = $('status').value = $('review').value = '';
+        $('query').value = $('status').value = $('review').value = $('outcome').value = '';
       }
       await fetchComments(true, `Đã lưu.${alsoSame(same)}`);
     }
@@ -193,23 +204,48 @@ function editComment(item) {
 }
 $('addComment').onclick = () => editComment(null);
 $('more').onclick = () => fetchComments(false);
-$('session').onchange = $('status').onchange = $('review').onchange = () => fetchComments(true);
-let typing = 0;
-$('query').oninput = () => { clearTimeout(typing); typing = setTimeout(() => fetchComments(true), 300); };
+for (const id of ['session', 'reason', 'outcome', 'status', 'review']) $(id).onchange = () => fetchComments(true);
+$('refreshComments').onclick = () => fetchComments(true);
+function onTyping(id, search) {
+  let typing = 0;
+  $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(search, 300); };
+}
+onTyping('query', () => fetchComments(true));
+
+// --- Đã nói ---
+const fetchSpoken = pagedTable({
+  rows: 'spokenRows', note: 'spokenAllNote', more: 'moreSpoken', noun: 'câu',
+  url: (before) => `/api/spoken?${new URLSearchParams({
+    session: $('spokenSession').value, q: $('spokenQuery').value, kind: $('spokenKind').value, result: $('spokenResult').value, before
+  })}`,
+  draw: (item) => rowOf([
+    cell(timeOf(item.at, { second: '2-digit' }), { className: 'time', small: sessions.get(item.session) }),
+    cell(item.user || 'Cả phòng'), cell(item.text, { className: 'main' }), cell(item.kind), cell(item.result, { className: item.read ? 'good' : 'bad' })
+  ])
+});
+$('moreSpoken').onclick = () => fetchSpoken(false);
+$('refreshSpoken').onclick = () => fetchSpoken(true);
+for (const id of ['spokenSession', 'spokenKind', 'spokenResult']) $(id).onchange = () => fetchSpoken(true);
+onTyping('spokenQuery', () => fetchSpoken(true));
 
 /** Danh sách buổi live. Gọi lại mỗi lần mở mục này, vì buổi đang chạy có thêm bình luận. */
 async function loadSessions() {
-  const { saving, statuses, intents: labels, sessions: list } = await load('/api/comment-sessions');
+  const { saving, statuses, intents: labels, reasons, kinds, sessions: list } = await load('/api/comment-sessions');
   if (!saving) throw new Error('server không mở được nơi lưu bình luận, hãy xem cửa sổ chạy server');
+  if (!reasons) throw new Error('server đang chạy bản cũ, hãy khởi động lại server');
   intents = labels;
   sessions = new Map(list.map((item) => [item.id, `@${item.username}`]));
-  for (const id of ['session', 'statsSession']) {
+  for (const id of ['session', 'statsSession', 'spokenSession']) {
     const chosen = $(id).value;
-    $(id).replaceChildren(new Option('Mọi buổi live', 0), new Option('Những câu tự thêm', -1), ...list.map((item) => (
+    $(id).replaceChildren(new Option('Mọi buổi live', 0), ...(id === 'spokenSession' ? [] : [new Option('Những câu tự thêm', -1)]), ...list.map((item) => (
       new Option(`${timeOf(item.startedAt)} · @${item.username} · ${item.comments.toLocaleString('vi-VN')} bình luận`, item.id))));
     $(id).value = chosen;
   }
-  if ($('status').options.length === 2) $('status').append(...Object.entries(statuses).map(([key, label]) => new Option(label, key)));
+  const options = (labels) => Object.entries(labels).map(([key, label]) => new Option(label, key));
+  if ($('status').options.length > 2) return;
+  $('status').append(...options(statuses));
+  $('reason').append(...options(reasons));
+  $('spokenKind').append(...options(kinds));
 }
 
 // --- Câu ghim ---
@@ -263,8 +299,25 @@ async function showStats() {
   const mine = ++statsTurn;
   $('statsNote').textContent = 'Đang tính...';
   try {
-    const { totals, kinds, intents: tallies, mistakes, unclear } = await load(`/api/comment-stats?session=${$('statsSession').value}`);
+    const { totals, outcomes, excluded, spoken, kinds, intents: tallies, mistakes, unclear } = await load(`/api/comment-stats?session=${$('statsSession').value}`);
     if (mine !== statsTurn) return;
+    const session = $('statsSession').value;
+    const openComments = (page, filter) => {
+      for (const [id, value] of Object.entries({ session, query: '', status: '', review: '', outcome: '', ...filter })) $(id).value = value;
+      location.hash = page;
+    };
+    $('outcomes').replaceChildren(...[
+      [outcomes.all, 'tất cả bình luận', '#binh-luan/tat-ca', {}], [outcomes.read, 'đã nói (đọc lên live)', '#binh-luan/tat-ca', { outcome: 'read' }],
+      [outcomes.excluded, 'đã loại trừ', EXCLUDED_PAGE, { reason: 'excluded' }], [outcomes.waiting, 'chưa tới lượt', '#binh-luan/tat-ca', { outcome: 'waiting' }],
+      [outcomes.unrecorded, 'không có ghi chép', '#binh-luan/tat-ca', { outcome: 'unrecorded' }]
+    ].map(([value, label, page, filter]) => {
+      const node = document.createElement('div');
+      node.append(
+        Object.assign(document.createElement('b'), { textContent: count(value) }), Object.assign(document.createElement('div'), { textContent: label }),
+        button('Xem', `Xem ${label}`, () => openComments(page, filter))
+      );
+      return node;
+    }));
     $('totals').replaceChildren(...[
       [count(totals.comments), 'bình luận'], [count(totals.reviewed), 'đã duyệt'],
       [totals.reviewed ? percent(totals.right, totals.reviewed) : 'Chưa có', 'live hiểu đúng, trong số đã duyệt'], [count(totals.deleted), 'đã xóa, không tính']
@@ -274,16 +327,20 @@ async function showStats() {
       return node;
     }));
     const number = (value) => cell(typeof value === 'number' ? count(value) : value, { className: 'number' });
+    fill('excluded', excluded.map((item) => rowOf([
+      cell(item.reason), number(item.count), number(percent(item.count, outcomes.all)),
+      actions(button('Xem', `Xem các câu bị loại: ${item.reason}`, () => openComments(EXCLUDED_PAGE, { reason: item.key })))
+    ])), 'Chưa loại câu nào.');
+    fill('spokenKinds', spoken.map((item) => rowOf([
+      cell(item.label), number(item.read), number(item.dropped), actions(button('Xem', `Xem các câu đã nói: ${item.label}`, () => {
+        for (const [id, value] of Object.entries({ spokenSession: session, spokenQuery: '', spokenKind: item.kind, spokenResult: '' })) $(id).value = value;
+        location.hash = '#binh-luan/da-noi';
+      }))
+    ])), 'Chưa nói câu nào.');
     fill('mistakes', mistakes.map((item) => rowOf([cell(item.expected, { small: item.samples.join(' · ') }), cell(item.got), number(item.count)])),
       totals.reviewed ? 'Chưa thấy câu nào sai.' : 'Duyệt vài câu ở mục Tất cả bình luận thì ở đây mới có số.');
     fill('unclear', unclear.map((item) => rowOf([
-      cell(item.comment, { small: item.kind }), number(item.count), actions(button('Duyệt', `Duyệt "${item.comment}"`, () => {
-        $('session').value = $('statsSession').value;
-        $('query').value = item.comment;
-        $('status').value = '';
-        $('review').value = 'todo';
-        location.hash = '#binh-luan/tat-ca';
-      }))
+      cell(item.comment, { small: item.kind }), number(item.count), actions(button('Duyệt', `Duyệt "${item.comment}"`, () => openComments('#binh-luan/tat-ca', { query: item.comment, review: 'todo' })))
     ])), 'Không còn câu nào.');
     fill('intents', tallies.map((item) => rowOf([cell(item.label), number(`${count(item.right)}/${count(item.total)}`), number(percent(item.right, item.total))])), 'Chưa duyệt câu nào.');
     fill('kinds', kinds.filter((item) => item.count).map((item) => rowOf([cell(item.label), number(item.count), number(percent(item.count, totals.comments))])), 'Chưa có bình luận.');
@@ -383,7 +440,10 @@ load('/api/policy').then(usePolicy).catch((err) => { $('policyNote').textContent
 
 // --- Mở mục nào thì tải mục đó ---
 async function openSection() {
-  const [note, show] = { '#binh-luan/tat-ca': ['commentNote', () => fetchComments(true)], '#binh-luan/thong-ke': ['statsNote', showStats] }[location.hash] ?? [];
+  const comments = ['commentNote', () => fetchComments(true)];
+  const [note, show] = {
+    '#binh-luan/tat-ca': comments, [EXCLUDED_PAGE]: comments, '#binh-luan/da-noi': ['spokenAllNote', () => fetchSpoken(true)], '#thong-ke': ['statsNote', showStats]
+  }[location.hash] ?? [];
   if (!show) return;
   try {
     await loadSessions();
