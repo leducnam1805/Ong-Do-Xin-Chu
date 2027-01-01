@@ -267,6 +267,16 @@
           <button class="btn" data-rpc="ongdo.announce" data-params='{"kind":"ink"}'>Tặng chữ cả phòng</button>
           <button class="btn" data-rpc="ongdo.announce" data-params='{"kind":"closing"}'>Khép buổi</button>
         </div>
+        <label class="field">Đồng hồ tặng chữ cả phòng
+          <select id="roomGiftMinutes">
+            <option value="0">Tắt</option>
+            <option value="1">Mỗi 1 phút</option>
+            <option value="2">Mỗi 2 phút</option>
+            <option value="3">Mỗi 3 phút</option>
+            <option value="5">Mỗi 5 phút</option>
+          </select>
+        </label>
+        <p class="note" id="roomGiftNote" role="status">Màn hình live đếm ngược rồi ông đồ tự viết một chữ tặng cả phòng, chen trước người đang chờ chừng 11 giây.</p>
         <button class="btn" id="btnNewSession">Bắt đầu buổi mới</button>
         <p style="font-size: 13px; color: var(--muted);">Buổi mới xóa bảng vàng, dây treo chữ và nghiên mực. Lịch sử live đã lưu không bị xóa.</p>
       </section>
@@ -722,6 +732,11 @@
       $('preview').play().catch(() => {});
     }
 
+    $('roomGiftMinutes').onchange = async () => {
+      const data = await sendRpc('ongdo.updateSettings', { roomGiftMinutes: Number($('roomGiftMinutes').value) }).catch((err) => ({ error: err }));
+      $('roomGiftNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : 'Đã lưu. Đồng hồ trên màn hình live đếm lại từ đầu.';
+    };
+
     // Trợ lý chào khách: đổi là lưu ngay.
     function renderGreeter({ tts, settings }) {
       $('greeterOn').checked = settings.greeterOn;
@@ -1031,6 +1046,7 @@
       renderVoice();
       renderViewerVoices(st);
       renderGreeter(st);
+      if (document.activeElement !== $('roomGiftMinutes')) $('roomGiftMinutes').value = String(st.settings.roomGiftMinutes);
       window.dispatchEvent(new CustomEvent('ongdo:settings', { detail: st.settings }));
     }
     refreshStatus();
