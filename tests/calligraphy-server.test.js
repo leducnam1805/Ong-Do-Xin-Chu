@@ -121,6 +121,17 @@ describe('Sân chữ trong một buổi live', () => {
     expect(turnsOf('Tú')).toHaveLength(0);
   });
 
+  it('chữ viết xong thì có trong danh sách ảnh, đang chờ thì chưa', async () => {
+    const find = async (session) => (await fetch(`http://localhost:${port}/api/keepsakes?session=${session}&q=${encodeURIComponent('giu anh')}`)).json();
+    live('CHAT', 'Giữ Ảnh', { content: 'xin nisa' });
+    const turn = await waitFor(() => turnsOf('Giữ Ảnh')[0]);
+    expect((await find(0)).rows).toEqual([]);
+    expect((await find(-1)).rows).toHaveLength(1);
+    await rpc('ongdo.turnStarted', { id: turn.id });
+    await rpc('ongdo.turnWritten', { id: turn.id });
+    expect((await find(0)).rows).toMatchObject([{ user: 'Giữ Ảnh', work: turn.work, blessing: turn.blessing, tier: 0 }]);
+  });
+
   it('đố chữ: câu đoán không tốn lượt xin chữ, ai đúng đầu tiên thì thắng', async () => {
     expect((await rpc('ongdo.quiz.now')).result.started).toBe(true);
     const quiz = await waitFor(() => quizzes.find(({ type }) => type === 'quiz'));
@@ -362,6 +373,21 @@ describe('Sân chữ trong một buổi live', () => {
     expect(turnsOf('Vy')).toHaveLength(1);
   });
 
+  it('đủ follow mới thì viết bức bốn chữ tặng cả phòng, người follow lại hay chia sẻ không tính', async () => {
+    await rpc('ongdo.newSession');
+    await rpc('ongdo.updateSettings', { followGoal: 5 });
+    const given = () => events.filter((event) => event.type === 'announce' && event.kind === 'follow');
+    for (const name of ['Fa', 'Fb', 'Fc', 'Fd', 'Fa']) live('FOLLOW', name, {});
+    live('SHARE', 'Fe', {});
+    await waitFor(() => events.find((event) => event.type === 'beatDrum' && event.user === 'Fe'));
+    expect((await rpc('ongdo.getState')).result.followGoal).toEqual({ goal: 5, count: 4 });
+    expect(given()).toHaveLength(0);
+    live('SOCIAL', 'Ff', { action: '1' });
+    expect((await waitFor(() => given()[0])).work.size).toBe(4);
+    expect((await rpc('ongdo.getState')).result.followGoal).toEqual({ goal: 5, count: 0 });
+    expect((await rpc('ongdo.updateSettings', { followGoal: 7 })).error).toBeTruthy();
+  });
+
   it('người xem giả được chữ theo đúng điều họ xin', async () => {
     await rpc('live.disconnect');
     const before = events.length;
@@ -447,7 +473,7 @@ describe('Sân chữ trong một buổi live', () => {
   });
 
   it('nút nói với cả phòng nào cũng tặng một chữ kèm thơ, bấm lại thì đổi', async () => {
-    for (const kind of ['opening', 'honors', 'ink', 'closing']) {
+    for (const kind of ['opening', 'honors', 'ink', 'follow', 'closing']) {
       const said = [];
       for (let i = 0; i < 3; i++) said.push((await rpc('ongdo.announce', { kind })).result.event);
       for (const event of said) {

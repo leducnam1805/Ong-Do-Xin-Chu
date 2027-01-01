@@ -39,6 +39,7 @@
                 <span class="invite-small">ông đồ viết tặng</span>
               </div>
             </div>
+            <div class="keep-hint" id="keepHint" hidden>Chụp màn hình giữ chữ nhé!</div>
             <div class="colophon">
               <div class="colophon-name" id="workName"></div>
               <code class="colophon-example" id="workExample"></code>
@@ -84,6 +85,12 @@
         <!-- Đếm ngược tới Tết; mười giây cuối hiện số lớn giữa sân -->
         <div class="tet-clock" id="tetClock" hidden><span id="tetLabel"></span><b id="tetTime"></b></div>
         <div class="tet-last" id="tetLast" aria-hidden="true"></div>
+        <!-- Mục tiêu follow: đủ thì ông đồ viết bức bốn chữ tặng cả phòng -->
+        <div class="follow-goal" id="followGoal" hidden>
+          <span><b id="followCount"></b> follow mới</span>
+          <i class="follow-bar"><i id="followFill"></i></i>
+          <span id="followHint"></span>
+        </div>
 
         <!-- Đố chữ: giờ còn lại và cách chơi; câu gợi ý nằm dưới chữ -->
         <div class="quiz-panel" id="quizPanel" hidden><span>Đố chữ</span><b id="quizTime"></b><span>Gõ đáp án vào bình luận. Ai đúng đầu tiên được xướng tên!</span></div>
@@ -188,7 +195,8 @@
           <button class="btn primary" id="btnAsk">Gửi bình luận</button>
           <button class="btn" id="btnLike">Thả 50 tim</button>
           <button class="btn" id="btnJoin">Vào phòng</button>
-          <button class="btn" id="btnFollow">Follow hoặc chia sẻ</button>
+          <button class="btn" id="btnFollow">Follow</button>
+          <button class="btn" id="btnShare">Chia sẻ</button>
           <button class="btn" data-coins="1">Quà 1 xu</button>
           <button class="btn" data-coins="10">Quà 10 xu</button>
           <button class="btn" data-coins="20">Quà 20 xu</button>

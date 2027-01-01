@@ -168,7 +168,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 | Quà từ 20 xu | Bức hai chữ | `+30` / xu |
 | Quà từ 100 xu | Bức đại tự bốn chữ, cả sân vái | `+50` / xu |
 | Thả tim | Mài mực. Đủ 1.000 tim thì đầy nghiên và ông đồ viết tặng cả phòng một bức | `+1` / tim |
-| Follow, chia sẻ | Gióng trống | `+10` |
+| Follow, chia sẻ | Gióng trống. Đủ 10 follow mới thì ông đồ viết bức bốn chữ tặng cả phòng | `+10` |
 
 - Xin chữ mà chưa tới lượt thì hiện thẻ "Lão nghe rồi" kèm chữ sẽ viết và số người còn chờ. Xin lại trong 10 phút thì thẻ nhắc đang chờ, đang viết hay đã tặng.
 - Chưa tới lượt mà xin sang chữ khác thì chữ được đổi, giữ nguyên chỗ trong hàng và vẫn là một lượt. Đang viết hoặc đã viết xong thì không đổi nữa.
@@ -184,6 +184,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 - Xin hai tên một lúc ("xin chữ Khánh Ly và Bích Hà", "Tuyết Nhi, Đắc Thuận", "Đắc Thuận & Tuyết Nhi") thì cả hai tên lên chung một bức: chữ Hán nếu cả hai tên đều có, không thì mỗi tên một dòng quốc ngữ. Xin từ ba tên trở lên thì chưa viết chung.
 - Chữ được chọn theo đúng điều người xem xin, và lời đọc luôn nói chữ đó nghĩa là gì. Với chữ lập trình, lời đọc nói từ khóa dùng để làm gì và của ngôn ngữ nào, ví dụ "để khai báo hàm trong Python".
 - Cứ 2 phút ông đồ tặng cả phòng một chữ: bình an, tài lộc, thi đỗ, sức khỏe, tình duyên, may mắn, lần lượt. Đồng hồ bên phải bàn đếm ngược tới lúc đó, để người không bình luận cũng có cái chờ. Đổi số phút hoặc tắt ở trang quản trị, mục **Lời với cả phòng**. Chữ và lời nằm trong `lib/room-gift.cjs`.
+- Mục tiêu follow: thanh ở góc trên bên phải tờ giấy đếm follow mới trong buổi, đủ thì ông đồ viết bức bốn chữ tặng cả phòng rồi đếm lại. Mỗi người chỉ tính một lần mỗi buổi; bỏ follow rồi follow lại không tính thêm. Đổi số follow hoặc tắt ở trang quản trị, mục **Lời với cả phòng**. Chữ và thơ nằm ở mục `follow` trong `lib/announcements.cjs`.
 - Không khí Tết: ô bên trái đếm ngược tới mùng 1, ngày giao thừa thì đếm từng giây. Cảnh, lời mời và chữ tặng cả phòng đổi theo ngày: tháng Chạp, tiễn ông Táo, giáp Tết, giao thừa, mùng 1, 2, 3, du xuân, rằm tháng Giêng; xen giữa là các chữ thường ngày. Tối giao thừa, khuya mùng 1 và tối rằm là cảnh đêm. Đúng 0 giờ mùng 1 thì bắn pháo hoa và ông đồ chúc năm mới, server phải đang chạy lúc đó. Tắt, hoặc xem thử từng ngày ở trang quản trị, mục **Không khí Tết**. Ngày và lời nằm trong `lib/tet.cjs`, hình trong `public/js/tet-scene.js`. Ngày Tết đã ghi sẵn cho 2027 và 2028; năm sau nữa thì thêm một dòng vào `NEW_YEARS`.
 - Đố chữ: cứ 3 phút, vào lúc không ai chờ, ông đồ viết chậm một chữ Hán kèm câu gợi ý và số chữ cái; 15 giây cuối mở chữ cái đầu. Khách có 40 giây để gõ tên chữ, không dấu cũng được. Ai đúng đầu tiên được xướng tên, cộng 30 điểm bút và treo chữ lên dây; không tốn lượt xin chữ. Có người xin chữ hay tặng quà thì câu đố khép lại sau nhiều nhất 10 giây. Trong lúc đố và 15 giây sau đó, gõ trơn một chữ có trong kho đố ("Lộc") là câu đoán, trừ khi trùng tên người gõ; "xin chữ Lộc" và tên khác vẫn là xin chữ. Đổi số phút, tắt, hoặc đố ngay ở trang quản trị, mục **Lời với cả phòng**. Câu đố nằm trong `lib/quiz.cjs`.
 - Có người vào phòng thì trợ lý đứng bên trái vẫy tay, hiện lời chào kèm tên họ và cách xin chữ (gộp vài giây một lần, mỗi người chào một lần trong 10 phút). Giọng chào là câu cố định tạo sẵn, đọc ở khe giữa hai lượt viết, cách nhau ít nhất 45 giây; lúc vắng thì 20 giây và gọi cả tên. Bật tắt và đổi giọng ở trang quản trị, mục **Trợ lý chào khách**. Câu chào nằm trong `lib/greeter.cjs`.
@@ -246,6 +247,15 @@ Muốn dùng bài khác thì chép file mp3 đè lên file đó rồi tải lạ
 
 File nằm trong `public/assets/nhac/qua` và `public/assets/nhac/nhay`, dựng bằng `node scripts/build-tieng-qua.mjs` (cần `ffmpeg`). Giai điệu do dự án tự soạn, bản thu có giấy phép CC0, nguồn ở `scripts/nguon-tieng/NGUON.md`. Muốn thay nhạc nhảy thì giữ hũ vỡ ở giây 1,9 và nhịp 140.
 
+### Khách giữ ảnh bức chữ
+
+Server chỉ chạy trên máy này nên khách không tự vào lấy ảnh được. Có hai cách, không cách nào tự đưa ảnh lên mạng:
+
+- **Khách tự chụp màn hình:** chữ viết xong, đóng dấu thì trên khung giấy hiện "Chụp màn hình giữ chữ nhé!" cho tới lúc treo lên dây, khoảng 5 giây. Lượt viết không dài thêm. Tắt được ở menu **Ảnh bức chữ**.
+- **Bạn gửi cho khách:** menu **Ảnh bức chữ** ở trang quản trị, tìm tên khách rồi bấm **Chép ảnh** để dán vào tin nhắn, hoặc **Tải ảnh** (PNG 1080 × 1440) để đăng. **Tải các ảnh đang hiện** thì tải cả loạt. Đăng công khai thì bỏ chọn **Ghi tên người xin lên ảnh**.
+
+Các bức của buổi live cũ được dựng lại từ tên chữ, nên không có lời chúc, chữ Hán có thể khác bức đã viết, và không có chữ lập trình. Chữ tặng cả phòng và chữ đố không nằm trong danh sách. Lời thử không được lưu; xem bằng mục **Mấy bức mới nhất, cả lời thử**. Cách vẽ nằm trong `public/js/keepsake.js`.
+
 ### Câu ghim của chủ phòng
 
 Menu **Câu ghim** giữ sẵn những câu hướng dẫn người xem. Bấm **Chép**, dán vào ô bình luận của phòng live bằng tài khoản đang phát, gửi đi, rồi chạm vào bình luận đó và chọn ghim. Phần mềm không tự đăng, không tự ghim.
@@ -271,7 +281,7 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 
 ## Bình luận, thống kê và chính sách trong trang quản trị
 
-Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Sắp nói**, **Đã nói**, **Đã loại trừ**), **Thống kê**, **Câu ghim**, **Nick bị khóa** và **Chính sách TikTok**.
+Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Sắp nói**, **Đã nói**, **Đã loại trừ**), **Ảnh bức chữ**, **Thống kê**, **Câu ghim**, **Nick bị khóa** và **Chính sách TikTok**.
 
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
 - **Đã nói**: mọi câu đã phát trên live qua từng buổi, lọc theo loại câu; đổi bộ lọc để xem cả câu phải bỏ.
@@ -293,12 +303,12 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.comment`: như một bình luận của người xem (`user`, `uniqueId`, `comment`).
 - `ongdo.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
 - `ongdo.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
-- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`), `ongdo.join` (`user`, `uniqueId`): như một người vừa vào phòng, trợ lý sẽ chào. `ongdo.regular.test` (`user`): thử lời chào khách quen.
-- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `newYear`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
+- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`, `kind`: `follow` hoặc `share`), `ongdo.join` (`user`, `uniqueId`): như một người vừa vào phòng, trợ lý sẽ chào. `ongdo.regular.test` (`user`): thử lời chào khách quen.
+- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `newYear`, `follow`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.quiz.now`: đố ngay một chữ, kể cả khi đang tắt đố tự động.
 - `ongdo.tet.preview` (`id` là mã ngày trong `lib/tet.cjs`, để trống là thôi): xem thử một ngày Tết trong 3 phút.
-- `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`; `greeterOn`, `greeterVoice`, `regularsOn`; `roomGiftMinutes`: 0 là tắt, 1, 2, 3, 5; `quizMinutes`: 0 là tắt, 2, 3, 5, 10; `tetOn`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.newSession`: xóa bảng vàng, dây treo chữ, nghiên mực và số follow đang đếm để bắt đầu buổi mới.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`; `greeterOn`, `greeterVoice`, `regularsOn`; `roomGiftMinutes`: 0 là tắt, 1, 2, 3, 5; `followGoal`: 0 là tắt, 5, 10, 20, 30, 50; `quizMinutes`: 0 là tắt, 2, 3, 5, 10; `tetOn`; `keepHint`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
 - `ongdo.pinned`, `ongdo.pinned.save` (`id`, `text`; không có `id` là thêm), `ongdo.pinned.remove` (`id`): câu ghim của chủ phòng.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
