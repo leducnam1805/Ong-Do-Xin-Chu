@@ -132,6 +132,14 @@ button, input, select { font: inherit; }
 .easel.hanging .paper { animation: to-line .95s ease-in forwards; }
 @keyframes to-line { to { transform: translate(-300px, -330px) scale(.22); opacity: 0; } }
 
+/* Lời nhắc chụp màn hình: gắn trên khung giấy, hiện lúc chữ đã đóng dấu và đi theo tờ giấy khi treo lên dây */
+.keep-hint {
+  position: absolute; left: 50%; top: -52px; padding: 8px 30px; border-radius: 999px; z-index: 3; white-space: nowrap;
+  background: var(--night); border: 3px solid var(--gold); color: var(--gold-light); font-size: 30px; font-weight: 700; line-height: 1.3;
+  opacity: 0; transform: translate(-50%, 14px);
+}
+.easel.keepsake .keep-hint { opacity: 1; transform: translate(-50%, 0); transition: opacity .3s .4s, transform .3s .4s; }
+
 /* Người trong sân */
 .master { position: absolute; left: 270px; top: 1008px; width: 540px; z-index: 10; }
 .master img { width: 100%; display: block; transform-origin: 50% 90%; }

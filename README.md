@@ -244,6 +244,15 @@ Muốn dùng bài khác thì chép file mp3 đè lên file đó rồi tải lạ
 
 File nằm trong `public/assets/nhac/qua` và `public/assets/nhac/nhay`, dựng bằng `node scripts/build-tieng-qua.mjs` (cần `ffmpeg`). Giai điệu do dự án tự soạn, bản thu có giấy phép CC0, nguồn ở `scripts/nguon-tieng/NGUON.md`. Muốn thay nhạc nhảy thì giữ hũ vỡ ở giây 1,9 và nhịp 140.
 
+### Khách giữ ảnh bức chữ
+
+Server chỉ chạy trên máy này nên khách không tự vào lấy ảnh được. Có hai cách, không cách nào tự đưa ảnh lên mạng:
+
+- **Khách tự chụp màn hình:** chữ viết xong, đóng dấu thì trên khung giấy hiện "Chụp màn hình giữ chữ nhé!" cho tới lúc treo lên dây, khoảng 5 giây. Lượt viết không dài thêm. Tắt được ở menu **Ảnh bức chữ**.
+- **Bạn gửi cho khách:** menu **Ảnh bức chữ** ở trang quản trị, tìm tên khách rồi bấm **Chép ảnh** để dán vào tin nhắn, hoặc **Tải ảnh** (PNG 1080 × 1440) để đăng. **Tải các ảnh đang hiện** thì tải cả loạt. Đăng công khai thì bỏ chọn **Ghi tên người xin lên ảnh**.
+
+Các bức của buổi live cũ được dựng lại từ tên chữ, nên không có lời chúc, chữ Hán có thể khác bức đã viết, và không có chữ lập trình. Chữ tặng cả phòng và chữ đố không nằm trong danh sách. Lời thử không được lưu; xem bằng mục **Mấy bức mới nhất, cả lời thử**. Cách vẽ nằm trong `public/js/keepsake.js`.
+
 ### Câu ghim của chủ phòng
 
 Menu **Câu ghim** giữ sẵn những câu hướng dẫn người xem. Bấm **Chép**, dán vào ô bình luận của phòng live bằng tài khoản đang phát, gửi đi, rồi chạm vào bình luận đó và chọn ghim. Phần mềm không tự đăng, không tự ghim.
@@ -269,7 +278,7 @@ Bình luận được lọc theo [Nguyên tắc cộng đồng của TikTok](htt
 
 ## Bình luận, thống kê và chính sách trong trang quản trị
 
-Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Sắp nói**, **Đã nói**, **Đã loại trừ**), **Thống kê**, **Câu ghim**, **Nick bị khóa** và **Chính sách TikTok**.
+Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (gồm **Đang live**, **Tất cả bình luận**, **Sắp nói**, **Đã nói**, **Đã loại trừ**), **Ảnh bức chữ**, **Thống kê**, **Câu ghim**, **Nick bị khóa** và **Chính sách TikTok**.
 
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
 - **Đã nói**: mọi câu đã phát trên live qua từng buổi, lọc theo loại câu; đổi bộ lọc để xem cả câu phải bỏ.
@@ -295,7 +304,7 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.quiz.now`: đố ngay một chữ, kể cả khi đang tắt đố tự động.
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`; `greeterOn`, `greeterVoice`; `roomGiftMinutes`: 0 là tắt, 1, 2, 3, 5; `quizMinutes`: 0 là tắt, 2, 3, 5, 10), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`; `greeterOn`, `greeterVoice`; `roomGiftMinutes`: 0 là tắt, 1, 2, 3, 5; `quizMinutes`: 0 là tắt, 2, 3, 5, 10; `keepHint`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
 - `ongdo.pinned`, `ongdo.pinned.save` (`id`, `text`; không có `id` là thêm), `ongdo.pinned.remove` (`id`): câu ghim của chủ phòng.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).

@@ -156,6 +156,7 @@ function updateState(state) {
   $('ttsStatus').textContent = tts.ready ? '' : `Giọng đọc chưa sẵn sàng (${tts.status}). Lời ông đồ vẫn hiện thành chữ.`;
   renderVoices(tts, settings);
   jarDance = settings.jarDance;
+  $('keepHint').hidden = !settings.keepHint;
   giftSounds = settings.giftSounds;
   $('greeter').hidden = !settings.greeterOn;
   roomGift = state.roomGift && { at: performance.now() + state.roomGift.leftMs, hope: state.roomGift.hope };
@@ -249,7 +250,7 @@ function courtBow() {
 
 function resetEasel(event) {
   writer.clear();
-  easel.classList.remove('named', 'sealed', 'hanging', 'busy', 'quiz');
+  easel.classList.remove('named', 'sealed', 'hanging', 'busy', 'quiz', 'keepsake');
   easel.dataset.tier = event?.tier ?? 0;
   easel.dataset.size = event?.work?.kind ? 'code' : { 3: 4 }[event?.work?.size] ?? event?.work?.size ?? 1; // ba chữ viết trên giấy ngang của bức bốn chữ
   const [w, h] = { 1: [1000, 1000], 2: [500, 1000], 4: [2000, 500], code: [2000, 760] }[easel.dataset.size];
@@ -372,6 +373,7 @@ async function perform(event) {
   $('wishBubble').textContent = '';
   if (event.work) {
     easel.classList.add('named', 'sealed');
+    if (!event.practice) easel.classList.add('keepsake');
     audio.playStamp();
     $('speechText').textContent = event.meaning ? `Chữ ${event.work.name} ${event.meaning}.${personal ? ' ' : '\n'}${event.blessing}` : event.blessing;
     if (event.points) particles.spawnFloatingText(`+${event.points} điểm bút`, 540, 1330, '#ffe3a1');
@@ -440,6 +442,7 @@ async function performQuiz(event) {
   audio.playStamp();
   $('speechText').textContent = `${event.ttsText}${winner ? ` ${winner.ttsPraise}` : ' Lần này chưa ai đoán trúng, lát nữa lão đố chữ khác.'}`;
   if (winner) {
+    easel.classList.add('keepsake');
     showBanner(`${winner.user} đoán đúng rồi!`, 3500);
     particles.spawnFloatingText(`+${winner.points} điểm bút`, 540, 1330, '#ffe3a1');
     particles.spawnPetalRain();

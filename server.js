@@ -16,6 +16,7 @@ const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks, LIKE_THANKS } = require('./lib/thanks.cjs');
 const { CommentArchive, EXCLUDED, INTENTS } = require('./lib/comment-archive.cjs');
 const { PolicyFile } = require('./lib/policy-file.cjs');
+const { listKeepsakes } = require('./lib/keepsakes.cjs');
 const { PinnedLines } = require('./lib/pinned-lines.cjs');
 const { toCsv } = require('./lib/csv.cjs');
 const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/comment-files.cjs');
@@ -262,6 +263,7 @@ const DEFAULT_STATE = {
     ttsVoice: DEFAULT_VOICE,
     viewerVoiceOn: true,        // tên rõ nữ, nam thì người xem tự nói bình luận
     viewerVoicesOff: [],        // giọng không dùng cho người xem
+    keepHint: true,             // nhắc khách chụp màn hình lúc chữ viết xong
     greeterOn: true,            // trợ lý chào người mới vào phòng
     greeterVoice: GREETER_VOICE,
     roomGiftMinutes: 2,         // mấy phút tặng chữ cả phòng một lần, 0 là tắt (lib/room-gift.cjs)
@@ -574,7 +576,7 @@ const Rituals = {
       return reading && `${thanks} ${reading}`.length <= 160 ? `${thanks} ${reading}` : thanks;
     };
 
-    const shown = { ...publicWork(work), user: scholar.name, tier };
+    const shown = { ...publicWork(work), user: scholar.name, tier, blessing, at: Date.now() };
     if (replaces) {
       state.recentWorks = state.recentWorks.map((item) => (item === replaces.recent ? shown : item));
     } else {
@@ -612,6 +614,7 @@ const Rituals = {
       const given = {
         uniqueId: params.uniqueId, nickname: params.user, comment: params.comment,
         group: wish?.group, work: work.name, tier, coins,
+        picture: { work: publicWork(work), user: scholar.name, tier, blessing },
         ...(entry && { eventId: entry.eventId })
       };
       if (historyId) liveHistory.changeCalligraphy(historyId, given);
@@ -1797,6 +1800,19 @@ app.get('/api/spoken', answer((req, res) => {
   res.json(archive.spoken({
     session: Number(session) || 0, query: String(q || '').slice(0, 100), kind: String(kind || ''), result: String(result || ''), before: Number(before) || 0
   }));
+}));
+
+// Bức chữ để vẽ lại thành ảnh. session -1: mấy bức mới nhất trên dây treo, có cả lời thử vì lời thử không được lưu.
+app.get('/api/keepsakes', answer((req, res) => {
+  const { session, q, before } = req.query;
+  const query = String(q || '').slice(0, 100);
+  if (Number(session) === -1) {
+    const rows = state.recentWorks.map(({ user, tier, blessing = '', at = Date.now(), ...work }, index) => ({
+      id: state.recentWorks.length - index, at, nickname: user, work: work.name, channel: state.tiktok.username, picture: JSON.stringify({ work, user, tier, blessing })
+    }));
+    return res.json(listKeepsakes(rows, { query }));
+  }
+  res.json(listKeepsakes(liveHistory.writtenWorks(Number(session) || 0), { query, before: Number(before) || 0, nameOf: sanitizeUserName }));
 }));
 
 app.get('/api/comment-stats', answer(async (req, res) => {
