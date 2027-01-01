@@ -267,28 +267,32 @@ async function speak(event, kind, text, prepared, readingMs, voiceWaitMs = MAX_V
   ]));
 }
 
+// Dùng giọng đang chọn, không dùng giọng lúc người đó vào hàng: đổi giọng thì lượt kế tiếp đổi ngay.
+const prepareVoice = (item, text) => (audio.ttsEnabled && text ? audio.fetchZeroTtsAudio(text, $('selectVoice').value || item.ttsVoice) : null);
+// Nhịp chậm là của ông đồ, người xem nói bình thường.
+const prepareAsk = (item) => (audio.ttsEnabled && item.ttsAsk ? audio.fetchZeroTtsAudio(item.ttsAsk, item.ttsAskVoice, 1) : null);
+
+/** Tạo sẵn giọng cho các lượt sắp tới, tới hết người xin chữ gần nhất. Server giữ lại nên lúc đọc không phải chờ. */
+async function prepareNext() {
+  for (const next of queue.all()) {
+    await prepareVoice(next, next.ttsIntro);
+    await prepareAsk(next);
+    await prepareVoice(next, next.ttsReply);
+    await prepareVoice(next, next.ttsText);
+    if (next.type === 'calligraphy') return;
+  }
+}
+
 async function perform(event) {
   const plan = planTurn(event, queue.freeWaiting);
   const quick = plan.mode === 'quick';
   // Trong lúc viết có câu mở của ông đồ (cảm ơn quà, đọc hộ bình luận, lời với cả phòng) và lời người xem tự nói;
   // nét cuối khô thì ông đồ nói lời tặng. Máy tạo giọng lần lượt, theo đúng thứ tự sẽ đọc.
-  // Dùng giọng đang chọn, không dùng giọng lúc người đó vào hàng: đổi giọng thì lượt kế tiếp đổi ngay.
-  const prepareVoice = (item, text) => (audio.ttsEnabled && text ? audio.fetchZeroTtsAudio(text, $('selectVoice').value || item.ttsVoice) : null);
-  // Nhịp chậm là của ông đồ, người xem nói bình thường.
-  const prepareAsk = (item) => (audio.ttsEnabled && item.ttsAsk ? audio.fetchZeroTtsAudio(item.ttsAsk, item.ttsAskVoice, 1) : null);
   const introReady = prepareVoice(event, event.ttsIntro);
   const askReady = Promise.resolve(introReady).then(() => prepareAsk(event));
   const replyReady = askReady.then(() => prepareVoice(event, event.ttsReply));
   const giftReady = replyReady.then(() => prepareVoice(event, event.ttsText));
-  // Xong thì tạo luôn hai câu của người kế tiếp; server giữ lại nên lượt sau không phải chờ.
-  giftReady.then(async () => {
-    const [next] = queue.upcoming(1);
-    if (!next) return;
-    await prepareVoice(next, next.ttsIntro);
-    await prepareAsk(next);
-    await prepareVoice(next, next.ttsReply);
-    await prepareVoice(next, next.ttsText);
-  });
+  giftReady.then(prepareNext);
   const begun = performance.now();
   const until = (mark) => wait(mark - (performance.now() - begun));
 
@@ -409,6 +413,17 @@ function enqueue(event) {
   if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
   renderQueue();
   runQueue();
+}
+
+const ROOM_VOICE_WAIT_MS = 25000;
+/**
+ * Lời với cả phòng và lời cảm ơn tim chen trước người đang chờ, nên đợi có giọng rồi mới vào hàng:
+ * trong lúc đó người khác vẫn được viết, còn câu nói ra thì không bị im.
+ */
+async function enqueueRoom(event) {
+  if (event.type === 'announce' && !performing) showBanner(event.title);
+  await Promise.race([prepareVoice(event, event.ttsIntro || event.ttsText), wait(ROOM_VOICE_WAIT_MS)]);
+  enqueue(event);
 }
 
 /** Người xem đổi chữ khi chưa tới lượt. Lỡ đã viết rồi thì thôi. */
@@ -608,9 +623,11 @@ function showGift({ key, user, avatar, gift, coins, tier }) {
 function handleEvent(event) {
   switch (event?.type) {
     case 'calligraphy':
+      enqueue(event);
+      break;
     case 'announce':
     case 'thanks':
-      enqueue(event);
+      enqueueRoom(event);
       break;
     case 'changeWork':
       changeWork(event);
