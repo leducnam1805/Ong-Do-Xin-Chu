@@ -4,8 +4,10 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import calligraphy from '../lib/calligraphy.cjs';
+import examTalk from '../lib/exam-talk.cjs';
 
 const { readWish } = calligraphy;
+const { CHEERS } = examTalk;
 
 const root = path.join(import.meta.dir, '..');
 // Dưới 32768: từ đó trở lên hệ điều hành cấp cho kết nối ra ngoài, dễ trùng.
@@ -20,6 +22,7 @@ const alerts = [];
 const gifts = [];
 const heard = [];
 const askedBack = [];
+const cheered = [];
 const states = [];
 
 const rpc = async (method, params = {}) => {
@@ -70,6 +73,7 @@ beforeAll(async () => {
     if (method === 'ongdo.heard') heard.push(params);
     if (method === 'ongdo.state') states.push(params);
     if (method === 'ongdo.askBack') askedBack.push(params);
+    if (method === 'ongdo.cheer') cheered.push(params);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
   await rpc('live.connect', { username: 'kenh_thu' });
@@ -111,6 +115,22 @@ describe('Sân chữ trong một buổi live', () => {
     await Bun.sleep(3600);
     live('CHAT', 'Xin Trước', { content: 'chúc ông mạnh khỏe' });
     expect(await waitFor(() => heard.find(({ user }) => user === 'Xin Trước'))).toMatchObject({ work: 'My', greets: true });
+  }, 15000);
+
+  it('lo thi khi đã có lượt thì hiện thẻ động viên, chữ đã xin vẫn giữ', async () => {
+    live('CHAT', 'Lo Thi', { content: 'xin chữ My' });
+    await waitFor(() => turnsOf('Lo Thi')[0]);
+    await Bun.sleep(3600);
+    live('CHAT', 'Lo Thi', { content: 'Mai thi rồi mà lo quá ông ạ' });
+    const card = await waitFor(() => cheered.find(({ user }) => user === 'Lo Thi'));
+    expect(CHEERS.worry).toContain(card.text);
+    expect(turnsOf('Lo Thi')).toHaveLength(1);
+
+    live('CHAT', 'Chưa Xin', { content: 'mai con thi' });
+    const turn = await waitFor(() => turnsOf('Chưa Xin')[0]);
+    expect(CHEERS.soon).toContain(turn.blessing);
+    live('CHAT', 'Chưa Xin', { content: 'lo quá ông ơi' });
+    expect(CHEERS.worry).toContain((await waitFor(() => cheered.find(({ user }) => user === 'Chưa Xin'))).text);
   }, 15000);
 
   it('chỉ gõ "con" thì được hỏi lại một lần, không chiếm lượt', async () => {

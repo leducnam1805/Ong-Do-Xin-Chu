@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent, ControlAction } = require('tiktok-live-connector');
 const { normalizeGiftPayload, getGiftComboDelta } = require('./lib/tiktok-gift-payload.cjs');
 const { LiveHistory, eventTime } = require('./lib/live-history.cjs');
+const { isBareWorry, pickCheer } = require('./lib/exam-talk.cjs');
 const { WORKS, GROUP_LABELS, BY_ID, readWish, isRaisingHand, isInDistress, soundsLikeAsking, paperTier, pickWork, pickBlessing, composeSpeech, explainWork, publicWork } = require('./lib/calligraphy.cjs');
 const { composeAsk, composeReading, hasContact } = require('./lib/read-aloud.cjs');
 const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
@@ -753,6 +754,13 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   }
   const key = userKey(sanitizeUserName(user), uniqueId);
   const now = Date.now();
+  // Vừa nói chuyện thi xong mà than "lo quá ông ơi" thì vẫn là lo thi.
+  const turnBefore = freeTurns.get(key);
+  if (!wish && !blocked && !distress && turnBefore && now - turnBefore.at < FREE_TURN_MS && (turnBefore.cheeredAt || turnBefore.wish?.group === 'exam') && isBareWorry(clean)) {
+    unread('cheered');
+    cheerOn(turnBefore, { user, uniqueId, avatar }, now, 'worry');
+    return null;
+  }
   if (hand) answerRaisedHand(key, { user, uniqueId, avatar }, now);
   if (!wish) {
     unread(distress ? 'distress' : blocked ? 'blocked' : hand ? 'hand' : soundsLikeAsking(clean) ? 'missed' : 'chat');
@@ -767,8 +775,8 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   commentCooldownMap.set(key, now);
   trimMap(commentCooldownMap, 600);
 
-  // Lời chúc ông đồ không thay chữ mà họ đã xin trước đó.
-  if (!(wish.greets && !wish.work && lastWishes.has(key))) {
+  // Lời chúc ông đồ, hay chuyện thi cử kể thêm, không thay chữ mà họ đã xin trước đó.
+  if (!(((wish.greets && !wish.work) || wish.told) && lastWishes.has(key))) {
     lastWishes.delete(key);
     lastWishes.set(key, { wish, comment });
   }
@@ -780,6 +788,11 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   }
   if (wish.distress) {
     unread('distress');
+    return null;
+  }
+  if (wish.told) {
+    unread('cheered');
+    cheerOn(turn, { user, uniqueId, avatar }, now, wish.exam);
     return null;
   }
   if (!turn.started && wantsAnother(turn, wish)) {
@@ -796,6 +809,15 @@ function remindOfTurn(turn, { user, uniqueId, avatar }, now, greets = false) {
   broadcastNotification('ongdo.heard', {
     id: turn.id, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', work: turn.work.name,
     greets, started: turn.started, minutesLeft: Math.ceil((turn.at + FREE_TURN_MS - now) / 60000)
+  });
+}
+
+/** Đang có lượt mà kể chuyện thi cử: giữ chữ cũ, hiện thẻ động viên. Mỗi người nhiều nhất một thẻ mỗi 20 giây. */
+function cheerOn(turn, { user, uniqueId, avatar }, now, kind) {
+  if (now - (turn.cheeredAt || 0) < 20000) return;
+  turn.cheeredAt = now;
+  broadcastNotification('ongdo.cheer', {
+    id: turn.id, user: sanitizeUserName(user || uniqueId), avatar: avatar || '', text: pickCheer(kind)
   });
 }
 

@@ -173,6 +173,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 - Xin chữ mà chưa tới lượt thì hiện thẻ "Lão nghe rồi" kèm chữ sẽ viết và số người còn chờ. Xin lại trong 10 phút thì thẻ nhắc đang chờ, đang viết hay đã tặng.
 - Chưa tới lượt mà xin sang chữ khác thì chữ được đổi, giữ nguyên chỗ trong hàng và vẫn là một lượt. Đang viết hoặc đã viết xong thì không đổi nữa.
 - Chúc chính ông đồ ("Con chúc ông mạnh khỏe") thì ông đồ cảm ơn trước rồi tặng một chữ hợp với lời chúc. Chúc ông bà, thầy cô hay người nhà thì vẫn là xin chữ như thường.
+- Kể chuyện thi cử ("Mai thi rồi mà lo quá ông ạ", "đi thi được 10", "con thi trượt rồi") thì cũng được một chữ, kèm lời động viên đúng chuyện đó. Đang có lượt rồi thì giữ nguyên chữ cũ và hiện thẻ động viên, không đọc thành tiếng. Sửa lời và cách nhận ra câu trong `lib/exam-talk.cjs`.
 - Chỉ gõ "con", "em", "cho con với" thì hiện thẻ hỏi "Con muốn xin chữ gì? Gõ tên con cũng được.", mỗi người nhiều nhất một lần mỗi phút. Gõ chữ Hán (福禄寿) cũng được nếu các chữ đó có trong kho.
 - Một chuỗi quà liên tiếp chỉ tính là một lượt, theo tổng số xu.
 - Chữ lập trình không có bản hai hay bốn chữ. Quà từ 20 xu thì tờ giấy có thêm một dòng ví dụ khai báo.
@@ -350,6 +351,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 ├── requirements.txt              # Thư viện Python của giọng đọc
 ├── lib/
 │   ├── calligraphy.cjs           # Kho chữ, lời chúc, từ khóa, hạng giấy
+│   ├── exam-talk.cjs             # Chuyện thi cử: nhận ra câu lo thi, lời động viên
 │   ├── name-words.cjs            # Tên người và từ ghép: chữ Hán, từ dễ nhầm với tên
 │   ├── read-aloud.cjs            # Đọc bình luận: phiên âm và lọc trước khi đọc to
 │   ├── moderation.cjs            # Lời nào bị lọc, lời nào khóa nick
