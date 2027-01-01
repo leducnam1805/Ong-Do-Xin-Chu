@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { TurnQueue, planTurn, QUICK_THRESHOLD } from '../public/js/calligraphy-queue.js';
+import { TurnQueue, planTurn, QUICK_FROM, CROWDED_ABOVE } from '../public/js/calligraphy-queue.js';
 
 const single = { id: 'dat', size: 1 };
 const free = (user) => ({ type: 'calligraphy', user, tier: 0, work: single });
@@ -43,6 +43,16 @@ describe('hàng chờ xin chữ', () => {
     expect(drain(queue)).toEqual(['Cả Nhà', 'quà', 'a', 'b', 'c']);
   });
 
+  it('viết nhanh rồi vẫn cảm ơn tim, chỉ bỏ khi thật đông', () => {
+    const queue = new TurnQueue();
+    const thanks = { type: 'thanks', user: 'Cả Nhà' };
+    for (let i = 0; i < CROWDED_ABOVE; i++) queue.add(free(`f${i}`));
+    expect(queue.add(thanks)).toBe(true);
+    queue.next();
+    queue.add(free('thêm'));
+    expect(queue.add(thanks)).toBe(false);
+  });
+
   it('lời với cả phòng đi trước quà và không tính là người chờ', () => {
     const queue = new TurnQueue();
     queue.add(gift('lon', 4));
@@ -54,9 +64,11 @@ describe('hàng chờ xin chữ', () => {
 });
 
 describe('nhịp của lượt', () => {
-  it('chỉ rút ngắn lượt miễn phí khi hàng dài', () => {
-    expect(planTurn(free('a'), QUICK_THRESHOLD).mode).toBe('full');
-    expect(planTurn(free('a'), QUICK_THRESHOLD + 1).mode).toBe('quick');
+  it('chỉ rút ngắn lượt miễn phí khi có từ hai người chờ', () => {
+    expect(QUICK_FROM).toBe(2);
+    expect(planTurn(free('a'), 1).mode).toBe('full');
+    expect(planTurn(free('a'), 2).mode).toBe('quick');
+    expect(planTurn({ tier: 0, work: { size: 4 } }, 2).mode).toBe('quick');
     expect(planTurn(gift('a', 1), 40).mode).toBe('full');
   });
 

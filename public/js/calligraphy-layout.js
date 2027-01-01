@@ -4,17 +4,21 @@
  */
 const BOX = 1024;
 
-/** Chữ Hán: giấy ngang thì viết ngang, giấy đứng thì viết dọc. */
-function layoutHan(han, glyphs, width, height) {
+const NAME_GAP = 0.3; // khoảng hở giữa hai tên, tính theo cỡ một chữ
+
+/** Chữ Hán: giấy ngang thì viết ngang, giấy đứng thì viết dọc. `first`: số chữ của tên đầu khi bức có hai tên. */
+function layoutHan(han, glyphs, width, height, first = 0) {
   const chars = [...han].filter((char) => glyphs[char]);
   const horizontal = width > height;
-  const cell = horizontal ? Math.min(width / chars.length, height) : Math.min(width, height / chars.length);
-  const offsetX = (width - (horizontal ? cell * chars.length : cell)) / 2;
-  const offsetY = (height - (horizontal ? cell : cell * chars.length)) / 2;
+  const length = chars.length + (first ? NAME_GAP : 0);
+  const cell = horizontal ? Math.min(width / length, height) : Math.min(width, height / length);
+  const offsetX = (width - (horizontal ? cell * length : cell)) / 2;
+  const offsetY = (height - (horizontal ? cell : cell * length)) / 2;
+  const at = (index) => (index + (first && index >= first ? NAME_GAP : 0)) * cell;
   return chars.map((char, index) => ({
     data: glyphs[char],
-    x: offsetX + (horizontal ? index * cell : 0),
-    y: offsetY + (horizontal ? 0 : index * cell),
+    x: offsetX + (horizontal ? at(index) : 0),
+    y: offsetY + (horizontal ? 0 : at(index)),
     size: cell
   }));
 }
@@ -35,10 +39,10 @@ function lineBreaks(text) {
 }
 
 /** Chữ Latin và ký hiệu: chọn cách ngắt dòng cho chữ to nhất. */
-function layoutLatin(text, glyphs, width, height) {
+function layoutLatin(text, glyphs, width, height, choices = lineBreaks(text)) {
   const measure = (line) => [...line].reduce((sum, char) => sum + (glyphs[char]?.width ?? 0), 0) / BOX;
   let best = null;
-  for (const lines of lineBreaks(text)) {
+  for (const lines of choices) {
     const size = Math.min(height / lines.length, width / Math.max(...lines.map(measure)));
     if (!best || size > best.size * 1.05) best = { lines, size };
   }
@@ -57,12 +61,13 @@ function layoutLatin(text, glyphs, width, height) {
 }
 
 /** Chữ quốc ngữ có dấu chồng trên chữ hoa và dấu nặng dưới chân, nên thu nhỏ một chút để dấu không ra ngoài giấy. */
-function layoutVietnamese(text, glyphs, width, height) {
-  return layoutLatin(text, glyphs, width * 0.94, height * 0.84).map((glyph) => (
+function layoutVietnamese({ name, names }, glyphs, width, height) {
+  return layoutLatin(name, glyphs, width * 0.94, height * 0.84, names && [names]).map((glyph) => (
     { ...glyph, x: glyph.x + width * 0.03, y: glyph.y + height * 0.13 }));
 }
 
+/** Bức hai tên (`work.names`): chữ quốc ngữ thì mỗi tên một dòng, chữ Hán thì có khoảng hở ở giữa. */
 export function layoutWork(work, { han, latin }, width, height) {
-  if (work.kind === 'latin') return layoutVietnamese(work.name, latin, width, height);
-  return work.kind === 'code' ? layoutLatin(work.name, latin, width, height) : layoutHan(work.han, han, width, height);
+  if (work.kind === 'latin') return layoutVietnamese(work, latin, width, height);
+  return work.kind === 'code' ? layoutLatin(work.name, latin, width, height) : layoutHan(work.han, han, width, height, work.names?.[0].split(' ').length);
 }

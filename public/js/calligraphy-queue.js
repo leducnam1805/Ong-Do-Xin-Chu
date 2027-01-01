@@ -3,7 +3,8 @@
  * Chỉ là tính toán thuần, không đụng tới DOM, nên kiểm thử được riêng.
  */
 
-export const QUICK_THRESHOLD = 5;
+export const QUICK_FROM = 2;      // từ hai người chờ thì viết nhanh: khách chỉ ở lại khoảng một phút
+export const CROWDED_ABOVE = 5;  // đông hơn thế thì bỏ lời cảm ơn tim
 const RAISED = 8; // dưới lời với cả phòng (9), trên mọi khổ giấy của quà
 
 /** Mốc thời gian (ms) trong một lượt: viết từ `write` đến `give`, treo chữ ở `hang`. */
@@ -16,13 +17,13 @@ const PLANS = Object.freeze({
   thanks: { prepare: 100, write: 100, give: 200, hang: 4500, end: 5000 }
 });
 
-/** Lượt miễn phí viết nhanh hơn khi hàng miễn phí dài, nhưng vẫn đọc đủ ý nghĩa của chữ; quà luôn được viết đủ nhịp. */
+/** Lượt miễn phí viết nhanh hơn ngay khi có từ hai người chờ, nhưng vẫn đọc đủ ý nghĩa của chữ; quà luôn được viết đủ nhịp. */
 export function planTurn(event, freeWaiting = 0) {
   let mode = 'full';
   if (event.type === 'thanks') mode = 'thanks';
   else if (!event.work) mode = 'spoken';
   else if (event.work.kind === 'code' && event.tier >= 3) mode = 'pair';
-  else if (event.tier === 0 && freeWaiting > QUICK_THRESHOLD) mode = 'quick';
+  else if (event.tier === 0 && freeWaiting >= QUICK_FROM) mode = 'quick';
   else if (event.tier === 0) mode = event.work.size > 1 ? 'pair' : 'full';
   else if (event.work.size === 4) mode = 'grand';
   else if (event.work.size === 2) mode = event.tier === 4 ? 'grand' : 'pair';
@@ -52,7 +53,7 @@ export class TurnQueue {
    * Lời cảm ơn tim chen trước lượt miễn phí, nhưng bỏ qua khi đông người chờ.
    */
   add(event) {
-    if (event.type === 'thanks' && (this.free.length > QUICK_THRESHOLD || this.priority.some((item) => item.event.type === 'thanks'))) return false;
+    if (event.type === 'thanks' && (this.free.length > CROWDED_ABOVE || this.priority.some((item) => item.event.type === 'thanks'))) return false;
     const rank = event.type === 'announce' ? 9 : event.type === 'thanks' ? 0.5 : event.tier || 0;
     if (rank === 0) {
       if (this.free.length >= this.maxFree) return false;
