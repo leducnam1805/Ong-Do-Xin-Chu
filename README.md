@@ -325,6 +325,8 @@ Khi đã kết nối một phòng live, server tự ghi mọi sự kiện vào S
 
 - `sessions`: mỗi dòng là một phiên live (`room_id`, `username`, `started_at`, `ended_at`). Kết nối lại cùng phiên thì ghi tiếp vào dòng cũ. `ended_at` trống nếu server tắt khi live chưa kết thúc.
 - `events`: mỗi dòng là một sự kiện, cột `type` gồm `comment`, `gift`, `like`, `follow`, `share`, `join`, `viewers`. Một chuỗi combo quà là một dòng. `quantity` là số quà, số tim hoặc số người xem; `coins` là tổng xu.
+- Mọi bình luận của người xem nằm ở các dòng `type = 'comment'`, kể cả câu bị lọc và câu ông đồ không đáp. Câu hỏi gửi qua mục Hỏi đáp lưu nguyên văn; nhãn dán lưu là `[nhãn dán]`. Cơ sở dữ liệu đang bị khóa thì server giữ bình luận lại và ghi bù. Lúc mất kết nối, TikTok chỉ gửi lại vài câu gần nhất nên có thể sót.
+- Khi chép cơ sở dữ liệu đi nơi khác, tắt server rồi chép cả ba file `live-history.sqlite`, `-wal` và `-shm`; dữ liệu mới nhất có thể còn nằm trong `-wal`.
 - `calligraphy`: mỗi dòng là một bức chữ đã cho trong buổi live (`unique_id`, `nickname`, `comment` là điều mong, `wish_group` là nhóm điều mong, riêng chữ lập trình là `code`, `work` là mã bức chữ, `tier` là hạng giấy, `coins`, `event_id` là bình luận được chữ, trống nếu là quà, `started_at` và `written_at` là lúc bắt đầu lượt và lúc viết xong; trừ `created_at` là ra thời gian khách chờ).
 - Thời gian là mili giây UTC (Unix epoch).
 

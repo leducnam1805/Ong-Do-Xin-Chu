@@ -126,6 +126,37 @@ describe('Live history', () => {
     expect(() => broken.attach(new EventEmitter(), 'x')).not.toThrow();
   });
 
+  it('stores stickers and Q&A questions, which TikTok sends outside chat', () => {
+    const connection = connect();
+    connection.emit('emote', message('1', { emoteList: [{ emoteId: '9' }] }));
+    connection.emit('questionNew', { common: { msgId: '2', createTime: '1798378000000' }, data: { content: 'Ông ơi con thi đỗ không?', user } });
+    connection.emit('questionNew', { common: { msgId: '3' }, data: undefined });
+    expect(rows('SELECT type, comment, unique_id FROM events ORDER BY id')).toEqual([
+      { type: 'comment', comment: '[nhãn dán]', unique_id: 'minh.tam' },
+      { type: 'comment', comment: 'Ông ơi con thi đỗ không?', unique_id: 'minh.tam' }
+    ]);
+  });
+
+  it('keeps comments that arrive while the database is locked, and saves them afterwards', () => {
+    const connection = connect();
+    connection.emit('chat', message('1', { content: 'a' }));
+    history.db.exec('PRAGMA busy_timeout = 0');
+    const other = new Database(file);
+    other.exec('BEGIN IMMEDIATE');
+    connection.emit('chat', message('2', { content: 'b' }));
+    connection.emit('chat', message('3', { content: 'c' }));
+    history.saveUnsaved();
+    expect(history.unsaved.length).toBe(2);
+    other.exec('ROLLBACK');
+    other.close();
+    connection.emit('disconnected', {});
+    history.saveUnsaved();
+    expect(rows('SELECT comment, created_at FROM events ORDER BY id')).toEqual(
+      ['a', 'b', 'c'].map((comment) => ({ comment, created_at: 1798378000000 }))
+    );
+    expect(rows('SELECT COUNT(*) AS n, MAX(ended_at) AS ended FROM sessions')).toEqual([{ n: 1, ended: 1798379000000 }]);
+  });
+
   it('writes a file other tools can open while the server is running', () => {
     connect().emit('chat', message('1', { content: 'a' }));
     const reader = new Database(file, { readonly: true });
