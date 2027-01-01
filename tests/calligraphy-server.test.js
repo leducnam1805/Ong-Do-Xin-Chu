@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import calligraphy from '../lib/calligraphy.cjs';
 import examTalk from '../lib/exam-talk.cjs';
+import liveHistory from '../lib/live-history.cjs';
+import regulars from '../lib/regulars.cjs';
 import thanks from '../lib/thanks.cjs';
 
 const { readWish } = calligraphy;
@@ -26,6 +28,7 @@ const heard = [];
 const askedBack = [];
 const cheered = [];
 const welcomed = [];
+const regularsMet = [];
 const quizzes = [];
 const states = [];
 
@@ -58,6 +61,12 @@ const turnsOf = (name) => events.filter((event) => event.type === 'calligraphy' 
 
 beforeAll(async () => {
   dir = mkdtempSync(path.join(tmpdir(), 'san-chu-'));
+  const lastWeek = new liveHistory.LiveHistory(path.join(dir, 'live-history.sqlite'), { now: () => Date.now() - 7 * 86400000 });
+  lastWeek.sessionId = lastWeek.openSession('phong-cu', 'kenh_thu');
+  for (const name of ['Khách Quen', 'Quen Chúc']) {
+    lastWeek.recordCalligraphy({ uniqueId: name, nickname: name, comment: 'xin chữ an', group: 'peace', work: 'An', tier: 0, coins: 0 });
+  }
+  lastWeek.close();
   server = Bun.spawn(['bun', '--preload', './tests/fixtures/fake-tiktok.mjs', 'server.js'], {
     cwd: root,
     env: { ...process.env, PORT: String(port), DATA_DIR: dir, DISABLE_ZEROTTS_WORKER: '1', DISABLE_TIKTOK_AUTOCONNECT: '1', CONNECT_RETRY_SECONDS: '1,1' },
@@ -79,6 +88,7 @@ beforeAll(async () => {
     if (method === 'ongdo.state') states.push(params);
     if (method === 'ongdo.askBack') askedBack.push(params);
     if (method === 'ongdo.cheer') cheered.push(params);
+    if (method === 'ongdo.regular') regularsMet.push(params);
     if (method === 'ongdo.welcome') welcomed.push(params.text);
   };
   await new Promise((resolve) => { socket.onopen = resolve; });
@@ -274,6 +284,42 @@ describe('Sân chữ trong một buổi live', () => {
     expect((await rpc('ongdo.join', { user: 'Hải Yến', uniqueId: 'hai.yen' })).result.greeted).toBe(false);
     await rpc('ongdo.updateSettings', { greeterOn: true });
   }, 20000);
+
+  it('khách quen được ông đồ chào riêng mỗi buổi một lần, tới lượt thì mừng gặp lại', async () => {
+    const met = (name) => regularsMet.filter(({ user }) => user === name);
+    live('MEMBER', 'Khách Quen', {});
+    await waitFor(() => met('Khách Quen')[0]);
+    expect(met('Khách Quen')[0].text).toBe('Con lại tới thăm lão à! Lần trước lão tặng con chữ An.');
+    live('MEMBER', 'Khách Quen', {});
+    live('CHAT', 'Khách Quen', { content: 'chào mọi người' });
+    live('CHAT', 'Khách Quen', { content: 'xin chữ lộc' });
+    const turn = await waitFor(() => turnsOf('Khách Quen')[0]);
+    expect(turn.returning).toBe(true);
+    expect(regulars.TURN_LINES).toContain(turn.ttsReply);
+    // Không có tin vào phòng, chúc ông đồ: vẫn được cảm ơn, và đổi chữ thì lời đó còn nguyên.
+    live('CHAT', 'Quen Chúc', { content: 'chào mọi người' });
+    await waitFor(() => met('Quen Chúc')[0]);
+    live('CHAT', 'Quen Chúc', { content: 'Con chúc ông mạnh khỏe' });
+    expect((await waitFor(() => turnsOf('Quen Chúc')[0])).ttsReply).toBe(regulars.TURN_THANKS);
+    await Bun.sleep(3600);
+    live('CHAT', 'Quen Chúc', { content: 'xin chữ tâm' });
+    const changed = await waitFor(() => events.find(({ type, user }) => type === 'changeWork' && user === 'Quen Chúc'));
+    expect(regulars.TURN_LINES).toContain(changed.ttsReply);
+    expect(met('Khách Quen')).toHaveLength(1);
+    expect(met('Quen Chúc')).toHaveLength(1);
+    expect(met('Minh')).toHaveLength(0);
+  }, 15000);
+
+  it('tắt nhận khách quen thì không chào riêng nữa', async () => {
+    await rpc('ongdo.newSession');
+    await rpc('ongdo.updateSettings', { regularsOn: false });
+    regularsMet.length = 0;
+    live('MEMBER', 'Khách Quen', {});
+    live('CHAT', 'Khách Quen', { content: 'xin chữ an' });
+    expect((await waitFor(() => turnsOf('Khách Quen')[1])).returning).toBe(false);
+    expect(regularsMet).toHaveLength(0);
+    await rpc('ongdo.updateSettings', { regularsOn: true });
+  });
 
   it('viết chữ lập trình còn nguyên ký hiệu', async () => {
     live('CHAT', 'Kiệt', { content: 'Em code C++, xin chữ [ ]( )' });

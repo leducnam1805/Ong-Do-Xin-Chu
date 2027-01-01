@@ -55,6 +55,18 @@ describe('khe cho lời chào', () => {
     expect(slot.take({ busy: false }).text).toBe('hai');
   });
 
+  it('lời chào chung không đẩy lời chào khách quen ra, trừ khi câu đó đã để lâu', () => {
+    const { clock, slot } = make();
+    slot.hold({ text: 'quen', regular: true });
+    slot.hold({ text: 'chung' });
+    expect(slot.take({ busy: true }).text).toBe('quen');
+    clock.now = BUSY_GAP_MS;
+    slot.hold({ text: 'quen', regular: true });
+    clock.now += 31000;
+    slot.hold({ text: 'chung' });
+    expect(slot.take({ busy: true }).text).toBe('chung');
+  });
+
   it('lúc đông thưa hơn, bỏ câu có tên và câu để lâu', () => {
     const { clock, slot } = make();
     slot.hold({ text: 'Em chào Lan!', named: true });

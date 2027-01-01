@@ -360,6 +360,14 @@
       </section>
 
       <section class="card">
+        <h2>Khách quen</h2>
+        <p class="note">Ai từng xin chữ ở buổi live trước thì khi quay lại, ông đồ chào riêng và nhắc chữ đã tặng. Mỗi buổi chào một lần lúc vào phòng, một lần khi viết chữ cho họ.</p>
+        <label class="check"><input type="checkbox" id="regularsOn" /> Nhận ra khách quen</label>
+        <div class="row"><button class="btn" id="btnRegularTest">Thử một khách quen vào phòng</button></div>
+        <p class="note" id="regularsNote" role="status"></p>
+      </section>
+
+      <section class="card">
         <h2>Ông đồ nhảy khi nổ hũ</h2>
         <p class="note">Có quà từ 100 xu thì hũ lộc vỡ và ông đồ đứng lên bàn nhảy 6 giây. Đang viết dở thì bút vẫn viết tiếp.</p>
         <label class="field">Điệu nhảy <select id="jarDance"></select></label>
@@ -780,6 +788,17 @@
       $('greeterNote').textContent = data.error ? `Chưa thử được: ${data.error.message}` : data.result.greeted ? 'Đã gửi, lời chào hiện trên màn hình live sau vài giây.' : 'Trợ lý đang tắt.';
     };
 
+    $('regularsOn').onchange = async () => {
+      const regularsOn = $('regularsOn').checked;
+      const data = await sendRpc('ongdo.updateSettings', { regularsOn }).catch((err) => ({ error: err }));
+      if (data.error) $('regularsOn').checked = !regularsOn;
+      $('regularsNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : regularsOn ? 'Đã bật.' : 'Đã tắt, khách quen được chào như người mới.';
+    };
+    $('btnRegularTest').onclick = async () => {
+      const data = await sendRpc('ongdo.regular.test', { user: $('rpcUser').value }).catch((err) => ({ error: err }));
+      $('regularsNote').textContent = data.error ? `Chưa thử được: ${data.error.message}` : data.result.screens ? 'Đã gửi lên màn hình live.' : 'Chưa mở màn hình live nào.';
+    };
+
     // Nick bị khóa. Tên và bình luận là lời người lạ gõ, nên chỉ đưa vào trang bằng textContent.
     let lockedShown = '';
     async function lockRpc(method, params = {}) {
@@ -1069,6 +1088,7 @@
       renderVoice();
       renderViewerVoices(st);
       renderGreeter(st);
+      $('regularsOn').checked = st.settings.regularsOn;
       if (document.activeElement !== $('roomGiftMinutes')) $('roomGiftMinutes').value = String(st.settings.roomGiftMinutes);
       if (document.activeElement !== $('quizMinutes')) $('quizMinutes').value = String(st.settings.quizMinutes);
       window.dispatchEvent(new CustomEvent('ongdo:settings', { detail: st.settings }));
