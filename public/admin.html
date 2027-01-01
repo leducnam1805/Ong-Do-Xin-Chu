@@ -244,6 +244,7 @@
       <nav class="sidebar" aria-label="Menu quản trị">
         <a href="#cai-dat">Cài đặt</a>
         <a href="#binh-luan">Bình luận</a>
+        <a href="#thong-ke">Thống kê</a>
         <a href="#cau-ghim">Câu ghim</a>
         <a href="#nick-bi-khoa">Nick bị khóa <span id="lockedCount"></span></a>
         <a href="#chinh-sach">Chính sách TikTok</a>
@@ -348,12 +349,14 @@
           <nav class="tabs" aria-label="Mục bình luận">
             <a href="#binh-luan">Đang live</a>
             <a href="#binh-luan/tat-ca">Tất cả bình luận</a>
-            <a href="#binh-luan/thong-ke">Thống kê</a>
+            <a href="#binh-luan/sap-noi">Sắp nói</a>
+            <a href="#binh-luan/da-noi">Đã nói</a>
+            <a href="#binh-luan/loai-tru">Đã loại trừ</a>
           </nav>
-          <div class="view" data-tab="">
+          <div class="view" data-tab=" sap-noi">
     <p class="conn" id="deskWarning" role="status" data-kind="bad" hidden></p>
     <div class="grid desk-grid">
-      <section class="card desk">
+      <section class="card desk" data-tab="">
         <div class="desk-head">
           <h2>Bình luận <span id="commentCount"></span></h2>
           <select id="commentFilter" aria-label="Lọc bình luận">
@@ -375,12 +378,12 @@
       </section>
 
       <section class="card desk">
-        <div class="desk-head"><h2>Đang chờ nói <span id="waitingCount"></span></h2></div>
+        <div class="desk-head"><h2>Sắp nói <span id="waitingCount"></span></h2></div>
         <p class="note" id="waitingNote" role="status"></p>
         <div class="desk-list" id="waitingList" tabindex="0" aria-label="Danh sách câu đang chờ nói"></div>
       </section>
 
-      <section class="card desk">
+      <section class="card desk" data-tab="">
         <div class="desk-head"><h2>Ông đồ đã nói <span id="spokenCount"></span></h2></div>
         <div class="now" id="now"><span id="nowText"></span><button class="btn small" id="btnHush" hidden>Ngừng đọc</button></div>
         <p class="note" id="spokenNote" role="status"></p>
@@ -388,28 +391,56 @@
       </section>
     </div>
           </div>
-          <div data-tab="tat-ca" hidden>
+          <div data-tab="tat-ca loai-tru" hidden>
   <section class="archive" id="comments">
+    <p class="note" data-tab="loai-tru">Những bình luận ông đồ không đọc lên, kèm lý do. Câu bạn đã xóa cũng nằm ở đây, bấm Khôi phục để lấy lại.</p>
     <div class="filters">
       <input type="search" id="query" placeholder="Tìm tên, ID TikTok hoặc nội dung" aria-label="Tìm bình luận" />
       <select id="session" aria-label="Buổi live"><option value="0">Mọi buổi live</option></select>
-      <select id="status" aria-label="Lọc theo cách live hiểu"><option value="">Mọi loại bình luận</option><option value="given">Đã được cho chữ</option></select>
-      <select id="review" aria-label="Lọc theo việc duyệt">
+      <select id="reason" data-tab="loai-tru" aria-label="Lọc theo lý do loại trừ"><option value="excluded">Mọi lý do</option></select>
+      <select id="outcome" data-tab="tat-ca" aria-label="Lọc theo kết quả">
+        <option value="">Mọi kết quả</option><option value="read">Đã đọc</option><option value="waiting">Chưa tới lượt</option>
+        <option value="excluded">Đã loại trừ</option><option value="unrecorded">Không có ghi chép</option>
+      </select>
+      <select id="status" data-tab="tat-ca" aria-label="Lọc theo cách live hiểu"><option value="">Mọi loại bình luận</option><option value="given">Đã được cho chữ</option></select>
+      <select id="review" data-tab="tat-ca" aria-label="Lọc theo việc duyệt">
         <option value="">Đã duyệt và chưa duyệt</option><option value="todo">Chưa duyệt</option><option value="done">Đã duyệt</option>
         <option value="wrong">Live hiểu sai</option><option value="deleted">Đã xóa</option>
       </select>
-      <button id="addComment">Thêm bình luận</button>
+      <button id="refreshComments">Tải lại</button>
+      <button id="addComment" data-tab="tat-ca">Thêm bình luận</button>
     </div>
     <p class="note" id="commentNote" role="status">Đang tải...</p>
     <div class="table"><table>
-      <thead><tr><th>Thời gian</th><th>Người xem</th><th>Bình luận</th><th>Live hiểu</th><th>Ý đúng</th><th>Việc</th></tr></thead>
+      <thead><tr><th>Thời gian</th><th>Người xem</th><th>Bình luận</th><th>Kết quả</th><th>Live hiểu</th><th>Ý đúng</th><th>Việc</th></tr></thead>
       <tbody id="commentRows"></tbody>
     </table></div>
     <button id="more" hidden>Xem thêm</button>
   </section>
 
           </div>
-          <div data-tab="thong-ke" hidden>
+          <div data-tab="da-noi" hidden>
+  <section class="archive" id="spokenAll">
+    <p class="note">Mọi câu đã phát trên live, lưu lại qua từng buổi. Muốn cho đọc lại một câu thì vào mục Đang live.</p>
+    <div class="filters">
+      <input type="search" id="spokenQuery" placeholder="Tìm tên hoặc nội dung" aria-label="Tìm câu đã nói" />
+      <select id="spokenSession" aria-label="Buổi live"><option value="0">Mọi buổi live</option></select>
+      <select id="spokenKind" aria-label="Lọc theo loại câu"><option value="">Mọi loại câu</option></select>
+      <select id="spokenResult" aria-label="Lọc theo kết quả"><option value="read">Đã đọc</option><option value="dropped">Phải bỏ</option><option value="">Cả hai</option></select>
+      <button id="refreshSpoken">Tải lại</button>
+    </div>
+    <p class="note" id="spokenAllNote" role="status">Đang tải...</p>
+    <div class="table"><table>
+      <thead><tr><th>Thời gian</th><th>Đọc cho ai</th><th>Câu đã nói</th><th>Loại câu</th><th>Kết quả</th></tr></thead>
+      <tbody id="spokenRows"></tbody>
+    </table></div>
+    <button id="moreSpoken" hidden>Xem thêm</button>
+  </section>
+
+          </div>
+        </div>
+
+        <div class="view" data-view="thong-ke" hidden>
   <section class="archive" id="stats">
     <div class="filters">
       <select id="statsSession" aria-label="Buổi live để thống kê"><option value="0">Mọi buổi live</option></select>
@@ -417,6 +448,15 @@
       <button id="download">Tải các câu đã duyệt (CSV)</button>
     </div>
     <p class="note" id="statsNote" role="status"></p>
+    <h2>Bình luận từ TikTok</h2>
+    <div class="totals" id="outcomes"></div>
+    <div class="halves">
+      <div><h2>Vì sao bị loại trừ</h2><div class="table"><table>
+        <thead><tr><th>Lý do</th><th>Số câu</th><th>Tỉ lệ</th><th>Việc</th></tr></thead><tbody id="excluded"></tbody></table></div></div>
+      <div><h2>Ông đồ đã nói gì</h2><div class="table"><table>
+        <thead><tr><th>Loại câu</th><th>Đã đọc</th><th>Phải bỏ</th><th>Việc</th></tr></thead><tbody id="spokenKinds"></tbody></table></div></div>
+    </div>
+    <h2>Live hiểu đúng không</h2>
     <div class="totals" id="totals"></div>
     <div class="halves">
       <div><h2>Live hiểu sai ở đâu</h2><div class="table"><table>
@@ -429,8 +469,6 @@
         <thead><tr><th>Loại</th><th>Số câu</th><th>Tỉ lệ</th></tr></thead><tbody id="kinds"></tbody></table></div></div>
     </div>
   </section>
-
-          </div>
         </div>
 
         <div class="view" data-view="cau-ghim" hidden>
@@ -493,13 +531,14 @@
   <script>
     const $ = (id) => document.getElementById(id);
 
-    /** Địa chỉ quyết định menu nào mở: #cai-dat, #binh-luan, #binh-luan/tat-ca, #binh-luan/thong-ke, #cau-ghim, #chinh-sach. */
+    /** Địa chỉ quyết định menu nào mở: #cai-dat, #binh-luan/da-noi, #thong-ke... Phần có data-tab chỉ hiện ở các mục ghi trong đó; "" là mục đầu. */
     function openView() {
+      if (location.hash === '#binh-luan/thong-ke') location.replace('#thong-ke'); // địa chỉ cũ
       const views = [...document.querySelectorAll('[data-view]')];
       const [wanted, tab = ''] = location.hash.slice(1).split('/');
       const view = views.find((node) => node.dataset.view === wanted) ?? views[0];
       for (const node of views) node.hidden = node !== view;
-      for (const node of view.querySelectorAll('[data-tab]')) node.hidden = node.dataset.tab !== tab;
+      for (const node of view.querySelectorAll('[data-tab]')) node.hidden = !node.dataset.tab.split(' ').includes(tab);
       const mark = (link, on) => (on ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'));
       for (const link of document.querySelectorAll('.sidebar a')) mark(link, link.hash === `#${view.dataset.view}`);
       for (const link of document.querySelectorAll('.tabs a')) mark(link, link.hash === `#${view.dataset.view}${tab && `/${tab}`}`);

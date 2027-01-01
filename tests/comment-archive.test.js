@@ -68,6 +68,49 @@ describe('bình luận của mọi buổi live', () => {
   });
 });
 
+describe('bình luận đi đâu', () => {
+  const { history, room, archive } = open();
+  const say = room('1');
+  const marked = (name, text, reading) => { say(name, text); if (reading) history.markReading(history.lastCommentId, reading); };
+  say('a', 'xin An');
+  const given = history.recordCalligraphy({ uniqueId: 'a', nickname: 'a', comment: 'xin An', work: 'An', tier: 0, coins: 0 });
+  marked('b', 'xin Lộc', 'again');
+  marked('c', 'chào ông', 'chat');
+  marked('d', 'bậy'); // live cũ chưa ghi lý do
+  marked('e', '[nhãn dán]');
+  marked('f', 'xin Tài'); // không biết đã đọc chưa
+  marked('g', 'xin Phúc');
+  archive.save({ comment: 'câu mẫu' });
+
+  it('đã loại trừ kèm lý do, không lẫn câu không rõ', async () => {
+    const [last] = (await archive.browse()).rows;
+    history.setReviewDeleted(last.key, true);
+    const { rows } = await archive.browse({ outcome: 'excluded' });
+    expect(rows.map(({ comment, reason }) => [comment, reason])).toEqual([
+      ['xin Phúc', 'Người trực đã xóa khỏi danh sách'], ['[nhãn dán]', 'Chỉ gửi nhãn dán'], ['bậy', 'Bị bộ lọc chặn'],
+      ['chào ông', 'Trò chuyện, không phải lời xin chữ'], ['xin Lộc', 'Gõ lại điều đã xin, mỗi người một lượt trong 10 phút']
+    ]);
+    expect(await texts(archive, { outcome: 'again' })).toEqual(['xin Lộc']);
+    expect(await texts(archive, { outcome: 'deleted' })).toEqual(['xin Phúc']);
+    expect(await texts(archive, { outcome: 'waiting' })).toEqual(['xin An']);
+    expect(await texts(archive, { outcome: 'unrecorded' })).toEqual(['xin Tài']);
+    expect(await texts(archive, { session: -1, outcome: 'excluded' })).toEqual([]);
+  });
+
+  it('đã nói, và thống kê khớp với các danh sách', async () => {
+    history.recordSpoken({ turnId: 't1', kind: 'ask', user: 'a', text: 'xin An', result: 'read', calligraphyId: given });
+    history.recordSpoken({ turnId: 't1', kind: 'gift', user: 'a', text: 'Lão tặng con chữ An', result: 'late', calligraphyId: given });
+    expect(archive.spoken().rows).toMatchObject([{ text: 'Lão tặng con chữ An', read: false }, { text: 'xin An', user: 'a', read: true, result: 'Đã đọc' }]);
+    expect(archive.spoken({ result: 'read', query: 'an' }).rows).toHaveLength(1);
+    expect(archive.spoken({ kind: 'gift' }).rows).toHaveLength(1);
+    expect(archive.spoken({ session: 99 }).rows).toEqual([]);
+    const { outcomes, excluded, spoken } = await archive.stats();
+    expect(outcomes).toEqual({ all: 7, read: 1, waiting: 0, unrecorded: 1, excluded: 5 });
+    expect(excluded.every(({ count }) => count === 1)).toBe(true);
+    expect(spoken).toMatchObject([{ kind: 'ask', read: 1, dropped: 0 }, { kind: 'gift', read: 0, dropped: 1 }]);
+  });
+});
+
 describe('duyệt bình luận', () => {
   it('ghi ý đúng cho cả câu giống hệt, và giữ nguyên câu gốc', async () => {
     const { room, archive } = open();

@@ -14,7 +14,7 @@ const { moderate, CATEGORIES } = require('./lib/moderation.cjs');
 const { BlockList } = require('./lib/block-list.cjs');
 const { VOICE_GROUPS, pickVoice } = require('./lib/viewer-voice.cjs');
 const { giftLabel, replyToGreeting, composeGiftThanks, composeLikeThanks } = require('./lib/thanks.cjs');
-const { CommentArchive, INTENTS } = require('./lib/comment-archive.cjs');
+const { CommentArchive, EXCLUDED, INTENTS } = require('./lib/comment-archive.cjs');
 const { PolicyFile } = require('./lib/policy-file.cjs');
 const { PinnedLines } = require('./lib/pinned-lines.cjs');
 const { toCsv } = require('./lib/csv.cjs');
@@ -1624,7 +1624,7 @@ app.get('/tong-hop', (_req, res) => {
 });
 
 app.get('/api/comment-sessions', (_req, res) => {
-  res.json({ saving: Boolean(liveHistory.db), statuses: STATUS, intents: INTENTS, sessions: liveHistory.commentSessions() });
+  res.json({ saving: Boolean(liveHistory.db), statuses: STATUS, intents: INTENTS, reasons: EXCLUDED, kinds: SPOKEN_KINDS, sessions: liveHistory.commentSessions() });
 });
 
 /** Lỗi thì trả lời bằng câu nói rõ lý do, thay vì để trang chờ mãi. */
@@ -1638,10 +1638,17 @@ const answer = (work) => async (req, res) => {
 };
 
 app.get('/api/comments', answer(async (req, res) => {
-  const { session, q, status, review, before } = req.query;
+  const { session, q, status, review, outcome, before } = req.query;
   res.json(await archive.browse({
     session: Number(session) || 0, query: String(q || '').slice(0, 100), status: String(status || ''),
-    review: String(review || ''), before: Number(before) || 0
+    review: String(review || ''), outcome: String(outcome || ''), before: Number(before) || 0
+  }));
+}));
+
+app.get('/api/spoken', answer((req, res) => {
+  const { session, q, kind, result, before } = req.query;
+  res.json(archive.spoken({
+    session: Number(session) || 0, query: String(q || '').slice(0, 100), kind: String(kind || ''), result: String(result || ''), before: Number(before) || 0
   }));
 }));
 
