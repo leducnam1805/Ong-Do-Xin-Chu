@@ -13,8 +13,10 @@ export class GreetingSlot {
     this.lastAt = -Infinity;
   }
 
-  /** @param {{text:string, url:string, named?:boolean}} line giọng đã tạo xong */
+  /** @param {{text:string, url:string, named?:boolean, regular?:boolean}} line giọng đã tạo xong */
   hold(line) {
+    // Khách quen thì ít, nên lời chào chung không được đẩy lời chào họ ra.
+    if (this.held?.line.regular && !line.regular && this.now() - this.held.at <= STALE_MS) return;
     this.held = { line, at: this.now() };
   }
 

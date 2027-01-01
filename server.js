@@ -23,9 +23,11 @@ const { CommentFiles, STATUS, SPOKEN_KINDS, SPOKEN_RESULTS } = require('./lib/co
 const { LiveDesk } = require('./lib/live-desk.cjs');
 const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { GREETER_VOICE, GREETING_LINES, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
+const { DOOR_LINES, TURN_LINES, TURN_THANKS, composeDoorCard, composeDoorName } = require('./lib/regulars.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
 const { INTRO: ROOM_GIFT_INTRO, ROOM_GIFT_MINUTES, RoomGiftClock, speechOf } = require('./lib/room-gift.cjs');
 const { QUIZ_MINUTES, QUIZ_POINTS, Quiz, askOf, answerOf, praiseOf } = require('./lib/quiz.cjs');
+const { FOLLOW_GOALS, addFollow, newFollowGoal, takeGoal, viewGoal } = require('./lib/follow-goal.cjs');
 const { createStockVoices } = require('./lib/stock-voices.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -256,6 +258,7 @@ const DEFAULT_STATE = {
   ink: 0,
   inkPots: 0,
   drumBeats: 0,
+  followGoal: newFollowGoal(),
   scholars: {},
   recentWorks: [],
   recentEvents: [],
@@ -266,8 +269,10 @@ const DEFAULT_STATE = {
     keepHint: true,             // nhắc khách chụp màn hình lúc chữ viết xong
     greeterOn: true,            // trợ lý chào người mới vào phòng
     greeterVoice: GREETER_VOICE,
+    regularsOn: true,           // ông đồ nhận ra người đã được chữ ở buổi trước (lib/regulars.cjs)
     roomGiftMinutes: 2,         // mấy phút tặng chữ cả phòng một lần, 0 là tắt (lib/room-gift.cjs)
     quizMinutes: 3,             // mấy phút đố chữ một lần, 0 là tắt (lib/quiz.cjs)
+    followGoal: 10,             // đủ chừng này follow mới thì viết bức bốn chữ tặng cả phòng, 0 là tắt (lib/follow-goal.cjs)
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
     giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
@@ -317,6 +322,7 @@ function saveState() {
       ink: state.ink,
       inkPots: state.inkPots,
       drumBeats: state.drumBeats,
+      followGoal: state.followGoal,
       scholars: state.scholars,
       recentWorks: state.recentWorks,
       settings: { ...state.settings, autoSim: false }
@@ -461,6 +467,7 @@ function getPublicState() {
     recentEvents: state.recentEvents.slice(0, 15),
     settings: state.settings,
     roomGift: roomGiftClock.view(),
+    followGoal: viewGoal(state.followGoal, state.settings.followGoal),
     tiktok: state.tiktok,
     tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: DEFAULT_VOICE }
   };
@@ -569,6 +576,11 @@ const Rituals = {
     const askVoice = viewerVoice(scholar);
     const ask = askVoice ? composeAsk(comment, { wish, work }) : '';
 
+    const returning = replaces ? replaces.returning : !wish?.distress && meetAtTurn(params.uniqueId);
+    const thanked = wish?.greets && !params.remembered;
+    const reply = thanked ? (returning ? TURN_THANKS : replyToGreeting())
+      : returning ? TURN_LINES[Math.floor(Math.random() * TURN_LINES.length)] : '';
+
     const composeIntro = () => {
       const reading = ask ? '' : composeReading(scholar.name, comment, { wish, work });
       if (!coins) return reading;
@@ -604,7 +616,8 @@ const Rituals = {
       // Viết xong thì ông đồ đọc lời tặng.
       ttsIntro: composeIntro(),
       ttsAsk: ask,
-      ttsReply: wish?.greets && !params.remembered ? replyToGreeting() : '', // đáp ngay sau lời chúc
+      ttsReply: reply, // đáp ngay sau lời người xem
+      returning,
       ttsAskVoice: ask ? askVoice : '',
       ttsText: composeSpeech(scholar.name, work, blessing),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
@@ -627,7 +640,7 @@ const Rituals = {
     if (params.free) {
       const key = userKey(sanitizeUserName(params.user), params.uniqueId);
       freeTurns.delete(key);
-      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, started: false });
+      freeTurns.set(key, { at: replaces?.at ?? Date.now(), id: replaces?.id ?? result.event.id, wish, work, recent: shown, points: replaces?.points ?? points, historyId, returning, started: false });
       trimMap(freeTurns, 5000);
     }
     if (entry) {
@@ -657,14 +670,19 @@ const Rituals = {
     return result;
   },
 
-  /** Follow hoặc chia sẻ: một hồi trống trường thi. */
+  /** Follow hoặc chia sẻ: một hồi trống trường thi. Follow thì còn tính vào mục tiêu của cả phòng. */
   beatDrum(params = {}) {
     const scholar = recordScholar(params.user, params.uniqueId, params.avatar, 10);
     state.drumBeats += 1;
-    return publish({ type: 'beatDrum', user: scholar.name, points: 10 });
+    const kind = params.kind === 'share' ? 'share' : 'follow';
+    const counted = kind === 'follow' && state.settings.followGoal > 0
+      && addFollow(state.followGoal, params.manual ? '' : userKey(scholar.name, scholar.uniqueId));
+    const result = publish({ type: 'beatDrum', kind, counted, user: scholar.name, points: 10 });
+    giveFollowGoal();
+    return result;
   },
 
-  /** Lời ông đồ nói với cả phòng: khai bút, đầy mực, xướng danh, khép buổi. */
+  /** Lời ông đồ nói với cả phòng: khai bút, đầy mực, đủ follow, xướng danh, khép buổi. */
   announce(params = {}) {
     const top = getLeaderboard(3);
     const turn = announceTurns.get(params.kind) ?? Math.floor(Math.random() * 6);
@@ -702,6 +720,7 @@ const Rituals = {
   updateSettings(params = {}) {
     if ('roomGiftMinutes' in params && !ROOM_GIFT_MINUTES.includes(params.roomGiftMinutes)) throw new Error('Số phút tặng chữ không hợp lệ');
     if ('quizMinutes' in params && !QUIZ_MINUTES.includes(params.quizMinutes)) throw new Error('Số phút đố chữ không hợp lệ');
+    if ('followGoal' in params && !FOLLOW_GOALS.includes(params.followGoal)) throw new Error('Số follow không hợp lệ');
     state.settings = {
       ...state.settings,
       ...params
@@ -727,6 +746,8 @@ const Rituals = {
     askedBack.clear();
     lastWishes.clear();
     greeter.clear();
+    metAtDoor.clear();
+    metAtTurn.clear();
     lastCommunalWorkAt = 0;
     resetLikeThanks();
     likeThanksAt = 0;
@@ -738,6 +759,11 @@ const Rituals = {
 
 const roomGiftClock = new RoomGiftClock({ give: (gift) => Rituals.giveRoom(gift) });
 const tickRoomGift = () => roomGiftClock.tick({ minutes: state.settings.roomGiftMinutes, watched: wss.clients.size > 0 });
+
+/** Chưa mở màn hình nào thì giữ lại, có màn hình mới viết. */
+function giveFollowGoal() {
+  if (wss.clients.size > 0 && takeGoal(state.followGoal, state.settings.followGoal)) Rituals.announce({ kind: 'follow' });
+}
 
 const quiz = new Quiz({
   offer: (puzzle) => {
@@ -787,25 +813,60 @@ const greeter = new Greeter({
   greet: ({ names, total, line }) => {
     if (!state.settings.greeterOn) return;
     broadcastNotification('ongdo.welcome', { text: composeWelcome(names, total) });
-    voiceGreeting(names, line).catch((err) => console.warn('[Trợ lý chào]', err.message));
+    voiceGreeting({ line, namedLine: composeNamedLine(names), voice: state.settings.greeterVoice, pace: 1 }).catch(logGreetingError);
   }
 });
 
 const NAMED_GREETING_MS = 20000; // khớp QUIET_GAP_MS ở màn hình live, tạo dày hơn cũng không được đọc
 let namedGreetingAt = 0;
 
+const logGreetingError = (err) => console.warn('[Lời chào]', err.message);
+
 /** Lúc đông chỉ dùng câu đã có giọng sẵn, để máy tạo giọng lo cho lời ông đồ. Vắng khách thì mới tạo câu có gọi tên. */
-async function voiceGreeting(names, line) {
-  const voice = state.settings.greeterVoice;
+async function voiceGreeting({ line, namedLine, voice, pace, regular = false }) {
   const quiet = !desk.waiting.length && zeroTts.idle && Date.now() - namedGreetingAt >= NAMED_GREETING_MS;
-  const namedLine = quiet ? composeNamedLine(names) : '';
-  if (namedLine) namedGreetingAt = Date.now();
-  const named = namedLine ? await zeroTts.prepare(namedLine, voice, 1) : null;
-  const ready = named?.ok ? named : zeroTts.finishedLine(line, voice, 1);
+  const callName = quiet && Boolean(namedLine);
+  if (callName) namedGreetingAt = Date.now();
+  const named = callName ? await zeroTts.prepare(namedLine, voice, pace) : null;
+  const ready = named?.ok ? named : zeroTts.finishedLine(line, voice, pace);
   if (!ready) return;
   broadcastNotification('ongdo.greeting', {
-    id: `chao_${Date.now()}`, text: named?.ok ? namedLine : line, url: ready.url, voice, named: Boolean(named?.ok)
+    id: `chao_${Date.now()}`, text: named?.ok ? namedLine : line, url: ready.url, voice, named: Boolean(named?.ok), regular
   });
+}
+
+// Khách quen đã được chào trong buổi này: lúc vào phòng, và lúc tới lượt viết chữ.
+const metAtDoor = new Set();
+const metAtTurn = new Set();
+let doorTurn = 0;
+
+const lastVisitOf = (uniqueId) => (state.settings.regularsOn && !isHost(uniqueId) ? liveHistory.lastVisit(uniqueId) : null);
+
+/** @returns {boolean} true khi lượt này là lượt đầu trong buổi của một khách quen */
+function meetAtTurn(uniqueId) {
+  if (metAtTurn.has(uniqueId) || !lastVisitOf(uniqueId)) return false;
+  metAtTurn.add(uniqueId);
+  return true;
+}
+
+/** Ông đồ chào khách quen vừa vào phòng, mỗi buổi một lần. @returns {boolean} false khi không phải khách quen */
+function meetAtDoor({ user, uniqueId, avatar }) {
+  const visit = lastVisitOf(uniqueId);
+  if (!visit) return false;
+  if (metAtDoor.has(uniqueId) || metAtTurn.has(uniqueId)) return true;
+  metAtDoor.add(uniqueId);
+  greetRegular({ user, uniqueId, avatar, work: visit.work });
+  return true;
+}
+
+function greetRegular({ user, uniqueId, avatar, work }) {
+  const name = sanitizeUserName(user || uniqueId);
+  const nameless = name === NAMELESS || hasContact(user);
+  broadcastNotification('ongdo.regular', { user: nameless ? NAMELESS : name, avatar: avatar || '', text: composeDoorCard(work) });
+  voiceGreeting({
+    line: DOOR_LINES[doorTurn++ % DOOR_LINES.length], namedLine: nameless ? '' : composeDoorName(name),
+    voice: state.settings.ttsVoice || DEFAULT_VOICE, pace: currentPace(), regular: true
+  }).catch(logGreetingError);
 }
 
 /** @returns {boolean} false khi đang tắt, là chủ phòng, hoặc người này vừa được chào */
@@ -905,6 +966,8 @@ function parseViewerComment(commentText, user, uniqueId, avatar, { live = false,
   }
   if (hand) answerRaisedHand(key, { user, uniqueId, avatar }, now);
   if (!wish) {
+    // TikTok không báo mọi người vào phòng, nên khách quen chỉ trò chuyện cũng được chào.
+    if (live && !distress && !blocked && !hand) meetAtDoor({ user, uniqueId, avatar });
     unread(distress ? 'distress' : blocked ? 'blocked' : hand ? 'hand' : soundsLikeAsking(clean) ? 'missed' : 'chat');
     return null;
   }
@@ -1002,6 +1065,7 @@ function returnTurn(id, reason = 'full') {
     scholar.works = scholar.works.filter((work) => work !== turn.work.id);
     scholar.points -= turn.points;
     state.totalPoints -= turn.points;
+    if (turn.returning) metAtTurn.delete(scholar.uniqueId); // chưa kịp chào
   }
   if (turn.historyId) liveHistory.removeCalligraphy(turn.historyId, reason);
   historyRows.delete(id);
@@ -1441,7 +1505,7 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     recordScholar(user, uniqueId, avatar, 1);
     broadcastStateSoon();
     // Tin TikTok phát lại trong lúc nối là người vào từ trước, không chào.
-    if (state.tiktok.connected) welcome(user, uniqueId);
+    if (state.tiktok.connected && !meetAtDoor({ user, uniqueId, avatar })) welcome(user, uniqueId);
   });
 
   connection.on(WebcastEvent.CHAT, (data) => {
@@ -1460,21 +1524,20 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     Rituals.grindInk({ user, uniqueId, avatar, count: likeCount });
   });
 
-  const handleSocialEvent = (data) => {
+  const handleSocialEvent = (kind) => (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
     if (blockList.has({ uniqueId, userId })) return;
-    Rituals.beatDrum({ user, uniqueId, avatar });
+    Rituals.beatDrum({ user, uniqueId, avatar, kind });
   };
-  connection.on(WebcastEvent.FOLLOW, handleSocialEvent);
-  connection.on(WebcastEvent.SHARE, handleSocialEvent);
+  connection.on(WebcastEvent.FOLLOW, handleSocialEvent('follow'));
+  connection.on(WebcastEvent.SHARE, handleSocialEvent('share'));
   connection.on(WebcastEvent.SOCIAL, (data) => {
     if (!isCurrentConnection()) return;
     const action = String(data?.action || '');
     const disp = String(data?.common?.displayText?.displayType || data?.displayType || '').toLowerCase();
-    if (action === '1' || action === '3' || disp.includes('follow') || disp.includes('share')) {
-      handleSocialEvent(data);
-    }
+    if (action === '1' || disp.includes('follow')) handleSocialEvent('follow')(data);
+    else if (action === '3' || disp.includes('share')) handleSocialEvent('share')(data);
   });
 
   connection.on(WebcastEvent.GIFT, (data) => {
@@ -1586,7 +1649,7 @@ function runSingleSimulationStep() {
   } else if (roll < 0.75) {
     Rituals.grindInk({ ...viewer, count: 15 });
   } else if (roll < 0.85) {
-    Rituals.beatDrum(viewer);
+    Rituals.beatDrum({ ...viewer, manual: true });
   } else {
     const coins = [1, 5, 30, 100][Math.floor(Math.random() * 4)];
     giveForGift({ ...viewer, coins, giftName: 'Quà thử' });
@@ -1618,9 +1681,12 @@ async function handleRpcCall(method, params = {}) {
     case 'ongdo.grindInk':
       return Rituals.grindInk({ ...params, manual: true });
     case 'ongdo.beatDrum':
-      return Rituals.beatDrum(params);
+      return Rituals.beatDrum({ ...params, manual: true });
     case 'ongdo.join':
       return { greeted: welcome(params.user, params.uniqueId) };
+    case 'ongdo.regular.test':
+      greetRegular({ user: params.user, work: 'An' });
+      return { screens: wss.clients.size };
     case 'ongdo.announce':
       return Rituals.announce(params);
     case 'ongdo.quiz.now':
@@ -1916,6 +1982,7 @@ const greeterVoices = createStockVoices({
 setInterval(() => {
   tickRoomGift();
   tickQuiz();
+  giveFollowGoal();
 }, 1000).unref();
 setInterval(() => {
   greeterVoices.tick();

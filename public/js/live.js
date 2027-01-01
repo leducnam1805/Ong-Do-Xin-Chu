@@ -161,6 +161,8 @@ function updateState(state) {
   $('greeter').hidden = !settings.greeterOn;
   roomGift = state.roomGift && { at: performance.now() + state.roomGift.leftMs, hope: state.roomGift.hope };
   renderRoomClock();
+  followGoal = state.followGoal;
+  renderFollowGoal();
   if (typeof settings.musicVolume === 'number') setSlider('Music', settings.musicVolume);
   if (typeof settings.ttsVolume === 'number') setSlider('Tts', settings.ttsVolume);
 
@@ -184,13 +186,36 @@ function renderRoomClock() {
 }
 setInterval(renderRoomClock, 250);
 
+// Mục tiêu follow. Đủ rồi thì thanh giữ đầy tới khi viết xong bức tặng, dù server đã đếm sang mốc sau.
+let followGoal = null;
+let followTurn = null; // bức tặng đã đủ follow mà chưa viết xong
+
+function renderFollowGoal() {
+  $('followGoal').hidden = !followGoal && !followTurn;
+  if (followTurn) {
+    $('followCount').textContent = 'Đủ';
+    $('followFill').style.width = '100%';
+    $('followHint').textContent = current === followTurn ? 'Đang viết bức tặng' : 'Sắp viết bức tặng';
+  } else if (followGoal) {
+    $('followCount').textContent = `${followGoal.count}/${followGoal.goal}`;
+    $('followFill').style.width = `${(followGoal.count / followGoal.goal) * 100}%`;
+    $('followHint').textContent = 'Đủ là tặng cả phòng';
+  }
+}
+
+function followCardText({ kind, counted }) {
+  if (kind === 'share') return 'vừa chia sẻ, gióng một hồi trống';
+  const left = counted && followGoal && !followTurn ? followGoal.goal - followGoal.count : 0;
+  return left ? `vừa follow. Thêm ${left} follow nữa là cả phòng có bức bốn chữ` : 'vừa follow, gióng một hồi trống';
+}
+
 function describe(event) {
   switch (event.type) {
     case 'calligraphy':
       return `${event.user} được chữ ${event.work.name}${event.coins ? ` (${event.giftName || 'quà'}, ${event.coins} xu)` : ''}`;
     case 'changeWork': return `${event.user} đổi sang chữ ${event.work.name}`;
     case 'grindInk': return `${event.user} mài mực ${event.count} vòng`;
-    case 'beatDrum': return `${event.user} gióng trống`;
+    case 'beatDrum': return `${event.user} ${event.kind === 'share' ? 'chia sẻ' : 'follow'}`;
     case 'announce': return event.title;
     case 'quizWon': return `${event.user} đoán đúng chữ ${event.work.name}`;
     case 'thanks': return event.text;
@@ -475,6 +500,7 @@ async function runQueue() {
     current = event;
     unsaid = linesOf(event);
     reportWaiting();
+    renderFollowGoal();
     if (event.type === 'calligraphy' && !event.practice) callRpc('ongdo.turnStarted', { id: event.id });
     try {
       await (event.type === 'quiz' ? performQuiz(event) : perform(event));
@@ -486,6 +512,10 @@ async function runQueue() {
       resetEasel(null);
     }
     if (event === roomGiftTurn?.event) roomGiftTurn = null;
+    if (event === followTurn) {
+      followTurn = null;
+      renderFollowGoal();
+    }
     if (queue.length) greetAloud();
   }
   performing = false;
@@ -506,7 +536,7 @@ function enqueue(event) {
     return;
   }
   // Tới lượt ngay thì khỏi báo. Người tặng quà đã có thẻ quà.
-  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
+  if (added && performing && event.type === 'calligraphy' && !event.coins) showHeard(event, event.returning ? 'Lão cảm ơn con đã quay lại, tặng' : event.ttsReply ? 'Lão cảm ơn con, tặng' : 'Lão nghe rồi,');
   renderQueue();
   runQueue();
 }
@@ -589,7 +619,7 @@ function showWelcome({ text }) {
 function greetAloud() {
   const line = audio.ttsEnabled && greetingSlot.take({ busy: performing });
   if (!line) return;
-  const spoken = { id: line.id, kind: 'greet', user: '', text: line.text, voice: line.voice };
+  const spoken = { id: line.id, kind: line.regular ? 'regular' : 'greet', user: '', text: line.text, voice: line.voice };
   audio.enqueueTts(line.url, {
     id: line.id,
     onStart: () => callRpc('ongdo.speaking', spoken),
@@ -729,6 +759,10 @@ function handleEvent(event) {
         roomGiftTurn = { event, hope: event.hope };
         renderRoomClock();
       }
+      if (event.kind === 'follow') {
+        followTurn = event;
+        renderFollowGoal();
+      }
       enqueueRoom(event);
       break;
     case 'changeWork':
@@ -745,7 +779,7 @@ function handleEvent(event) {
     case 'beatDrum':
       audio.playDrum(1);
       setTimeout(() => audio.playDrum(0.8), 260);
-      showCard(`drum.${event.user}`, { user: event.user, text: 'vừa theo dõi hoặc chia sẻ, gióng một hồi trống', icon: '🥁' });
+      showCard(`drum.${event.user}`, { user: event.user, text: followCardText(event), icon: '🥁' });
       break;
   }
 }
@@ -790,6 +824,9 @@ function connect() {
       showCard(`heard.${params.id}`, { ...params, ms: 9000 });
     } else if (method === 'ongdo.welcome') {
       showWelcome(params);
+    } else if (method === 'ongdo.regular') {
+      // Một thẻ dùng chung, để nhiều khách quen vào một lúc không che màn hình.
+      showCard('heard.regular', { ...params, note: 'Khách quen', ms: 8000 });
     } else if (method === 'ongdo.greeting') {
       greetingSlot.hold(params);
       if (!performing) greetAloud();
@@ -909,6 +946,7 @@ $('btnClearAttention').addEventListener('click', () => {
 $('btnLike').addEventListener('click', () => callRpc('ongdo.grindInk', { ...tester(), count: 50 }));
 $('btnJoin').addEventListener('click', () => callRpc('ongdo.join', { ...tester(), uniqueId: `thu.${Date.now()}` }));
 $('btnFollow').addEventListener('click', () => callRpc('ongdo.beatDrum', tester()));
+$('btnShare').addEventListener('click', () => callRpc('ongdo.beatDrum', { ...tester(), kind: 'share' }));
 for (const button of document.querySelectorAll('[data-coins]')) {
   button.addEventListener('click', () => callRpc('ongdo.gift', {
     ...tester(), comment: $('inputComment').value, coins: Number(button.dataset.coins), giftName: 'Quà thử'
