@@ -6,7 +6,7 @@
   <title>Bảng Điều Khiển JSON-RPC 2.0 — Sân chữ ông đồ</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Noto+Serif:wght@700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Charm:wght@700&family=Noto+Serif:wght@700;900&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg: #120504;
@@ -211,6 +211,12 @@
       .totals b { display: block; font-size: 26px; color: var(--gold-light); }
       .halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; align-items: start; }
       .halves > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+      .keepsakes { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
+      figure { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+      canvas { width: 100%; height: auto; border-radius: 8px; }
+      figcaption { overflow-wrap: anywhere; }
+      figcaption small { display: block; font-size: 13px; color: var(--muted); }
+      figure .buttons { justify-content: flex-start; margin-top: auto; }
       td.number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     }
     .layout { width: 100%; max-width: 1520px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; }
@@ -244,6 +250,7 @@
       <nav class="sidebar" aria-label="Menu quản trị">
         <a href="#cai-dat">Cài đặt</a>
         <a href="#binh-luan">Bình luận</a>
+        <a href="#anh-buc-chu">Ảnh bức chữ</a>
         <a href="#thong-ke">Thống kê</a>
         <a href="#cau-ghim">Câu ghim</a>
         <a href="#nick-bi-khoa">Nick bị khóa <span id="lockedCount"></span></a>
@@ -491,6 +498,23 @@
   </section>
 
           </div>
+        </div>
+
+        <div class="view" data-view="anh-buc-chu" hidden>
+  <section class="archive">
+    <p class="note">Khách muốn giữ chữ thì chụp màn hình lúc chữ vừa viết xong, hoặc nhắn bạn: tìm tên họ ở đây, chép ảnh rồi dán vào tin nhắn. Ảnh được vẽ ngay trên máy này, không tự đăng lên đâu. Đăng ảnh công khai thì nên bỏ tên người xin.</p>
+    <label class="check"><input type="checkbox" id="keepHint" /> Nhắc khách chụp màn hình trên live</label>
+    <div class="filters">
+      <input type="search" id="keepsakeQuery" placeholder="Tìm tên khách hoặc chữ" aria-label="Tìm bức chữ" />
+      <select id="keepsakeSession" aria-label="Buổi live"><option value="0">Mọi buổi live</option></select>
+      <button id="refreshKeepsakes">Tải lại</button>
+      <button id="allKeepsakes" disabled>Tải các ảnh đang hiện</button>
+    </div>
+    <label class="check"><input type="checkbox" id="keepsakeNamed" checked /> Ghi tên người xin lên ảnh</label>
+    <p class="note" id="keepsakeNote" role="status"></p>
+    <div class="keepsakes" id="keepsakes"></div>
+    <button id="moreKeepsakes" style="align-self: center" hidden>Xem thêm</button>
+  </section>
         </div>
 
         <div class="view" data-view="thong-ke" hidden>
@@ -1117,6 +1141,7 @@
     setInterval(refreshStatus, 4000);
   </script>
   <script type="module" src="/js/archive.js"></script>
+  <script type="module" src="/js/keepsake-gallery.js"></script>
   <script type="module">
     import { DANCES, ElderDancer, NO_DANCE, RANDOM_DANCE, pickDance } from '/js/elder-dance.js';
     import { BURST_AT, LEVELS, RANDOM_SET, SOUND_SETS, danceSound, levelSound } from '/js/gift-sounds.js';

@@ -121,6 +121,17 @@ describe('Sân chữ trong một buổi live', () => {
     expect(turnsOf('Tú')).toHaveLength(0);
   });
 
+  it('chữ viết xong thì có trong danh sách ảnh, đang chờ thì chưa', async () => {
+    const find = async (session) => (await fetch(`http://localhost:${port}/api/keepsakes?session=${session}&q=${encodeURIComponent('giu anh')}`)).json();
+    live('CHAT', 'Giữ Ảnh', { content: 'xin nisa' });
+    const turn = await waitFor(() => turnsOf('Giữ Ảnh')[0]);
+    expect((await find(0)).rows).toEqual([]);
+    expect((await find(-1)).rows).toHaveLength(1);
+    await rpc('ongdo.turnStarted', { id: turn.id });
+    await rpc('ongdo.turnWritten', { id: turn.id });
+    expect((await find(0)).rows).toMatchObject([{ user: 'Giữ Ảnh', work: turn.work, blessing: turn.blessing, tier: 0 }]);
+  });
+
   it('đố chữ: câu đoán không tốn lượt xin chữ, ai đúng đầu tiên thì thắng', async () => {
     expect((await rpc('ongdo.quiz.now')).result.started).toBe(true);
     const quiz = await waitFor(() => quizzes.find(({ type }) => type === 'quiz'));
