@@ -179,6 +179,25 @@ button, input, select { font: inherit; }
 }
 .wish-bubble:empty { display: none; }
 
+/* Trợ lý chào khách: đứng bên trái bàn, cao hơn khung bình luận của TikTok */
+.greeter { position: absolute; left: 24px; top: 862px; width: 128px; z-index: 9; }
+.greeter[hidden] { display: none; }
+.greeter-figure { display: block; width: 100%; overflow: visible; }
+.greeter-name { top: auto; bottom: -14px; }
+.greeter-arm { transform-origin: 82px 88px; }
+.greeter.greeting { z-index: 15; }
+.greeter.greeting .greeter-arm { animation: wave .5s ease-in-out 6 alternate; }
+@keyframes wave { from { transform: rotate(-7deg); } to { transform: rotate(16deg); } }
+.greeter-bubble {
+  position: absolute; left: 0; bottom: calc(100% + 14px); width: max-content; max-width: 244px; padding: 12px 16px; display: grid; gap: 2px;
+  border-radius: 22px 22px 22px 4px; background: #fffaf0; color: var(--ink); font-size: 23px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere;
+  box-shadow: 0 8px 16px rgba(42, 18, 12, .3); opacity: 0; transform: translateY(12px); transition: opacity .25s, transform .25s;
+}
+.greeter-bubble b { color: var(--red-deep); font-size: 26px; }
+/* Giấy ngang rộng gần hết màn hình, nên lời chào dời xuống cạnh trợ lý để không che chữ. */
+.easel.busy:is([data-size='4'], [data-size='code']) ~ .greeter .greeter-bubble { left: 118px; bottom: 28px; border-radius: 22px 22px 22px 4px; }
+.greeter.greeting .greeter-bubble { opacity: 1; transform: none; }
+
 /* Chân màn hình */
 .hud { position: absolute; left: 30px; right: 30px; bottom: 26px; z-index: 26; display: grid; gap: 12px; }
 .speech { display: flex; gap: 20px; align-items: center; min-height: 104px; padding: 14px 26px; border-radius: 18px; background: #fdf0d8; color: var(--ink); }
@@ -271,5 +290,5 @@ button, input, select { font: inherit; }
   .dock { max-height: none; width: 100%; max-width: 480px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hung, .master.writing img, .luck-jar.shaking .jar { animation: none; }
+  .hung, .master.writing img, .luck-jar.shaking .jar, .greeter.greeting .greeter-arm { animation: none; }
 }

@@ -183,6 +183,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 - Ngay khi có từ 2 người chờ lượt miễn phí, ông đồ viết nhanh hơn nhưng vẫn đọc đủ ý nghĩa của chữ, mỗi lượt khoảng 12 đến 17 giây.
 - Xin hai tên một lúc ("xin chữ Khánh Ly và Bích Hà", "Tuyết Nhi, Đắc Thuận", "Đắc Thuận & Tuyết Nhi") thì cả hai tên lên chung một bức: chữ Hán nếu cả hai tên đều có, không thì mỗi tên một dòng quốc ngữ. Xin từ ba tên trở lên thì chưa viết chung.
 - Chữ được chọn theo đúng điều người xem xin, và lời đọc luôn nói chữ đó nghĩa là gì. Với chữ lập trình, lời đọc nói từ khóa dùng để làm gì và của ngôn ngữ nào, ví dụ "để khai báo hàm trong Python".
+- Có người vào phòng thì trợ lý đứng bên trái vẫy tay, hiện lời chào kèm tên họ và cách xin chữ (gộp vài giây một lần, mỗi người chào một lần trong 10 phút). Giọng chào là câu cố định tạo sẵn, đọc ở khe giữa hai lượt viết, cách nhau ít nhất 45 giây; lúc vắng thì 20 giây và gọi cả tên. Bật tắt và đổi giọng ở trang quản trị, mục **Trợ lý chào khách**. Câu chào nằm trong `lib/greeter.cjs`.
 - Quà, tim và lượt theo dõi hiện thẻ báo ngay khi tới, không đợi tới lượt viết. Quà càng lớn thẻ càng nổi, từ 20 xu có mưa hoa, từ 100 xu thì hũ lộc rung lên rồi vỡ, tiền đồng và lì xì bay khắp màn hình (`public/js/luck-jar.js`, chỉ là hình và tiếng, không quay thưởng). Một chuỗi quà chỉ nổ một hũ. Hũ vỡ thì ông đồ đứng lên bàn nhảy 6 giây, đang viết dở thì bút vẫn viết tiếp; chọn múa quạt, quẩy tưng bừng, lắc hông, ngẫu nhiên hoặc không nhảy ở trang quản trị, mục **Ông đồ nhảy khi nổ hũ**. Hình và chuyển động nằm trong `public/assets/ong-do/ong-do-nhay.svg`. Ông đồ cảm ơn từng người tặng quà; tim thì gộp lại, cảm ơn nhiều nhất 90 giây một lần và bỏ qua khi hơn 5 người chờ. Tên quà tiếng Việt nằm trong `lib/thanks.cjs`.
 - Bình luận được đọc bằng giọng của người xem: tên nữ được chọn ngẫu nhiên một giọng nữ, tên nam một giọng nam, giữ nguyên cả buổi và không trùng giọng ông đồ. Tắt, bỏ bớt giọng hoặc nghe thử ở trang quản trị, mục **Giọng người xem**. Đoán theo tên bằng danh sách trong `lib/viewer-voice.cjs`; tên dùng cho cả hai giới, biệt danh, tên shop thì ông đồ đọc hộ.
 - Tới lượt ai thì ông đồ đọc bình luận của người đó trong lúc viết, rồi mới đọc lời tặng. Bình luận có link, số điện thoại, lời tục hoặc lời tuyệt vọng thì không đọc; danh sách từ không đọc nằm trong `lib/read-aloud.cjs`.
@@ -288,10 +289,10 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.comment`: như một bình luận của người xem (`user`, `uniqueId`, `comment`).
 - `ongdo.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
 - `ongdo.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
-- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`).
+- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`), `ongdo.join` (`user`, `uniqueId`): như một người vừa vào phòng, trợ lý sẽ chào.
 - `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`; `greeterOn`, `greeterVoice`), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
 - `ongdo.pinned`, `ongdo.pinned.save` (`id`, `text`; không có `id` là thêm), `ongdo.pinned.remove` (`id`): câu ghim của chủ phòng.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).
@@ -365,6 +366,7 @@ SELECT wish_group, COUNT(*) AS so_luot FROM calligraphy GROUP BY wish_group ORDE
 │   ├── tts-cache.cjs             # Dọn giọng đã tạo khi quá dung lượng
 │   ├── tiktok-gift-payload.cjs   # Đọc tin quà của TikTok, tính chuỗi quà
 │   ├── thanks.cjs                # Lời cảm ơn quà và tim, tên quà tiếng Việt
+│   ├── greeter.cjs              # Trợ lý chào khách mới vào: câu chào, gộp người vào gần nhau
 │   ├── announcements.cjs         # Lời với cả phòng: chữ tặng chung và thơ lục bát
 │   ├── audience-keywords.cjs     # Từ khóa nhận ra từng đối tượng và lời tặng riêng
 │   ├── code-words.cjs            # Đọc bình luận xin chữ lập trình
