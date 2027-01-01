@@ -150,7 +150,7 @@ describe('hiểu bình luận', () => {
   it('đọc đúng những câu hụt trong buổi live 28/12', () => {
     const asked = {
       'cho con xin chữ MY, con cảm ơn': ['My', '湄'], 'Con xin chữ bình an , mạnh khoẻ ạ': ['Bình An', '平安'], 'Hữu duyên tặng chữ con ạ': ['Hữu Duyên', '友緣'],
-      'cho con xin chữ Diễm ạ,ông ơi trả lời con đi': ['Diễm', '艷'], 'xin chữ khánh ly vs bích hà': ['Khánh Ly', ''], 'xin chữ Phúc, Lộc, Thọ': ['Phúc Lộc Thọ', '福祿壽'],
+      'cho con xin chữ Diễm ạ,ông ơi trả lời con đi': ['Diễm', '艷'], 'xin chữ khánh ly vs bích hà': ['Khánh Ly, Bích Hà', '慶璃碧河'], 'xin chữ Phúc, Lộc, Thọ': ['Phúc Lộc Thọ', '福祿壽'],
       '福禄寿': ['Phúc Lộc Thọ', '福祿壽'], '万事如意': ['Vạn Sự Như Ý', '萬事如意'], '玉明 tên con': ['Ngọc Minh', '玉明'], 'Nhungg': ['Nhung', '絨'], 'Ngaan': ['Ngân', '銀'],
       'Xin chứ My': ['My', '湄'], 'dân thúy': ['Dân Thúy', ''], 'lộc đc k ạ': ['Lộc', '祿'], 'tốt': ['Tốt', ''], 'giỏi': ['Giỏi', '']
     };
@@ -480,6 +480,39 @@ describe('chữ lập trình', () => {
     expect(new Set(given).size).toBe(32);
     const functions = readWish('Dev Python xin chữ khai báo hàm');
     expect(pickWork(functions, 0, functions.works.map((work) => work.id)).type).toBe('Hàm, thủ tục');
+  });
+
+  it('xin hai tên một lúc thì cả hai lên chung một bức', () => {
+    for (const [comment, name, han] of [
+      ['cho con xin chữ khánh ly vs bích hà ạ', 'Khánh Ly, Bích Hà', '慶璃碧河'], ['hà my và phúc hoàng', 'Hà My, Phúc Hoàng', '河湄福黃'],
+      ['Tuyết Nhi, Đắc Thuận', 'Tuyết Nhi, Đắc Thuận', ''], ['đắc thuận & tuyết nhi ạ', 'Đắc Thuận, Tuyết Nhi', ''], ['tuyết nhi đắc thuận ạ', 'Tuyết Nhi, Đắc Thuận', ''],
+      ['Thảo Ngọc với khang Em đi thầy', 'Thảo Ngọc, Khang', '草玉康'], ['cho con xin chữ cho Minh và An', 'Minh, An', '明安'], ['xin chữ Nisa và Ken ạ', 'Nisa, Ken', '']
+    ]) {
+      const { work, exact } = readWish(comment);
+      expect(work).toMatchObject({ name, han, names: name.split(', ') });
+      for (const tier of [0, 1, 2, 3, 4]) expect(pickWork({ work, exact }, tier)).toBe(work);
+      for (const line of work.blessings) expect(composeSpeech('N'.repeat(26), work, line).length).toBeLessThanOrEqual(160);
+      expect(composeSpeech('Minh', work, work.blessings[0])).toContain(work.names.join(' và '));
+    }
+    expect(readWish('Tuyết Nhi, Đắc Thuận').work.id).toBe(readWish('Đắc Thuận & Tuyết Nhi').work.id);
+    expect(composeSpeech('Minh', readWish('xin chữ Phúc, Lộc').work, 'Chúc con vui.')).toBe('Lão đồ tặng Minh hai chữ Phúc và Lộc, nghĩa là điều lành và tài lộc. Chúc con vui.');
+  });
+
+  it('một tên, lời mong hay chuyện trò thì không tách thành hai tên', () => {
+    for (const comment of ['Lê Trần Phương Trinh', 'Hà My Phúc Hoàng', 'xin chữ Vy, Minh cảm ơn ông', 'cho con xin chữ MY, con cảm ơn', 'Xin chữ My, chúc ông khỏe',
+      'tấn tài tấn lộc', 'xin chữ an lành và bình yên', 'xin chữ Phúc cho con Vy và con An', 'Hà, Vy ơi', 'bố và mẹ', 'anh và em', 'xin chữ Thảo Ngọc với thầy ạ', 'Nam, Hà Nội ạ']) {
+      expect([comment, readWish(comment)?.work?.names]).toEqual([comment, undefined]);
+    }
+  });
+
+  it('bức hai tên: mỗi tên một dòng quốc ngữ, chữ Hán có khoảng hở giữa hai tên', () => {
+    const rows = layoutWork({ kind: 'latin', name: 'Nisa, Ken', names: ['Nisa', 'Ken'] }, { latin: load('latin') }, 2000, 760);
+    expect(new Set(rows.map(({ y }) => Math.round(y))).size).toBe(2);
+    expect(rows).toHaveLength(7); // không có dấu phẩy
+    const work = { han: '草玉康', names: ['Thảo Ngọc', 'Khang'] };
+    const [a, b, c] = layoutWork(work, { han: load('han') }, 2000, 500);
+    expect(c.x - b.x).toBeGreaterThan((b.x - a.x) * 1.2);
+    expect(c.x + c.size).toBeLessThanOrEqual(2000);
   });
 
   it('đọc bằng phiên âm', () => {
