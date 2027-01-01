@@ -168,7 +168,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 | Quà từ 20 xu | Bức hai chữ | `+30` / xu |
 | Quà từ 100 xu | Bức đại tự bốn chữ, cả sân vái | `+50` / xu |
 | Thả tim | Mài mực. Đủ 1.000 tim thì đầy nghiên và ông đồ viết tặng cả phòng một bức | `+1` / tim |
-| Follow, chia sẻ | Gióng trống | `+10` |
+| Follow, chia sẻ | Gióng trống. Đủ 10 follow mới thì ông đồ viết bức bốn chữ tặng cả phòng | `+10` |
 
 - Xin chữ mà chưa tới lượt thì hiện thẻ "Lão nghe rồi" kèm chữ sẽ viết và số người còn chờ. Xin lại trong 10 phút thì thẻ nhắc đang chờ, đang viết hay đã tặng.
 - Chưa tới lượt mà xin sang chữ khác thì chữ được đổi, giữ nguyên chỗ trong hàng và vẫn là một lượt. Đang viết hoặc đã viết xong thì không đổi nữa.
@@ -184,6 +184,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 - Xin hai tên một lúc ("xin chữ Khánh Ly và Bích Hà", "Tuyết Nhi, Đắc Thuận", "Đắc Thuận & Tuyết Nhi") thì cả hai tên lên chung một bức: chữ Hán nếu cả hai tên đều có, không thì mỗi tên một dòng quốc ngữ. Xin từ ba tên trở lên thì chưa viết chung.
 - Chữ được chọn theo đúng điều người xem xin, và lời đọc luôn nói chữ đó nghĩa là gì. Với chữ lập trình, lời đọc nói từ khóa dùng để làm gì và của ngôn ngữ nào, ví dụ "để khai báo hàm trong Python".
 - Cứ 2 phút ông đồ tặng cả phòng một chữ: bình an, tài lộc, thi đỗ, sức khỏe, tình duyên, may mắn, lần lượt. Đồng hồ bên phải bàn đếm ngược tới lúc đó, để người không bình luận cũng có cái chờ. Đổi số phút hoặc tắt ở trang quản trị, mục **Lời với cả phòng**. Chữ và lời nằm trong `lib/room-gift.cjs`.
+- Mục tiêu follow: thanh ở góc trên bên phải tờ giấy đếm follow mới trong buổi, đủ thì ông đồ viết bức bốn chữ tặng cả phòng rồi đếm lại. Mỗi người chỉ tính một lần mỗi buổi; bỏ follow rồi follow lại không tính thêm. Đổi số follow hoặc tắt ở trang quản trị, mục **Lời với cả phòng**. Chữ và thơ nằm ở mục `follow` trong `lib/announcements.cjs`.
 - Đố chữ: cứ 3 phút, vào lúc không ai chờ, ông đồ viết chậm một chữ Hán kèm câu gợi ý và số chữ cái; 15 giây cuối mở chữ cái đầu. Khách có 40 giây để gõ tên chữ, không dấu cũng được. Ai đúng đầu tiên được xướng tên, cộng 30 điểm bút và treo chữ lên dây; không tốn lượt xin chữ. Có người xin chữ hay tặng quà thì câu đố khép lại sau nhiều nhất 10 giây. Trong lúc đố và 15 giây sau đó, gõ trơn một chữ có trong kho đố ("Lộc") là câu đoán, trừ khi trùng tên người gõ; "xin chữ Lộc" và tên khác vẫn là xin chữ. Đổi số phút, tắt, hoặc đố ngay ở trang quản trị, mục **Lời với cả phòng**. Câu đố nằm trong `lib/quiz.cjs`.
 - Có người vào phòng thì trợ lý đứng bên trái vẫy tay, hiện lời chào kèm tên họ và cách xin chữ (gộp vài giây một lần, mỗi người chào một lần trong 10 phút). Giọng chào là câu cố định tạo sẵn, đọc ở khe giữa hai lượt viết, cách nhau ít nhất 45 giây; lúc vắng thì 20 giây và gọi cả tên. Bật tắt và đổi giọng ở trang quản trị, mục **Trợ lý chào khách**. Câu chào nằm trong `lib/greeter.cjs`.
 - Quà, tim và lượt theo dõi hiện thẻ báo ngay khi tới, không đợi tới lượt viết. Quà càng lớn thẻ càng nổi, từ 20 xu có mưa hoa, từ 100 xu thì hũ lộc rung lên rồi vỡ, tiền đồng và lì xì bay khắp màn hình (`public/js/luck-jar.js`, chỉ là hình và tiếng, không quay thưởng). Một chuỗi quà chỉ nổ một hũ. Hũ vỡ thì ông đồ đứng lên bàn nhảy 6 giây, đang viết dở thì bút vẫn viết tiếp; chọn múa quạt, quẩy tưng bừng, lắc hông, ngẫu nhiên hoặc không nhảy ở trang quản trị, mục **Ông đồ nhảy khi nổ hũ**. Hình và chuyển động nằm trong `public/assets/ong-do/ong-do-nhay.svg`. Ông đồ cảm ơn từng người tặng quà; tim thì gộp lại, cảm ơn nhiều nhất 90 giây một lần và bỏ qua khi hơn 5 người chờ. Tên quà tiếng Việt nằm trong `lib/thanks.cjs`.
@@ -291,11 +292,11 @@ curl -X POST http://localhost:3000/rpc \
 - `ongdo.comment`: như một bình luận của người xem (`user`, `uniqueId`, `comment`).
 - `ongdo.gift`: như một món quà (`user`, `coins`, `giftName`, `comment`).
 - `ongdo.requestCalligraphy`: cho chữ ngay, không tính giới hạn 10 phút (`user`, `comment`, `coins`).
-- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`), `ongdo.join` (`user`, `uniqueId`): như một người vừa vào phòng, trợ lý sẽ chào.
-- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
+- `ongdo.grindInk` (`user`, `count`), `ongdo.beatDrum` (`user`, `kind`: `follow` hoặc `share`), `ongdo.join` (`user`, `uniqueId`): như một người vừa vào phòng, trợ lý sẽ chào.
+- `ongdo.announce`: lời với cả phòng (`kind`: `opening`, `honors`, `ink`, `follow`, `closing`). Lời nào cũng tặng cả phòng một bức chữ kèm nghĩa và một câu thơ lục bát, đổi luân phiên; sửa thơ trong `lib/announcements.cjs`.
 - `ongdo.quiz.now`: đố ngay một chữ, kể cả khi đang tắt đố tự động.
-- `ongdo.newSession`: xóa bảng vàng, dây treo chữ và nghiên mực để bắt đầu buổi mới.
-- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`; `greeterOn`, `greeterVoice`; `roomGiftMinutes`: 0 là tắt, 1, 2, 3, 5; `quizMinutes`: 0 là tắt, 2, 3, 5, 10), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
+- `ongdo.newSession`: xóa bảng vàng, dây treo chữ, nghiên mực và số follow đang đếm để bắt đầu buổi mới.
+- `ongdo.updateSettings` (`musicVolume`, `ttsVolume`, `ttsVoice`, `ttsPace`, `viewerVoiceOn`, `viewerVoicesOff`, `jarDance`: `random`, `quat`, `quay`, `lac`, `off`; `giftSounds`: `random`, `a`, `b`; `greeterOn`, `greeterVoice`; `roomGiftMinutes`: 0 là tắt, 1, 2, 3, 5; `followGoal`: 0 là tắt, 5, 10, 20, 30, 50; `quizMinutes`: 0 là tắt, 2, 3, 5, 10), `ongdo.speak` (`text`, `voice`, `pace`, `broadcast`), `ongdo.ttsStatus`.
 - `ongdo.blockedUsers`, `ongdo.lockUser` (`uniqueId`), `ongdo.unlockUser` (`uniqueId`): xem, khóa, mở khóa nick.
 - `ongdo.pinned`, `ongdo.pinned.save` (`id`, `text`; không có `id` là thêm), `ongdo.pinned.remove` (`id`): câu ghim của chủ phòng.
 - `live.connect` (`username`), `live.disconnect`, `live.setAutoSim` (`enabled`).

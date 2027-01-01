@@ -25,6 +25,7 @@ const { GREETER_VOICE, GREETING_LINES, Greeter, composeNamedLine, composeWelcome
 const { trimCache } = require('./lib/tts-cache.cjs');
 const { INTRO: ROOM_GIFT_INTRO, ROOM_GIFT_MINUTES, RoomGiftClock, speechOf } = require('./lib/room-gift.cjs');
 const { QUIZ_MINUTES, QUIZ_POINTS, Quiz, askOf, answerOf, praiseOf } = require('./lib/quiz.cjs');
+const { FOLLOW_GOALS, addFollow, newFollowGoal, takeGoal, viewGoal } = require('./lib/follow-goal.cjs');
 const { createStockVoices } = require('./lib/stock-voices.cjs');
 
 const PORT = process.env.PORT || 3000;
@@ -255,6 +256,7 @@ const DEFAULT_STATE = {
   ink: 0,
   inkPots: 0,
   drumBeats: 0,
+  followGoal: newFollowGoal(),
   scholars: {},
   recentWorks: [],
   recentEvents: [],
@@ -266,6 +268,7 @@ const DEFAULT_STATE = {
     greeterVoice: GREETER_VOICE,
     roomGiftMinutes: 2,         // mấy phút tặng chữ cả phòng một lần, 0 là tắt (lib/room-gift.cjs)
     quizMinutes: 3,             // mấy phút đố chữ một lần, 0 là tắt (lib/quiz.cjs)
+    followGoal: 10,             // đủ chừng này follow mới thì viết bức bốn chữ tặng cả phòng, 0 là tắt (lib/follow-goal.cjs)
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
     giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
@@ -315,6 +318,7 @@ function saveState() {
       ink: state.ink,
       inkPots: state.inkPots,
       drumBeats: state.drumBeats,
+      followGoal: state.followGoal,
       scholars: state.scholars,
       recentWorks: state.recentWorks,
       settings: { ...state.settings, autoSim: false }
@@ -459,6 +463,7 @@ function getPublicState() {
     recentEvents: state.recentEvents.slice(0, 15),
     settings: state.settings,
     roomGift: roomGiftClock.view(),
+    followGoal: viewGoal(state.followGoal, state.settings.followGoal),
     tiktok: state.tiktok,
     tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: DEFAULT_VOICE }
   };
@@ -654,14 +659,19 @@ const Rituals = {
     return result;
   },
 
-  /** Follow hoặc chia sẻ: một hồi trống trường thi. */
+  /** Follow hoặc chia sẻ: một hồi trống trường thi. Follow thì còn tính vào mục tiêu của cả phòng. */
   beatDrum(params = {}) {
     const scholar = recordScholar(params.user, params.uniqueId, params.avatar, 10);
     state.drumBeats += 1;
-    return publish({ type: 'beatDrum', user: scholar.name, points: 10 });
+    const kind = params.kind === 'share' ? 'share' : 'follow';
+    const counted = kind === 'follow' && state.settings.followGoal > 0
+      && addFollow(state.followGoal, params.manual ? '' : userKey(scholar.name, scholar.uniqueId));
+    const result = publish({ type: 'beatDrum', kind, counted, user: scholar.name, points: 10 });
+    giveFollowGoal();
+    return result;
   },
 
-  /** Lời ông đồ nói với cả phòng: khai bút, đầy mực, xướng danh, khép buổi. */
+  /** Lời ông đồ nói với cả phòng: khai bút, đầy mực, đủ follow, xướng danh, khép buổi. */
   announce(params = {}) {
     const top = getLeaderboard(3);
     const turn = announceTurns.get(params.kind) ?? Math.floor(Math.random() * 6);
@@ -699,6 +709,7 @@ const Rituals = {
   updateSettings(params = {}) {
     if ('roomGiftMinutes' in params && !ROOM_GIFT_MINUTES.includes(params.roomGiftMinutes)) throw new Error('Số phút tặng chữ không hợp lệ');
     if ('quizMinutes' in params && !QUIZ_MINUTES.includes(params.quizMinutes)) throw new Error('Số phút đố chữ không hợp lệ');
+    if ('followGoal' in params && !FOLLOW_GOALS.includes(params.followGoal)) throw new Error('Số follow không hợp lệ');
     state.settings = {
       ...state.settings,
       ...params
@@ -735,6 +746,11 @@ const Rituals = {
 
 const roomGiftClock = new RoomGiftClock({ give: (gift) => Rituals.giveRoom(gift) });
 const tickRoomGift = () => roomGiftClock.tick({ minutes: state.settings.roomGiftMinutes, watched: wss.clients.size > 0 });
+
+/** Chưa mở màn hình nào thì giữ lại, có màn hình mới viết. */
+function giveFollowGoal() {
+  if (wss.clients.size > 0 && takeGoal(state.followGoal, state.settings.followGoal)) Rituals.announce({ kind: 'follow' });
+}
 
 const quiz = new Quiz({
   offer: (puzzle) => {
@@ -1457,21 +1473,20 @@ async function connectTikTokLive(usernameOrUrl, droppedAt = null) {
     Rituals.grindInk({ user, uniqueId, avatar, count: likeCount });
   });
 
-  const handleSocialEvent = (data) => {
+  const handleSocialEvent = (kind) => (data) => {
     if (!isCurrentConnection() || !isNewMessage(data)) return;
     const { user, uniqueId, avatar, userId } = extractUserFromEvent(data);
     if (blockList.has({ uniqueId, userId })) return;
-    Rituals.beatDrum({ user, uniqueId, avatar });
+    Rituals.beatDrum({ user, uniqueId, avatar, kind });
   };
-  connection.on(WebcastEvent.FOLLOW, handleSocialEvent);
-  connection.on(WebcastEvent.SHARE, handleSocialEvent);
+  connection.on(WebcastEvent.FOLLOW, handleSocialEvent('follow'));
+  connection.on(WebcastEvent.SHARE, handleSocialEvent('share'));
   connection.on(WebcastEvent.SOCIAL, (data) => {
     if (!isCurrentConnection()) return;
     const action = String(data?.action || '');
     const disp = String(data?.common?.displayText?.displayType || data?.displayType || '').toLowerCase();
-    if (action === '1' || action === '3' || disp.includes('follow') || disp.includes('share')) {
-      handleSocialEvent(data);
-    }
+    if (action === '1' || disp.includes('follow')) handleSocialEvent('follow')(data);
+    else if (action === '3' || disp.includes('share')) handleSocialEvent('share')(data);
   });
 
   connection.on(WebcastEvent.GIFT, (data) => {
@@ -1583,7 +1598,7 @@ function runSingleSimulationStep() {
   } else if (roll < 0.75) {
     Rituals.grindInk({ ...viewer, count: 15 });
   } else if (roll < 0.85) {
-    Rituals.beatDrum(viewer);
+    Rituals.beatDrum({ ...viewer, manual: true });
   } else {
     const coins = [1, 5, 30, 100][Math.floor(Math.random() * 4)];
     giveForGift({ ...viewer, coins, giftName: 'Quà thử' });
@@ -1615,7 +1630,7 @@ async function handleRpcCall(method, params = {}) {
     case 'ongdo.grindInk':
       return Rituals.grindInk({ ...params, manual: true });
     case 'ongdo.beatDrum':
-      return Rituals.beatDrum(params);
+      return Rituals.beatDrum({ ...params, manual: true });
     case 'ongdo.join':
       return { greeted: welcome(params.user, params.uniqueId) };
     case 'ongdo.announce':
@@ -1900,6 +1915,7 @@ const greeterVoices = createStockVoices({
 setInterval(() => {
   tickRoomGift();
   tickQuiz();
+  giveFollowGoal();
 }, 1000).unref();
 setInterval(() => {
   greeterVoices.tick();

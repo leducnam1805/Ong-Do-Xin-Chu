@@ -288,8 +288,19 @@
         </label>
         <button class="btn" id="btnQuizNow">Đố ngay một chữ</button>
         <p class="note" id="quizNote" role="status">Lúc không ai chờ, ông đồ viết chậm một chữ kèm gợi ý, khách có 40 giây để đoán. Ai đúng đầu tiên được xướng tên. Có người xin chữ thì câu đố khép lại sau 10 giây.</p>
+        <label class="field">Mục tiêu follow
+          <select id="followGoalSize">
+            <option value="0">Tắt</option>
+            <option value="5">Đủ 5 follow mới</option>
+            <option value="10">Đủ 10 follow mới</option>
+            <option value="20">Đủ 20 follow mới</option>
+            <option value="30">Đủ 30 follow mới</option>
+            <option value="50">Đủ 50 follow mới</option>
+          </select>
+        </label>
+        <p class="note" id="followGoalNote" role="status">Đủ thì ông đồ viết bức bốn chữ tặng cả phòng, chừng 30 giây, rồi đếm lại. Mỗi người chỉ tính một lần mỗi buổi.</p>
         <button class="btn" id="btnNewSession">Bắt đầu buổi mới</button>
-        <p style="font-size: 13px; color: var(--muted);">Buổi mới xóa bảng vàng, dây treo chữ và nghiên mực. Lịch sử live đã lưu không bị xóa.</p>
+        <p style="font-size: 13px; color: var(--muted);">Buổi mới xóa bảng vàng, dây treo chữ, nghiên mực và số follow đang đếm. Lịch sử live đã lưu không bị xóa.</p>
       </section>
 
       <section class="card">
@@ -301,7 +312,8 @@
         <div class="action-grid">
           <button class="btn gold" data-rpc="ongdo.comment">Gửi bình luận</button>
           <button class="btn" data-rpc="ongdo.grindInk" data-params='{"count":50}'>Thả 50 tim</button>
-          <button class="btn" data-rpc="ongdo.beatDrum">Follow hoặc chia sẻ</button>
+          <button class="btn" data-rpc="ongdo.beatDrum">Follow</button>
+          <button class="btn" data-rpc="ongdo.beatDrum" data-params='{"kind":"share"}'>Chia sẻ</button>
           <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":1,"giftName":"Quà thử"}'>Quà 1 xu</button>
           <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":10,"giftName":"Quà thử"}'>Quà 10 xu</button>
           <button class="btn" data-rpc="ongdo.gift" data-params='{"coins":20,"giftName":"Quà thử"}'>Quà 20 xu</button>
@@ -748,6 +760,13 @@
       $('roomGiftNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : 'Đã lưu. Đồng hồ trên màn hình live đếm lại từ đầu.';
     };
 
+    $('followGoalSize').onchange = async () => {
+      const followGoal = Number($('followGoalSize').value);
+      const data = await sendRpc('ongdo.updateSettings', { followGoal }).catch((err) => ({ error: err }));
+      $('followGoalNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}`
+        : followGoal ? `Đã lưu. Đủ ${followGoal} follow mới thì ông đồ viết tặng cả phòng, những follow đã đếm vẫn giữ.` : 'Đã tắt mục tiêu follow.';
+    };
+
     $('quizMinutes').onchange = async () => {
       const quizMinutes = Number($('quizMinutes').value);
       const data = await sendRpc('ongdo.updateSettings', { quizMinutes }).catch((err) => ({ error: err }));
@@ -1070,6 +1089,7 @@
       renderViewerVoices(st);
       renderGreeter(st);
       if (document.activeElement !== $('roomGiftMinutes')) $('roomGiftMinutes').value = String(st.settings.roomGiftMinutes);
+      if (document.activeElement !== $('followGoalSize')) $('followGoalSize').value = String(st.settings.followGoal);
       if (document.activeElement !== $('quizMinutes')) $('quizMinutes').value = String(st.settings.quizMinutes);
       window.dispatchEvent(new CustomEvent('ongdo:settings', { detail: st.settings }));
     }
