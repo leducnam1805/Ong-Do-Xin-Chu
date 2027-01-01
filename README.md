@@ -160,7 +160,7 @@ Các biến dưới đây đều không bắt buộc. Đặt biến trước khi
 
 | Sự kiện | Kết quả | Điểm bút |
 | :--- | :--- | :---: |
-| Bình luận điều mong, ví dụ "xin chữ thi đỗ", "cầu bình an", "xin chữ Nhẫn" | Một chữ trên giấy đỏ trơn. Mỗi người một lượt miễn phí trong 10 phút | `+10` |
+| Bình luận điều mong, ví dụ "xin chữ thi đỗ", "cầu bình an", "xin chữ Nhẫn" | Một chữ trên giấy đỏ trơn. Mỗi người một lượt miễn phí trong 10 phút; còn từ 2 người chờ trở xuống thì được xin thêm chữ khác, không còn ai chờ thì sau 2 phút được xin lại chữ cũ | `+10` |
 | Bình luận xin đích danh một chữ, ví dụ "xin chữ Tú", "xin chữ Bình An", "xin chữ Nguyễn", "xin nisa", hoặc chỉ gõ tên: "Tú ạ", "My", "Thanh trúc" | Đúng chữ đó: chữ Hán nếu có trong kho (`lib/name-words.cjs`), không thì chữ quốc ngữ. Tên gõ trơn chỉ nhận khi mọi tiếng đều hay dùng đặt tên; tên bị bỏ sót thì thêm vào `GIVEN`, câu chuyện trò bị nhầm thành tên thì thêm vào `NOT_NAMES` trong cùng file. Từ tục và từ xúc phạm không được viết | `+10` |
 | Bình luận xin chữ lập trình, ví dụ "Em code Java, xin chữ final", "Dev Python xin chữ khai báo hàm", "xin chữ vòng lặp for", "xin chữ if else" | Chữ lập trình của ngôn ngữ đó, tính như một lượt miễn phí | `+10` |
 | Quà từ 1 xu | Chữ trên giấy viền vàng, được viết trước lượt miễn phí | `+20` / xu |
@@ -207,6 +207,7 @@ Menu **Bình luận**, mục **Đang live** ở trang quản trị có ba danh s
 | Nút | Việc |
 | :--- | :--- |
 | Cho chữ, Đổi chữ | Gõ chữ muốn cho; để trống thì ông đồ tự chọn theo bình luận. Người đang chờ thì đổi chữ, không thêm lượt |
+| Đúng, đọc lên | Câu bị bỏ qua mà bạn thấy hợp lý: ông đồ đọc câu đó, và lần sau gặp lại thì tự đọc |
 | Trả lời | Ông đồ đọc câu bạn gõ, màn hình live hiện thẻ có tên người đó |
 | Lên trước | Đưa lên trước cả quà, chỉ sau lời với cả phòng |
 | Bỏ qua | Bỏ lượt đang chờ; người đó xin lại được |
@@ -286,6 +287,7 @@ Trang `/admin` có thanh menu bên trái: **Cài đặt**, **Bình luận** (g�
 - **Tất cả bình luận**: gộp mọi buổi live, tìm theo tên hoặc nội dung (gõ không dấu cũng được), lọc theo buổi, theo cách live hiểu và theo việc duyệt. Bấm **Đúng** nếu live hiểu đúng, **Sửa** để ghi ý đúng, chữ đúng, ghi chú; ý đúng được ghi luôn cho những câu giống hệt chưa duyệt. **Xóa** là giấu đi và không tính vào thống kê, khôi phục được. **Thêm bình luận** để thêm câu mẫu.
 - **Đã nói**: mọi câu đã phát trên live qua từng buổi, lọc theo loại câu; đổi bộ lọc để xem cả câu phải bỏ.
 - **Đã loại trừ**: bình luận ông đồ không đọc lên, kèm lý do (trò chuyện, gõ lại, bị lọc, không hiểu, nhãn dán, người trực xóa...). Buổi live cũ chưa ghi lý do thì suy từ cách hiểu câu; không suy được thì tính là "Không có ghi chép", không tính là loại trừ.
+- **Dặn ông đồ đọc**: ở **Đã loại trừ** (hay **Đang live**), bấm **Đúng, đọc lên** hoặc **Đúng, viết chữ ...**. Câu thuộc buổi đang live thì được đưa vào ngay; câu của buổi cũ thì chỉ nhớ. Lần sau ai gõ câu đó (không kể hoa thường, dấu câu, lời đệm như "ạ", "đi") thì live tự làm theo, kể cả sau khi bật lại server. Muốn đổi chữ sẽ viết thì bấm **Sửa**; muốn bỏ thì bấm **Thôi đọc**. Lời vi phạm, lời cần quan tâm, số điện thoại và link thì không đọc được. Một người gõ đi gõ lại cùng một câu thì vẫn chỉ tính một lần.
 - **Thống kê**: có bao nhiêu bình luận, đã nói, đã loại trừ và vì sao, bấm **Xem** để mở đúng danh sách đó. Bên dưới là live hiểu đúng bao nhiêu phần trăm số câu đã duyệt, sai ở đâu, và những câu nên duyệt trước. Tính bằng bộ hiểu đang chạy, nên sửa `lib/calligraphy.cjs` xong là so được. Các câu đã duyệt tải về được thành CSV.
 - **Chính sách TikTok**: lọc theo loại, theo nhóm, tìm kiếm; thêm, sửa, xóa từng dòng. Bản đã sửa lưu ở `data/chinh-sach-tiktok.csv`, bản gốc trong `docs` giữ nguyên; xóa file trong `data` là về bản gốc. Bảng này không đổi từ mà live lọc, từ đó nằm trong `lib/moderation.cjs`.
 

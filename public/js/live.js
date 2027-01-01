@@ -636,9 +636,9 @@ function handleControl({ action, id, event }) {
 }
 
 /** Câu người trực cho đọc: lời đáp một bình luận, đọc lại một câu cũ, hoặc câu gõ ở trang quản trị. */
-function playManual({ id, url, text, voice, user, avatar }) {
+function playManual({ id, url, text, voice, user, avatar, said }) {
   const line = { id, kind: 'manual', user: user || '', text, voice };
-  if (user) showCard(`reply.${id}`, { user, avatar, text: `Lão đáp: ${text}`, ms: 9000 });
+  if (user) showCard(`reply.${id}`, { user, avatar, text: said ? `“${said}”` : `Lão đáp: ${text}`, ms: 9000 });
   const started = () => {
     manualWaiting.delete(id);
     reportWaiting();

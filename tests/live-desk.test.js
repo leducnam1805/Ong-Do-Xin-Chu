@@ -65,6 +65,62 @@ afterAll(async () => {
 });
 
 describe('bàn của người trực live', () => {
+  it('bấm Đúng thì câu bị loại được vào live, và lần sau gặp lại thì tự được', async () => {
+    chat('Lạ', 'Doosan');
+    const { key } = await rowOf('Lạ');
+    expect(eventsOf('Lạ')).toHaveLength(0);
+    expect((await rpc('ongdo.review.approve', { key })).result).toMatchObject({ now: true, intent: 'word', want: 'Doosan' });
+    expect(await waitFor(() => eventsOf('Lạ')[0])).toMatchObject({ type: 'calligraphy', work: { name: 'Doosan' } });
+    expect(await rowOf('Lạ')).toMatchObject({ stage: 'waiting', key: '' });
+    chat('Lạ Hai', 'doosan ạ');
+    expect(await waitFor(() => eventsOf('Lạ Hai')[0])).toMatchObject({ work: { name: 'Doosan' } });
+
+    await rpc('ongdo.review.forget', { key });
+    chat('Lạ Ba', 'Doosan');
+    expect(await rowOf('Lạ Ba')).toMatchObject({ stage: '', key: expect.stringMatching(/^e/) });
+
+    // Sửa ý đúng mà không dặn đọc: live vẫn hiểu theo ý đã sửa.
+    await rpc('ongdo.review.save', { key: (await rowOf('Lạ Ba')).key, comment: 'Doosan', intent: 'word', want: 'Bảo Vy' });
+    chat('Lạ Bốn', 'Doosan');
+    expect(await waitFor(() => eventsOf('Lạ Bốn')[0])).toMatchObject({ work: { name: 'Bảo Vy' } });
+  });
+
+  it('chuyện trò được dặn đọc thì chỉ đọc lên, không thành lượt viết chữ; lời vi phạm thì không', async () => {
+    chat('Khen', 'ông đẹp trai');
+    const { key } = await rowOf('Khen');
+    expect((await rpc('ongdo.review.approve', { key })).result).toMatchObject({ now: true, intent: 'chat' });
+    await waitFor(async () => (await rowOf('Khen')).status.includes('không tạo')); // phép thử này tắt giọng đọc
+    chat('Khen Hai', 'ông đẹp trai ạ');
+    await waitFor(async () => (await rowOf('Khen Hai')).status.includes('không tạo'));
+    expect([...eventsOf('Khen'), ...eventsOf('Khen Hai')]).toHaveLength(0);
+    chat('Bậy', 'địt mẹ');
+    await rowOf('Bậy');
+    const { rows } = await fetch(`http://localhost:${port}/api/comments?outcome=blocked`).then((res) => res.json());
+    expect(rows[0]).toMatchObject({ user: 'Bậy', plan: null });
+    expect((await rpc('ongdo.review.approve', { key: rows[0].key })).error.message).toContain('bộ lọc');
+  });
+
+  it('đã có chữ thì được xin thêm khi ít người chờ, đông thì không', async () => {
+    chat('Xin Thêm', 'xin chữ Lộc');
+    const first = await waitFor(() => eventsOf('Xin Thêm')[0]);
+    for (const { id } of [...events]) await rpc('ongdo.turnStarted', { id });
+    await Bun.sleep(900);
+    chat('Xin Thêm', 'xin chữ Lộc');
+    await Bun.sleep(200);
+    expect(eventsOf('Xin Thêm')).toHaveLength(1); // gõ lại y câu cũ
+    chat('Xin Thêm', 'xin chữ Thọ');
+    const second = await waitFor(() => eventsOf('Xin Thêm')[1]);
+    expect(second).toMatchObject({ type: 'calligraphy', work: { name: 'Thọ' } });
+    expect(second.id).not.toBe(first.id);
+    await rpc('ongdo.turnStarted', { id: second.id });
+    for (const name of ['Đông A', 'Đông B', 'Đông C']) chat(name, 'xin chữ An');
+    await waitFor(() => eventsOf('Đông C')[0]);
+    await Bun.sleep(900);
+    chat('Xin Thêm', 'xin chữ Phúc');
+    await waitFor(async () => (await rowOf('Xin Thêm')).status.includes('nhiều người đang chờ'));
+    for (const name of ['Đông A', 'Đông B', 'Đông C']) await rpc('ongdo.turnStarted', { id: eventsOf(name)[0].id });
+  });
+
   it('hiện bình luận kèm chữ đang chờ, và chỉ gửi lại khi có gì mới', async () => {
     chat('Minh', 'xin chữ an');
     chat('Khách', 'chào mọi người');

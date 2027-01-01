@@ -136,8 +136,12 @@ const withWork = (intent, work) => `${intents[intent] ?? ''}${intent === 'word' 
 function commentRow(item) {
   const verdict = item.right === null ? '' : item.right ? 'Live hiểu đúng' : 'Live hiểu sai';
   const about = item.comment.slice(0, 60);
+  const onExcluded = location.hash === EXCLUDED_PAGE;
+  const speak = item.speak ? [button('Thôi đọc', `Thôi dặn đọc "${about}"`, () => forgetSpeak(item))]
+    : item.plan ? [Object.assign(button(speakLabel(item.plan), `Đúng, cho ông đồ đọc "${about}"`, () => approveSpeak(item)), { className: 'small gold' })] : [];
   const buttons = item.deleted ? [button('Khôi phục', `Khôi phục "${about}"`, () => change('restore', item, 'Đã khôi phục.'))] : [
-    ...(item.intent ? [] : [button('Đúng', `Live hiểu đúng "${about}"`, () => confirmRight(item))]),
+    ...speak,
+    ...(item.intent || onExcluded ? [] : [button('Hiểu đúng', `Live hiểu đúng "${about}"`, () => confirmRight(item))]),
     button('Sửa', `Sửa "${about}"`, () => editComment(item)),
     button('Xóa', `Xóa "${about}"`, () => change('remove', item, 'Đã xóa. Muốn lấy lại thì vào mục Đã loại trừ rồi bấm Khôi phục.'))
   ];
@@ -148,10 +152,32 @@ function commentRow(item) {
     cell(item.result, { small: [item.work && `Đã cho chữ ${item.work}`, item.reason].filter(Boolean).join('. ') }),
     cell(withWork(item.liveIntent, item.liveWork), { small: item.violation }),
     cell(item.intent ? withWork(item.intent, item.want) : 'Chưa duyệt', {
-      className: item.right === null ? '' : item.right ? 'good' : 'bad', small: [verdict, item.note].filter(Boolean).join('. ')
+      className: item.right === null ? '' : item.right ? 'good' : 'bad', small: [item.speak && 'Đã dặn ông đồ đọc', verdict, item.note].filter(Boolean).join('. ')
     }),
     actions(...buttons)
   ]);
+}
+
+/** Câu chỉ đọc lên thì nói "đọc lên"; câu thành lượt viết chữ thì nói rõ chữ gì. */
+const speakLabel = ({ intent, want }) => (intent === 'word' && want ? `Đúng, viết chữ ${want}` : 'Đúng, đọc lên');
+function speakDone({ now, reason, intent, want }) {
+  const what = intent === 'chat' ? 'đọc câu này lên' : intent === 'word' && want ? `đọc và viết chữ ${want}` : 'đọc và cho một chữ';
+  return `${now ? `Ông đồ sẽ ${what} ngay khi tới lượt.` : `Chưa đọc ngay được vì ${reason}.`} Lần sau gặp câu này thì ông đồ tự ${what}.`;
+}
+async function approveSpeak(item) {
+  try {
+    await fetchComments(true, speakDone(await rpc('ongdo.review.approve', { key: item.key })));
+  } catch (err) {
+    $('commentNote').textContent = `Chưa làm được: ${err.message}`;
+  }
+}
+async function forgetSpeak(item) {
+  try {
+    await rpc('ongdo.review.forget', { key: item.key });
+    await fetchComments(true, 'Đã thôi dặn. Lần sau gặp câu này thì live xử lý như bình thường.');
+  } catch (err) {
+    $('commentNote').textContent = `Chưa làm được: ${err.message}`;
+  }
 }
 
 async function change(method, item, done) {
@@ -185,20 +211,26 @@ function editComment(item) {
       { name: 'intent', label: 'Ý đúng', options: [['', 'Chưa duyệt'], ...Object.entries(intents)], value: item?.intent || item?.liveIntent || '' },
       { name: 'want', label: 'Chữ đúng, ví dụ: Đạt', value: item?.want || (item?.intent ? '' : item?.liveWork), max: 60 },
       { name: 'note', label: 'Ghi chú', value: item?.note },
-      ...(typed ? [] : [{ name: 'same', label: 'Ghi ý đúng cho cả những câu giống hệt chưa duyệt', type: 'check', value: true }])
+      ...(typed ? [] : [{ name: 'same', label: 'Ghi ý đúng cho cả những câu giống hệt chưa duyệt', type: 'check', value: true }]),
+      ...(item?.plan || item?.speak ? [{
+        name: 'speak', label: 'Đúng, cho ông đồ đọc câu này, cả khi gặp lại sau này', type: 'check', value: item.speak || location.hash === EXCLUDED_PAGE
+      }] : [])
     ],
     ready: ({ intent, want }) => {
       const sync = () => { want.parentElement.hidden = intent.value !== 'word'; };
       intent.onchange = sync;
       sync();
     },
-    save: async (values) => {
-      const { same } = await rpc('ongdo.review.save', { key: item?.key, nickname: item?.user, ...values });
+    save: async ({ speak, ...values }) => {
+      const { key, same } = await rpc('ongdo.review.save', { key: item?.key, nickname: item?.user, ...values });
       if (!item) {
         $('session').value = '-1';
         $('query').value = $('status').value = $('review').value = $('outcome').value = '';
       }
-      await fetchComments(true, `Đã lưu.${alsoSame(same)}`);
+      let done = '';
+      if (speak) done = ` ${speakDone(await rpc('ongdo.review.approve', { key }))}`;
+      else if (item?.speak) await rpc('ongdo.review.forget', { key });
+      await fetchComments(true, `Đã lưu.${alsoSame(same)}${done}`);
     }
   });
 }
