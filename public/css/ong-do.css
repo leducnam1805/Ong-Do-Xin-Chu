@@ -202,7 +202,7 @@ button, input, select { font: inherit; }
 
 /* Đồng hồ tặng chữ cả phòng: bên phải bàn, dưới mép tờ giấy rộng nhất */
 .room-clock {
-  position: absolute; right: 24px; top: 986px; width: 238px; padding: 10px 8px 12px; display: grid; justify-items: center; z-index: 12;
+  position: absolute; right: 24px; top: 986px; width: 238px; padding: 10px 8px 12px; display: grid; justify-items: center; z-index: 12; text-align: center;
   border: 4px solid var(--gold); border-radius: 18px; background: #8f1710; box-shadow: 0 8px 16px rgba(42, 18, 12, .4); font-size: 22px; font-weight: 600; line-height: 1.3;
 }
 .room-clock[hidden] { display: none; }
@@ -219,6 +219,29 @@ button, input, select { font: inherit; }
 .quiz-panel[hidden] { display: none; }
 .quiz-panel span:first-child { font-family: 'Charm', cursive; font-size: 40px; line-height: 1.2; color: var(--gold-light); }
 .quiz-panel b { font-size: 76px; line-height: 1.1; font-weight: 800; color: #ffe08a; font-variant-numeric: tabular-nums; }
+
+/* Không khí Tết: cảnh nằm ngay trên sân, ô đếm ngược ở góc trái phía trên tờ giấy rộng */
+.tet-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tet-scene text { font: 700 33px 'Charm', cursive; fill: #ffe08a; }
+.tet-rider { animation: tet-fly 26s linear infinite; }
+.tet-bob { animation: tet-bob 1.6s ease-in-out infinite alternate; }
+@keyframes tet-fly { from { transform: translate(-220px, 760px); } 85%, to { transform: translate(1300px, 190px); } }
+@keyframes tet-bob { from { transform: translateY(-9px) rotate(-13deg); } to { transform: translateY(9px) rotate(-7deg); } }
+.tet-lantern { animation: tet-rise 24s linear infinite; }
+@keyframes tet-rise { from { transform: translateY(0); } 80% { opacity: .95; } to { transform: translateY(-820px); opacity: 0; } }
+.tet-clock {
+  position: absolute; left: 24px; top: 368px; width: 240px; height: 110px; display: grid; align-content: center; justify-items: center; z-index: 12; white-space: nowrap;
+  border: 4px solid var(--gold); border-radius: 18px; background: #8f1710; box-shadow: 0 8px 16px rgba(42, 18, 12, .4); font-size: 23px; font-weight: 600; line-height: 1.3;
+}
+.tet-clock[hidden] { display: none; }
+.tet-clock b { font-size: 44px; line-height: 1.15; font-weight: 800; color: #ffe08a; font-variant-numeric: tabular-nums; }
+.tet-last {
+  position: absolute; left: 0; right: 0; top: 400px; z-index: 27; text-align: center; pointer-events: none;
+  font-size: 440px; line-height: 1.3; font-weight: 800; color: #ffe08a; -webkit-text-stroke: 14px #8f1710; paint-order: stroke fill;
+}
+.tet-last:empty { display: none; }
+.tet-last.beat { animation: tet-beat .9s ease-out; }
+@keyframes tet-beat { from { transform: scale(1.5); opacity: 0; } 30% { opacity: 1; } to { transform: none; } }
 
 /* Chân màn hình */
 .hud { position: absolute; left: 30px; right: 30px; bottom: 26px; z-index: 26; display: grid; gap: 12px; }
@@ -312,5 +335,5 @@ button, input, select { font: inherit; }
   .dock { max-height: none; width: 100%; max-width: 480px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .room-clock.soon, .hung, .master.writing img, .luck-jar.shaking .jar, .greeter.greeting .greeter-arm { animation: none; }
+  .room-clock.soon, .tet-bob, .tet-rider, .tet-lantern, .tet-last.beat, .hung, .master.writing img, .luck-jar.shaking .jar, .greeter.greeting .greeter-arm { animation: none; }
 }

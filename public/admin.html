@@ -360,6 +360,30 @@
       </section>
 
       <section class="card">
+        <h2>Không khí Tết</h2>
+        <p class="note">Màn hình live đếm ngược tới mùng 1, đổi cảnh và lời tặng cả phòng theo ngày, tới hết rằm tháng Giêng. Đúng giao thừa thì có pháo hoa và ông đồ chúc năm mới.</p>
+        <label class="check"><input type="checkbox" id="tetOn" /> Bật không khí Tết</label>
+        <label class="field">Xem thử một ngày
+          <select id="tetDay">
+            <option value="thang-chap">Tháng Chạp</option>
+            <option value="ong-tao">23 tháng Chạp, tiễn ông Táo</option>
+            <option value="giap-tet">Giáp Tết</option>
+            <option value="giao-thua">Giao thừa, còn 30 giây</option>
+            <option value="mung-1">Mùng 1</option>
+            <option value="mung-2">Mùng 2</option>
+            <option value="mung-3">Mùng 3</option>
+            <option value="du-xuan">Mùng 4 tới 14</option>
+            <option value="ram-gieng">Rằm tháng Giêng, buổi tối</option>
+          </select>
+        </label>
+        <div class="row">
+          <button class="btn" id="btnTetPreview">Xem thử 3 phút</button>
+          <button class="btn" id="btnTetStop">Thôi xem thử</button>
+        </div>
+        <p class="note" id="tetNote" role="status">Xem thử hiện ngay trên màn hình live, khách đang xem cũng thấy. Nên thử lúc chưa phát.</p>
+      </section>
+
+      <section class="card">
         <h2>Ông đồ nhảy khi nổ hũ</h2>
         <p class="note">Có quà từ 100 xu thì hũ lộc vỡ và ông đồ đứng lên bàn nhảy 6 giây. Đang viết dở thì bút vẫn viết tiếp.</p>
         <label class="field">Điệu nhảy <select id="jarDance"></select></label>
@@ -760,6 +784,20 @@
         : data.result.screens ? 'Đang có một câu đố rồi.' : 'Chưa mở màn hình live nào.';
     };
 
+    $('tetOn').onchange = async () => {
+      const tetOn = $('tetOn').checked;
+      const data = await sendRpc('ongdo.updateSettings', { tetOn }).catch((err) => ({ error: err }));
+      $('tetNote').textContent = data.error ? `Chưa lưu được: ${data.error.message}` : tetOn ? 'Đã bật không khí Tết.' : 'Đã tắt, màn hình live về cảnh thường.';
+    };
+    async function previewTet(id) {
+      const data = await sendRpc('ongdo.tet.preview', { id }).catch((err) => ({ error: err }));
+      $('tetNote').textContent = data.error ? `Chưa xem thử được: ${data.error.message}`
+        : !id ? 'Đã về đúng ngày hôm nay.'
+        : data.result.screens ? 'Đang xem thử trên màn hình live, 3 phút nữa tự về đúng ngày.' : 'Chưa mở màn hình live nào. Mở màn hình live rồi bấm lại.';
+    }
+    $('btnTetPreview').onclick = () => previewTet($('tetDay').value);
+    $('btnTetStop').onclick = () => previewTet('');
+
     // Trợ lý chào khách: đổi là lưu ngay.
     function renderGreeter({ tts, settings }) {
       $('greeterOn').checked = settings.greeterOn;
@@ -1070,6 +1108,7 @@
       renderViewerVoices(st);
       renderGreeter(st);
       if (document.activeElement !== $('roomGiftMinutes')) $('roomGiftMinutes').value = String(st.settings.roomGiftMinutes);
+      $('tetOn').checked = st.settings.tetOn;
       if (document.activeElement !== $('quizMinutes')) $('quizMinutes').value = String(st.settings.quizMinutes);
       window.dispatchEvent(new CustomEvent('ongdo:settings', { detail: st.settings }));
     }

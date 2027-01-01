@@ -24,6 +24,7 @@ const { composeAnnouncement } = require('./lib/announcements.cjs');
 const { GREETER_VOICE, GREETING_LINES, Greeter, composeNamedLine, composeWelcome } = require('./lib/greeter.cjs');
 const { trimCache } = require('./lib/tts-cache.cjs');
 const { INTRO: ROOM_GIFT_INTRO, ROOM_GIFT_MINUTES, RoomGiftClock, speechOf } = require('./lib/room-gift.cjs');
+const { TetClock, dayOf, roomGifts, tetLines } = require('./lib/tet.cjs');
 const { QUIZ_MINUTES, QUIZ_POINTS, Quiz, askOf, answerOf, praiseOf } = require('./lib/quiz.cjs');
 const { createStockVoices } = require('./lib/stock-voices.cjs');
 
@@ -266,6 +267,7 @@ const DEFAULT_STATE = {
     greeterVoice: GREETER_VOICE,
     roomGiftMinutes: 2,         // mấy phút tặng chữ cả phòng một lần, 0 là tắt (lib/room-gift.cjs)
     quizMinutes: 3,             // mấy phút đố chữ một lần, 0 là tắt (lib/quiz.cjs)
+    tetOn: true,                // đếm ngược, cảnh và lời chúc theo ngày Tết (lib/tet.cjs)
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
     giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
@@ -459,6 +461,7 @@ function getPublicState() {
     recentEvents: state.recentEvents.slice(0, 15),
     settings: state.settings,
     roomGift: roomGiftClock.view(),
+    tet: tetClock.view(),
     tiktok: state.tiktok,
     tts: zeroTts ? zeroTts.getStatus() : { ready: false, status: 'init', voice: DEFAULT_VOICE }
   };
@@ -683,14 +686,15 @@ const Rituals = {
 
   /** Tới giờ tặng chữ cả phòng. Khổ giấy thường nên viết nhanh, không xin ai điều gì. */
   giveRoom(gift) {
+    const intro = gift.intro ?? ROOM_GIFT_INTRO;
     return publish({
-      type: 'announce', kind: 'gift', user: EVERYONE, title: 'Tặng chữ cả phòng', text: ROOM_GIFT_INTRO,
+      type: 'announce', kind: 'gift', user: EVERYONE, title: gift.title ?? 'Tặng chữ cả phòng', text: intro,
       work: publicWork(gift.work),
       tier: 0,
       blessing: gift.blessing,
       meaning: '',
       hope: gift.hope,
-      ttsIntro: ROOM_GIFT_INTRO,
+      ttsIntro: intro,
       ttsText: speechOf(gift),
       ttsVoice: state.settings.ttsVoice || DEFAULT_VOICE
     });
@@ -711,6 +715,7 @@ const Rituals = {
     }
     tickRoomGift();
     tickQuiz();
+    tickTet();
     saveState();
     broadcastNotification('ongdo.state', getPublicState());
     return getPublicState();
@@ -733,7 +738,13 @@ const Rituals = {
   }
 };
 
-const roomGiftClock = new RoomGiftClock({ give: (gift) => Rituals.giveRoom(gift) });
+const tetClock = new TetClock({
+  changed: () => broadcastNotification('ongdo.state', getPublicState()),
+  newYear: () => Rituals.announce({ kind: 'newYear' })
+});
+const tickTet = () => tetClock.tick(state.settings.tetOn);
+
+const roomGiftClock = new RoomGiftClock({ give: (gift) => Rituals.giveRoom(gift), gifts: () => roomGifts(tetClock.today) });
 const tickRoomGift = () => roomGiftClock.tick({ minutes: state.settings.roomGiftMinutes, watched: wss.clients.size > 0 });
 
 const quiz = new Quiz({
@@ -752,7 +763,8 @@ const quiz = new Quiz({
 function tickQuiz() {
   const { quizMinutes, roomGiftMinutes } = state.settings;
   const gift = roomGiftClock.view();
-  const quiet = !desk.waiting.length && (!gift || gift.leftMs >= Math.min(45000, roomGiftMinutes * 30000));
+  // Sát giao thừa thì không đố, để lời chúc năm mới khỏi phải chờ.
+  const quiet = !desk.waiting.length && !(tetClock.view()?.leftMs < 90000) && (!gift || gift.leftMs >= Math.min(45000, roomGiftMinutes * 30000));
   quiz.tick({ minutes: quizMinutes, watched: wss.clients.size > 0, quiet });
 }
 
@@ -1620,6 +1632,9 @@ async function handleRpcCall(method, params = {}) {
       return { greeted: welcome(params.user, params.uniqueId) };
     case 'ongdo.announce':
       return Rituals.announce(params);
+    case 'ongdo.tet.preview':
+      tetClock.preview(params.id || '');
+      return { tet: tetClock.view(), screens: wss.clients.size };
     case 'ongdo.quiz.now':
       return { started: wss.clients.size > 0 && quiz.start(true), screens: wss.clients.size };
     case 'ongdo.quiz.open':
@@ -1897,12 +1912,21 @@ const greeterVoices = createStockVoices({
   voiceKey: () => state.settings.greeterVoice,
   prepare: (text) => zeroTts.prepare(text, state.settings.greeterVoice, 1)
 });
+// Lời của hôm nay và ngày mai, nên làm trước những câu dùng quanh năm.
+const tetVoices = createStockVoices({
+  lines: () => tetLines(Date.now()),
+  isIdle: () => state.settings.tetOn && zeroTts.idle,
+  voiceKey: () => `${state.settings.ttsVoice || DEFAULT_VOICE}::${currentPace()}::${dayOf(Date.now())?.day}`,
+  prepare: (...line) => zeroTts.prepare(...line)
+});
 setInterval(() => {
+  tickTet();
   tickRoomGift();
   tickQuiz();
 }, 1000).unref();
 setInterval(() => {
   greeterVoices.tick();
+  tetVoices.tick();
   stockVoices.tick();
 }, 1000).unref();
 

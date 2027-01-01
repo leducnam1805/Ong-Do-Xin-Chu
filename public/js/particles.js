@@ -50,7 +50,9 @@ class InkParticleEngine {
 
     // 2. Pre-render Pink & Pale Peach Petal Sprites (28x28)
     this.pinkPetalSprite = this.createPetalSprite('rgba(248, 165, 194, 0.82)');
-    this.goldPetalSprite = this.createPetalSprite('rgba(253, 208, 219, 0.9)');
+    this.palePetalSprite = this.createPetalSprite('rgba(253, 208, 219, 0.9)');
+    this.maiPetalSprite = this.createPetalSprite('rgba(255, 205, 52, 0.95)');
+    this.goldPetalSprite = this.palePetalSprite;
 
     // 3. Trái tim bay lên khi người xem thả tim (64x64)
     this.heartSprite = document.createElement('canvas');
@@ -208,6 +210,32 @@ class InkParticleEngine {
     }
   }
 
+  /** Ngày Tết có cánh mai vàng bay lẫn cánh đào. */
+  setMai(on) {
+    this.goldPetalSprite = on ? this.maiPetalSprite : this.palePetalSprite;
+  }
+
+  /** Một chùm pháo hoa trên trời. */
+  spawnFirework() {
+    if (this.burstParticles.length > 320) return;
+    const x = 90 + Math.random() * 900;
+    const y = 170 + Math.random() * 330;
+    const color = ['#ffe08a', '#ff7aa2', '#8fe3ff', '#b6ff9e', '#ffb057'][Math.floor(Math.random() * 5)];
+    for (let i = 0; i < 64; i++) {
+      const angle = (Math.PI * 2 * i) / 32;
+      const speed = (i < 32 ? 8 : 4.5) + Math.random() * 1.6;
+      this.burstParticles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 5.5 + Math.random() * 4,
+        alpha: 1.5, // trên 1 là sáng rõ một lúc rồi mới tàn
+        decay: 0.024 + Math.random() * 0.01,
+        color: i % 4 === 0 ? '#fffbe6' : color
+      });
+    }
+  }
+
   spawnPetalRain() {
     for (let i = 0; i < 16; i++) {
       this.petals.push(this.createPetal(false));
@@ -294,7 +322,7 @@ class InkParticleEngine {
         this.burstParticles.splice(i, 1);
         continue;
       }
-      ctx.globalAlpha = Math.max(0, b.alpha);
+      ctx.globalAlpha = Math.min(1, b.alpha);
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
