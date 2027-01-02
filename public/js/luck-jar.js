@@ -17,8 +17,8 @@ const pageVisible = () => new Promise((resolve) => {
 });
 
 export class LuckJar {
-  constructor({ node, giver, particles, audio, onShake, onBurst }) {
-    Object.assign(this, { node, giver, particles, audio, onShake, onBurst });
+  constructor({ node, giver, particles, audio, onShake, onBurst, onDone }) {
+    Object.assign(this, { node, giver, particles, audio, onShake, onBurst, onDone });
     this.waiting = [];
     this.running = false;
     this.seen = new Set();
@@ -54,5 +54,6 @@ export class LuckJar {
       await wait(Math.max(GAP_MS, SHOW_MS - TITLE_MS));
     }
     this.running = false;
+    this.onDone();
   }
 }

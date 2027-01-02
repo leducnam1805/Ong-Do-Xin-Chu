@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, jest } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { DANCES, pickDance } from '../public/js/elder-dance.js';
+import { DANCES, DanceTurns, GIFT_DANCES, pickDance } from '../public/js/elder-dance.js';
+import { LEVELS } from '../public/js/gift-sounds.js';
 
 const ids = DANCES.map(({ id }) => id);
 
@@ -15,6 +16,47 @@ describe('ông đồ nhảy khi nổ hũ', () => {
     for (const setting of ['random', undefined, 'khong_co']) {
       expect(new Set([0, 0.5, 0.99].map((value) => pickDance(setting, '', () => value)))).toEqual(new Set(ids));
       for (const last of ids) for (const value of [0, 0.99]) expect(pickDance(setting, last, () => value)).not.toBe(last);
+    }
+  });
+
+  it('quà 1, 10, 20 xu có điệu riêng', () => {
+    expect(GIFT_DANCES.map(({ key, level, dance }) => [key, LEVELS[level].coins, dance]))
+      .toEqual([['dance1', 1, 'quat'], ['dance10', 10, 'lac'], ['dance20', 20, 'quay']]);
+  });
+
+  it('quà dồn dập: mốc cao đổi ngay, còn lại gộp một lượt, nhường hũ lộc', () => {
+    jest.useFakeTimers();
+    try {
+      const danced = [];
+      let jar = false;
+      const turns = new DanceTurns({ start: (level) => danced.push(level), busy: () => jar });
+      expect(turns.add(1)).toBe(true);
+      for (let i = 0; i < 5; i++) expect(turns.add(1)).toBe(false);
+      jest.advanceTimersByTime(7000);
+      expect(danced).toEqual([1, 1]);
+      jest.advanceTimersByTime(7000);
+      expect(danced).toEqual([1, 1]);
+
+      turns.add(1);
+      turns.add(2); // cùng một chuỗi quà lên mốc
+      turns.add(3);
+      turns.add(1);
+      turns.add(2);
+      jest.advanceTimersByTime(20000);
+      expect(danced).toEqual([1, 1, 1, 2, 3, 2]);
+
+      turns.add(1);
+      jar = true;
+      turns.stop();
+      turns.add(3);
+      jest.advanceTimersByTime(20000);
+      expect(danced).toHaveLength(7);
+      jar = false;
+      turns.next();
+      expect(danced.at(-1)).toBe(3);
+      turns.stop();
+    } finally {
+      jest.useRealTimers();
     }
   });
 
