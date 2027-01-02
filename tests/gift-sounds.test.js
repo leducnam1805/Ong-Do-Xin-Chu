@@ -7,7 +7,7 @@ import { GiftSoundCounter, LEVELS, SOUND_SETS, danceSound, levelOf, levelSound, 
 describe('tiếng tim và quà', () => {
   it('đủ file cho mọi bộ, mọi mốc và mọi điệu nhảy', () => {
     const urls = [...SOUND_SETS.flatMap(({ id }) => LEVELS.map((_, level) => levelSound(id, level))), ...DANCES.map(({ id }) => danceSound(id))];
-    expect(urls.length).toBe(14);
+    expect(urls.length).toBe(23);
     for (const url of urls) expect(existsSync(path.join(import.meta.dir, '../public', url))).toBe(true);
   });
 

@@ -6,6 +6,16 @@ export const DANCES = [
   { id: 'quat', name: 'Múa quạt' },
   { id: 'quay', name: 'Quẩy tưng bừng' },
   { id: 'lac', name: 'Lắc hông' },
+  // Lấy tên từ các điệu trong game Audition.
+  { id: 'moonwalk', name: 'Moonwalk' },
+  { id: 'robot', name: 'Người máy' },
+  { id: 'trongchuoi', name: 'Trồng chuối' },
+  { id: 'quaydau', name: 'Quay đầu' },
+  { id: 'damboc', name: 'Đấm bốc' },
+  { id: 'thatim', name: 'Thả tim' },
+  { id: 'dabay', name: 'Đá bay' },
+  { id: 'convit', name: 'Con vịt' },
+  { id: 'taodang', name: 'Tạo dáng người mẫu' },
   // Điệu dành riêng cho người tặng nên không nằm trong phần ngẫu nhiên.
   { id: 'lon', name: 'Lộn nhào, hôn gió người tặng', personal: true }
 ];

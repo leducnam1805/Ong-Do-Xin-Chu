@@ -13,9 +13,9 @@ describe('ông đồ nhảy khi nổ hũ', () => {
     expect(pickDance('off')).toBe('');
   });
 
-  it('ngẫu nhiên thì đủ ba điệu và không lặp điệu vừa nhảy; chưa có cài đặt hay mã lạ cũng vậy', () => {
+  it('ngẫu nhiên thì đủ mọi điệu chung và không lặp điệu vừa nhảy; chưa có cài đặt hay mã lạ cũng vậy', () => {
     for (const setting of ['random', undefined, 'khong_co']) {
-      expect(new Set([0, 0.5, 0.99].map((value) => pickDance(setting, '', () => value)))).toEqual(new Set(shared));
+      expect(new Set(shared.map((_, i) => pickDance(setting, '', () => i / shared.length)))).toEqual(new Set(shared));
       for (const last of ids) for (const value of [0, 0.99]) expect(pickDance(setting, last, () => value)).not.toBe(last);
     }
   });

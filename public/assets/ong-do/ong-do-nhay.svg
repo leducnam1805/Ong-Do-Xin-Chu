@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="ong-do-nhay" viewBox="0 -280 640 800" aria-hidden="true">
-<!-- Ông đồ đứng trên bàn, có khớp để nhảy. Nơi chứa hình này đặt data-dance="quat | quay | lac | lon" thì ông đồ nhảy điệu đó.
+<!-- Ông đồ đứng trên bàn, có khớp để nhảy. Nơi chứa hình này đặt data-dance="quat | quay | lac | lon | ..." (mã trong js/elder-dance.js) thì ông đồ nhảy điệu đó.
      Khung và cỡ khớp với ong-do.svg (thêm 280 phía trên), nên cái bàn không xê dịch khi đổi hình. -->
 <style>
 .ong-do-nhay { overflow: visible; }
@@ -126,6 +126,189 @@
 @keyframes lon-tim { from { transform: translate(400px, 10px) scale(.4); opacity: 0; } 12% { opacity: 1; } 80% { opacity: 1; } to { transform: translate(555px, var(--toi)) scale(var(--co)) rotate(var(--xoay)); opacity: 0; } }
 @keyframes lon-nguoi-tang { 0%, 23% { transform: scale(0); } 28% { transform: scale(1.15); } 31%, 46% { transform: none; } 48.5% { transform: scale(1.14) rotate(5deg); } 52%, 63% { transform: none; } 65.5% { transform: scale(1.14) rotate(-5deg); } 69%, 82% { transform: none; } 87%, 100% { transform: scale(0); } }
 @keyframes lon-dau-hon { 0%, 46.5% { transform: scale(2); opacity: 0; } 49%, 100% { transform: none; opacity: 1; } }
+/* Chín điệu lấy tên từ game Audition, động tác tự vẽ. Điệu nào diễn một lần thì dài đúng 14 phách (7 giây). */
+.ong-do-nhay .tim-au, .ong-do-nhay .sao-au { display: none; }
+.ong-do-nhay .tim-to { transform-origin: 320px -214px; }
+.ong-do-nhay .tim-nho, .ong-do-nhay .sao { transform-box: fill-box; transform-origin: center; }
+
+/* Moonwalk: trượt lùi dọc mặt bàn trong 6 phách, xoay người rồi trượt về */
+[data-dance="moonwalk"] .ong-do-nhay [class] { animation: none; }
+[data-dance="moonwalk"] .ong-do-nhay .tay.phai { transform: rotate(-146deg); }
+[data-dance="moonwalk"] .ong-do-nhay .phai .khuyu { transform: rotate(-80deg); }
+[data-dance="moonwalk"] .ong-do-nhay .trai .khuyu { transform: rotate(-25deg); }
+[data-dance="moonwalk"] .ong-do-nhay .nguoi { animation: moonwalk-nguoi 7s linear 1 both; }
+[data-dance="moonwalk"] .ong-do-nhay .bong { animation: moonwalk-bong 7s linear 1 both; }
+[data-dance="moonwalk"] .ong-do-nhay .chan.trai { animation: moonwalk-chan-trai .5s ease-in-out infinite alternate; }
+[data-dance="moonwalk"] .ong-do-nhay .chan.phai { animation: moonwalk-chan-phai .5s ease-in-out infinite alternate; }
+[data-dance="moonwalk"] .ong-do-nhay .tay.trai { animation: moonwalk-tay-trai .5s ease-in-out infinite alternate; }
+[data-dance="moonwalk"] .ong-do-nhay .dau { animation: moonwalk-dau .5s ease-in-out infinite alternate; }
+[data-dance="moonwalk"] .ong-do-nhay .rau { animation: moonwalk-rau .5s ease-in-out infinite alternate; }
+@keyframes moonwalk-nguoi { 0% { transform: translateX(105px) rotate(9deg); } 43% { transform: translateX(-105px) rotate(9deg); } 50% { transform: translateX(-105px) scaleX(-1) rotate(9deg); } 93% { transform: translateX(105px) scaleX(-1) rotate(9deg); } 100% { transform: translateX(105px) rotate(9deg); } }
+@keyframes moonwalk-bong { 0% { transform: translateX(105px); } 43%, 50% { transform: translateX(-105px); } 93%, 100% { transform: translateX(105px); } }
+@keyframes moonwalk-chan-trai { 0% { transform: rotate(24deg); } 100% { transform: rotate(-16deg) scaleY(.93); } }
+@keyframes moonwalk-chan-phai { 0% { transform: rotate(-16deg) scaleY(.93); } 100% { transform: rotate(24deg); } }
+@keyframes moonwalk-tay-trai { 0% { transform: rotate(18deg); } 100% { transform: rotate(50deg); } }
+@keyframes moonwalk-dau { 0% { transform: rotate(-3deg); } 100% { transform: rotate(7deg); } }
+@keyframes moonwalk-rau { 0% { transform: rotate(4deg); } 100% { transform: rotate(-12deg); } }
+
+/* Người máy: mỗi phách giật sang một tư thế */
+[data-dance="robot"] .ong-do-nhay [class] { animation: none; }
+[data-dance="robot"] .ong-do-nhay .nguoi { animation: robot-nguoi 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .than { animation: robot-than 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .dau { animation: robot-dau 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .tay.trai { animation: robot-tay-trai 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .tay.phai { animation: robot-tay-phai 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .trai .khuyu { animation: robot-khuyu-trai 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .phai .khuyu { animation: robot-khuyu-phai 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .chan.trai { animation: robot-chan-trai 2s linear infinite; }
+[data-dance="robot"] .ong-do-nhay .chan.phai { animation: robot-chan-phai 2s linear infinite; }
+@keyframes robot-nguoi { 100% { transform: translateX(-26px); } 0%, 21% { transform: translateX(-26px); } 25%, 46% { transform: translateX(0); } 50%, 71% { transform: translateX(26px); } 75%, 96% { transform: translateX(0); } }
+@keyframes robot-than { 100% { transform: rotate(-4deg); } 0%, 21% { transform: rotate(-4deg); } 25%, 46% { transform: rotate(0deg); } 50%, 71% { transform: rotate(4deg); } 75%, 96% { transform: rotate(0deg); } }
+@keyframes robot-dau { 100% { transform: translateX(-12px); } 0%, 21% { transform: translateX(-12px); } 25%, 46% { transform: translateX(12px); } 50%, 71% { transform: translateX(0) rotate(14deg); } 75%, 96% { transform: translateX(0) rotate(-14deg); } }
+@keyframes robot-tay-trai { 100% { transform: rotate(90deg); } 0%, 21% { transform: rotate(90deg); } 25%, 46% { transform: rotate(90deg); } 50%, 71% { transform: rotate(90deg); } 75%, 96% { transform: rotate(25deg); } }
+@keyframes robot-tay-phai { 100% { transform: rotate(-90deg); } 0%, 21% { transform: rotate(-90deg); } 25%, 46% { transform: rotate(-90deg); } 50%, 71% { transform: rotate(-90deg); } 75%, 96% { transform: rotate(-25deg); } }
+@keyframes robot-khuyu-trai { 100% { transform: rotate(90deg); } 0%, 21% { transform: rotate(90deg); } 25%, 46% { transform: rotate(-90deg); } 50%, 71% { transform: rotate(90deg); } 75%, 96% { transform: rotate(65deg); } }
+@keyframes robot-khuyu-phai { 100% { transform: rotate(90deg); } 0%, 21% { transform: rotate(90deg); } 25%, 46% { transform: rotate(-90deg); } 50%, 71% { transform: rotate(-90deg); } 75%, 96% { transform: rotate(-65deg); } }
+@keyframes robot-chan-trai { 100% { transform: rotate(10deg); } 0%, 21% { transform: rotate(10deg); } 25%, 46% { transform: rotate(0deg); } 50%, 71% { transform: rotate(0deg); } 75%, 96% { transform: rotate(10deg); } }
+@keyframes robot-chan-phai { 100% { transform: rotate(0deg); } 0%, 21% { transform: rotate(0deg); } 25%, 46% { transform: rotate(0deg); } 50%, 71% { transform: rotate(-10deg); } 75%, 96% { transform: rotate(-10deg); } }
+
+/* Trồng chuối: lộn ngược người, hai chân đạp trên không, tới phách 14 thì đứng dậy */
+[data-dance="trongchuoi"] .ong-do-nhay [class] { animation: none; }
+[data-dance="trongchuoi"] .ong-do-nhay .nguoi { transform-origin: 320px 119px; }
+[data-dance="trongchuoi"] .ong-do-nhay .tay.trai { transform: translateY(-30px) rotate(152deg); }
+[data-dance="trongchuoi"] .ong-do-nhay .tay.phai { transform: translateY(-30px) rotate(-152deg); }
+[data-dance="trongchuoi"] .ong-do-nhay .trai .khuyu { transform: rotate(14deg); }
+[data-dance="trongchuoi"] .ong-do-nhay .phai .khuyu { transform: rotate(-14deg); }
+[data-dance="trongchuoi"] .ong-do-nhay .nguoi { animation: trongchuoi-nguoi 7s ease-in-out 1 both; }
+[data-dance="trongchuoi"] .ong-do-nhay .chan.trai { animation: trongchuoi-chan-trai .5s ease-in-out infinite alternate; }
+[data-dance="trongchuoi"] .ong-do-nhay .chan.phai { animation: trongchuoi-chan-phai .5s ease-in-out infinite alternate; }
+[data-dance="trongchuoi"] .ong-do-nhay .rau { animation: trongchuoi-rau .25s ease-in-out infinite alternate; }
+@keyframes trongchuoi-nguoi { 0% { transform: rotate(0deg); } 50% { transform: rotate(174deg); } 100% { transform: rotate(360deg); } 10.7% { transform: rotate(180deg); } 21.4% { transform: rotate(174deg); } 35.7% { transform: rotate(186deg); } 64.3% { transform: rotate(186deg); } 78.6% { transform: rotate(174deg); } 89.3% { transform: rotate(180deg); } }
+@keyframes trongchuoi-chan-trai { 0% { transform: rotate(-6deg); } 100% { transform: translateX(-20px) rotate(48deg); } }
+@keyframes trongchuoi-chan-phai { 0% { transform: translateX(20px) rotate(-48deg); } 100% { transform: rotate(6deg); } }
+@keyframes trongchuoi-rau { 0% { transform: rotate(-9deg); } 100% { transform: rotate(9deg); } }
+
+/* Quay đầu: chống đầu xuống bàn, nửa phách quay nửa vòng */
+[data-dance="quaydau"] .ong-do-nhay [class] { animation: none; }
+[data-dance="quaydau"] .ong-do-nhay .nguoi { transform-origin: 320px 119px; }
+[data-dance="quaydau"] .ong-do-nhay .tay.trai { transform: rotate(112deg); }
+[data-dance="quaydau"] .ong-do-nhay .tay.phai { transform: rotate(-112deg); }
+[data-dance="quaydau"] .ong-do-nhay .trai .khuyu { transform: rotate(20deg); }
+[data-dance="quaydau"] .ong-do-nhay .phai .khuyu { transform: rotate(-20deg); }
+[data-dance="quaydau"] .ong-do-nhay .nguoi { animation: quaydau-nguoi 7s ease-in-out 1 both; }
+[data-dance="quaydau"] .ong-do-nhay .bong { animation: quaydau-bong .27s ease-in-out 1 both alternate; }
+[data-dance="quaydau"] .ong-do-nhay .chan.trai { animation: quaydau-chan-trai .5s ease-in-out infinite alternate; }
+[data-dance="quaydau"] .ong-do-nhay .chan.phai { animation: quaydau-chan-phai .5s ease-in-out infinite alternate; }
+@keyframes quaydau-nguoi { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } 10.7% { transform: rotate(180deg); } 14.3% { transform: rotate(180deg) scaleX(-1); } 17.9% { transform: rotate(180deg) scaleX(1); } 21.4% { transform: rotate(180deg) scaleX(-1); } 25.0% { transform: rotate(180deg) scaleX(1); } 28.6% { transform: rotate(180deg) scaleX(-1); } 32.1% { transform: rotate(180deg) scaleX(1); } 35.7% { transform: rotate(180deg) scaleX(-1); } 39.3% { transform: rotate(180deg) scaleX(1); } 42.9% { transform: rotate(180deg) scaleX(-1); } 46.4% { transform: rotate(180deg) scaleX(1); } 50.0% { transform: rotate(180deg) scaleX(-1); } 53.6% { transform: rotate(180deg) scaleX(1); } 57.1% { transform: rotate(180deg) scaleX(-1); } 60.7% { transform: rotate(180deg) scaleX(1); } 64.3% { transform: rotate(180deg) scaleX(-1); } 67.9% { transform: rotate(180deg) scaleX(1); } 71.4% { transform: rotate(180deg) scaleX(-1); } 75.0% { transform: rotate(180deg) scaleX(1); } 78.6% { transform: rotate(180deg) scaleX(-1); } 82.1% { transform: rotate(180deg) scaleX(1); } 89.3% { transform: rotate(180deg); } }
+@keyframes quaydau-bong { 0% { transform: scaleX(.45); } 100% { transform: scaleX(.6); } }
+@keyframes quaydau-chan-trai { 0% { transform: translate(-46px,14px) rotate(62deg); } 100% { transform: translate(-46px,14px) rotate(84deg); } }
+@keyframes quaydau-chan-phai { 0% { transform: translate(46px,14px) rotate(-84deg); } 100% { transform: translate(46px,14px) rotate(-62deg); } }
+
+/* Đấm bốc: nhún chân thủ thế, mỗi phách đấm một bên */
+[data-dance="damboc"] .ong-do-nhay [class] { animation: none; }
+[data-dance="damboc"] .ong-do-nhay .chan.trai { transform: rotate(13deg); }
+[data-dance="damboc"] .ong-do-nhay .chan.phai { transform: rotate(-13deg); }
+[data-dance="damboc"] .ong-do-nhay .nguoi { animation: damboc-nguoi .25s ease-in-out infinite alternate; }
+[data-dance="damboc"] .ong-do-nhay .than { animation: damboc-than 1s ease-in-out infinite; }
+[data-dance="damboc"] .ong-do-nhay .dau { animation: damboc-dau 1s ease-in-out infinite; }
+[data-dance="damboc"] .ong-do-nhay .tay.trai { animation: damboc-tay-trai 1s ease-out infinite; }
+[data-dance="damboc"] .ong-do-nhay .trai .khuyu { animation: damboc-khuyu-trai 1s ease-out infinite; }
+[data-dance="damboc"] .ong-do-nhay .tay.phai { animation: damboc-tay-phai 1s ease-out infinite; }
+[data-dance="damboc"] .ong-do-nhay .phai .khuyu { animation: damboc-khuyu-phai 1s ease-out infinite; }
+@keyframes damboc-nguoi { 0% { transform: translateY(0); } 100% { transform: translateY(-16px); } }
+@keyframes damboc-than { 0% { transform: rotate(0deg); } 35% { transform: rotate(7deg); } 60% { transform: rotate(0deg); } 85% { transform: rotate(-7deg); } 100% { transform: rotate(0deg); } }
+@keyframes damboc-dau { 0% { transform: rotate(0deg); } 35% { transform: translateX(-12px) rotate(-6deg); } 60% { transform: rotate(0deg); } 85% { transform: translateX(12px) rotate(6deg); } 100% { transform: rotate(0deg); } }
+@keyframes damboc-tay-trai { 0%, 18% { transform: rotate(38deg); } 30%, 42% { transform: rotate(96deg); } 60%, 100% { transform: rotate(38deg); } }
+@keyframes damboc-khuyu-trai { 0%, 18% { transform: rotate(-165deg); } 30%, 42% { transform: rotate(-4deg); } 60%, 100% { transform: rotate(-165deg); } }
+@keyframes damboc-tay-phai { 0% { transform: rotate(-38deg); } 68% { transform: rotate(-38deg); } 100% { transform: rotate(-38deg); } 0%, 10% { transform: rotate(-38deg); } 80%, 92% { transform: rotate(-96deg); } }
+@keyframes damboc-khuyu-phai { 100% { transform: rotate(165deg); } 0%, 68% { transform: rotate(165deg); } 80%, 92% { transform: rotate(4deg); } }
+
+/* Thả tim: vòng tay lên đầu, trái tim đập theo nhịp */
+[data-dance="thatim"] .ong-do-nhay [class] { animation: none; }
+[data-dance="thatim"] .ong-do-nhay .tim-au { display: inline; }
+[data-dance="thatim"] .ong-do-nhay .nguoi { animation: thatim-nguoi 1s ease-in-out infinite alternate; }
+[data-dance="thatim"] .ong-do-nhay .dau { animation: thatim-dau 1s ease-in-out infinite alternate; }
+[data-dance="thatim"] .ong-do-nhay .tay.trai { animation: thatim-tay-trai 7s ease-in-out 1 both; }
+[data-dance="thatim"] .ong-do-nhay .tay.phai { animation: thatim-tay-phai 7s ease-in-out 1 both; }
+[data-dance="thatim"] .ong-do-nhay .trai .khuyu { animation: thatim-khuyu-trai 7s ease-in-out 1 both; }
+[data-dance="thatim"] .ong-do-nhay .phai .khuyu { animation: thatim-khuyu-phai 7s ease-in-out 1 both; }
+[data-dance="thatim"] .ong-do-nhay .tim-to { animation: thatim-tim-to 7s ease-out 1 both; }
+[data-dance="thatim"] .ong-do-nhay .tim-nho { animation: thatim-tim-nho 2s ease-out infinite; }
+[data-dance="thatim"] .ong-do-nhay .tim-nho.b { animation-delay: -.7s; }
+[data-dance="thatim"] .ong-do-nhay .tim-nho.c { animation-delay: -1.3s; }
+[data-dance="thatim"] .ong-do-nhay .chan.trai { animation: thatim-chan-trai 1s ease-in-out infinite alternate; }
+[data-dance="thatim"] .ong-do-nhay .chan.phai { animation: thatim-chan-phai 1s ease-in-out infinite alternate; }
+@keyframes thatim-nguoi { 0% { transform: translateX(-16px) rotate(-6deg); } 100% { transform: translateX(16px) rotate(6deg); } }
+@keyframes thatim-dau { 0% { transform: rotate(6deg); } 100% { transform: rotate(-6deg); } }
+@keyframes thatim-tay-trai { 100% { transform: rotate(36deg); } 0%, 5% { transform: rotate(36deg); } 14%, 93% { transform: rotate(148deg); } }
+@keyframes thatim-tay-phai { 100% { transform: rotate(-36deg); } 0%, 5% { transform: rotate(-36deg); } 14%, 93% { transform: rotate(-148deg); } }
+@keyframes thatim-khuyu-trai { 100% { transform: rotate(-120deg); } 0%, 5% { transform: rotate(-120deg); } 14%, 93% { transform: rotate(66deg); } }
+@keyframes thatim-khuyu-phai { 100% { transform: rotate(120deg); } 0%, 5% { transform: rotate(120deg); } 14%, 93% { transform: rotate(-66deg); } }
+@keyframes thatim-tim-to { 25% { transform: scale(.95); } 75% { transform: scale(1.15); } 0%, 10.7% { transform: scale(0); } 17.9% { transform: scale(1.25); } 32.1% { transform: scale(1.15); } 39.3% { transform: scale(.95); } 46.4% { transform: scale(1.15); } 53.6% { transform: scale(.95); } 60.7% { transform: scale(1.15); } 67.9% { transform: scale(.95); } 82.1% { transform: scale(.95); } 89.3% { transform: scale(1.2); } 97%, 100% { transform: scale(0); } }
+@keyframes thatim-tim-nho { 0% { transform: translateY(40px) scale(.2); } 60% { transform: translateY(-60px) scale(1); } 100% { transform: translateY(-130px) scale(0); } }
+@keyframes thatim-chan-trai { 0% { transform: rotate(0deg); } 100% { transform: rotate(12deg); } }
+@keyframes thatim-chan-phai { 0% { transform: rotate(-12deg); } 100% { transform: rotate(0deg); } }
+
+/* Đá bay: bật lên đá trái rồi đá phải */
+[data-dance="dabay"] .ong-do-nhay [class] { animation: none; }
+[data-dance="dabay"] .ong-do-nhay .trai .khuyu { transform: rotate(-20deg); }
+[data-dance="dabay"] .ong-do-nhay .phai .khuyu { transform: rotate(20deg); }
+[data-dance="dabay"] .ong-do-nhay .nguoi { animation: dabay-nguoi 2s ease-in-out infinite; }
+[data-dance="dabay"] .ong-do-nhay .bong { animation: dabay-bong .5s ease-in-out infinite alternate; }
+[data-dance="dabay"] .ong-do-nhay .chan.trai { animation: dabay-chan-trai 2s ease-out infinite; }
+[data-dance="dabay"] .ong-do-nhay .chan.phai { animation: dabay-chan-phai 2s ease-out infinite; }
+[data-dance="dabay"] .ong-do-nhay .tay.trai { animation: dabay-tay-trai 2s ease-out infinite; }
+[data-dance="dabay"] .ong-do-nhay .tay.phai { animation: dabay-tay-phai 2s ease-out infinite; }
+[data-dance="dabay"] .ong-do-nhay .rau { animation: dabay-rau .5s ease-in-out infinite alternate; }
+@keyframes dabay-nguoi { 0% { transform: scale(1.04,.93); } 18% { transform: translate(-22px,-96px) rotate(14deg); } 30% { transform: translate(-30px,-96px) rotate(14deg); } 46% { transform: translateY(0); } 50% { transform: scale(1.04,.93); } 68% { transform: translate(22px,-96px) rotate(-14deg); } 80% { transform: translate(30px,-96px) rotate(-14deg); } 96% { transform: translateY(0); } 100% { transform: scale(1.04,.93); } }
+@keyframes dabay-bong { 0% { transform: scaleX(1); } 100% { transform: scaleX(.55); } }
+@keyframes dabay-chan-trai { 0% { transform: rotate(0deg); } 46% { transform: rotate(0deg); } 60% { transform: rotate(0deg); } 96% { transform: rotate(0deg); } 100% { transform: rotate(0deg); } 16%, 32% { transform: translate(-62px,4px) rotate(80deg); } 68%, 80% { transform: translateY(-34px) rotate(-14deg); } }
+@keyframes dabay-chan-phai { 0% { transform: rotate(0deg); } 46% { transform: rotate(0deg); } 52% { transform: rotate(0deg); } 96% { transform: rotate(0deg); } 100% { transform: rotate(0deg); } 18%, 30% { transform: translateY(-34px) rotate(14deg); } 66%, 82% { transform: translate(62px,4px) rotate(-80deg); } }
+@keyframes dabay-tay-trai { 0% { transform: rotate(30deg); } 50% { transform: rotate(30deg); } 100% { transform: rotate(30deg); } 16%, 32% { transform: rotate(104deg); } 66%, 82% { transform: rotate(140deg); } }
+@keyframes dabay-tay-phai { 0% { transform: rotate(-30deg); } 50% { transform: rotate(-30deg); } 100% { transform: rotate(-30deg); } 16%, 32% { transform: rotate(-140deg); } 66%, 82% { transform: rotate(-104deg); } }
+@keyframes dabay-rau { 0% { transform: rotate(-10deg); } 100% { transform: rotate(10deg); } }
+
+/* Con vịt: ngồi xổm vẫy cánh, đi lạch bạch */
+[data-dance="convit"] .ong-do-nhay [class] { animation: none; }
+[data-dance="convit"] .ong-do-nhay .trai .khuyu { transform: rotate(48deg); }
+[data-dance="convit"] .ong-do-nhay .phai .khuyu { transform: rotate(-48deg); }
+[data-dance="convit"] .ong-do-nhay .nguoi { animation: convit-nguoi .5s ease-in-out infinite alternate; }
+[data-dance="convit"] .ong-do-nhay .bong { animation: convit-bong .5s ease-in-out infinite alternate; }
+[data-dance="convit"] .ong-do-nhay .dau { animation: convit-dau .25s ease-in-out infinite alternate; }
+[data-dance="convit"] .ong-do-nhay .tay.trai { animation: convit-tay-trai .25s ease-in-out infinite alternate; }
+[data-dance="convit"] .ong-do-nhay .tay.phai { animation: convit-tay-phai .25s ease-in-out infinite alternate; }
+[data-dance="convit"] .ong-do-nhay .chan.trai { animation: convit-chan-trai .5s ease-in-out infinite alternate; }
+[data-dance="convit"] .ong-do-nhay .chan.phai { animation: convit-chan-phai .5s ease-in-out infinite alternate; }
+@keyframes convit-nguoi { 0% { transform: translate(-34px,62px) rotate(-9deg); } 100% { transform: translate(34px,62px) rotate(9deg); } }
+@keyframes convit-bong { 0% { transform: translateX(-34px) scaleX(1.2); } 100% { transform: translateX(34px) scaleX(1.2); } }
+@keyframes convit-dau { 0% { transform: translateY(8px); } 100% { transform: translateY(-6px); } }
+@keyframes convit-tay-trai { 0% { transform: rotate(34deg); } 100% { transform: rotate(72deg); } }
+@keyframes convit-tay-phai { 0% { transform: rotate(-34deg); } 100% { transform: rotate(-72deg); } }
+@keyframes convit-chan-trai { 0% { transform: rotate(14deg) scaleY(.56); } 100% { transform: translateY(-18px) rotate(26deg) scaleY(.56); } }
+@keyframes convit-chan-phai { 0% { transform: translateY(-18px) rotate(-26deg) scaleY(.56); } 100% { transform: rotate(-14deg) scaleY(.56); } }
+
+/* Tạo dáng người mẫu: hai phách đổi một dáng */
+[data-dance="taodang"] .ong-do-nhay [class] { animation: none; }
+[data-dance="taodang"] .ong-do-nhay .sao-au { display: inline; }
+[data-dance="taodang"] .ong-do-nhay .nguoi { animation: taodang-nguoi 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .dau { animation: taodang-dau 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .tay.trai { animation: taodang-tay-trai 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .trai .khuyu { animation: taodang-khuyu-trai 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .tay.phai { animation: taodang-tay-phai 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .phai .khuyu { animation: taodang-khuyu-phai 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .chan.trai { animation: taodang-chan-trai 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .chan.phai { animation: taodang-chan-phai 7s ease-out 1 both; }
+[data-dance="taodang"] .ong-do-nhay .sao { animation: taodang-sao 1s ease-out infinite; }
+@keyframes taodang-nguoi { 100% { transform: translateY(0); } 0%, 10.285714285714286% { transform: translateX(-22px) rotate(-7deg); } 14.285714285714286%, 24.571428571428573% { transform: translateX(22px) rotate(7deg); } 28.571428571428573%, 38.857142857142854% { transform: translateY(0); } 42.857142857142854%, 53.142857142857146% { transform: translateX(-10px) rotate(-5deg); } 57.142857142857146%, 67.42857142857143% { transform: translateX(-22px) rotate(-7deg); } 71.42857142857143%, 81.71428571428571% { transform: translateX(22px) rotate(7deg); } 85.71428571428571%, 96% { transform: translateY(0); } }
+@keyframes taodang-dau { 100% { transform: translateY(-4px) rotate(0deg); } 0%, 10.285714285714286% { transform: rotate(10deg); } 14.285714285714286%, 24.571428571428573% { transform: rotate(-10deg); } 28.571428571428573%, 38.857142857142854% { transform: translateY(-4px) rotate(0deg); } 42.857142857142854%, 53.142857142857146% { transform: rotate(12deg); } 57.142857142857146%, 67.42857142857143% { transform: rotate(10deg); } 71.42857142857143%, 81.71428571428571% { transform: rotate(-10deg); } 85.71428571428571%, 96% { transform: translateY(-4px) rotate(0deg); } }
+@keyframes taodang-tay-trai { 100% { transform: rotate(24deg); } 0%, 10.285714285714286% { transform: rotate(52deg); } 14.285714285714286%, 24.571428571428573% { transform: rotate(146deg); } 28.571428571428573%, 38.857142857142854% { transform: rotate(24deg); } 42.857142857142854%, 53.142857142857146% { transform: rotate(52deg); } 57.142857142857146%, 67.42857142857143% { transform: rotate(52deg); } 71.42857142857143%, 81.71428571428571% { transform: rotate(146deg); } 85.71428571428571%, 96% { transform: rotate(24deg); } }
+@keyframes taodang-khuyu-trai { 100% { transform: rotate(-106deg); } 0%, 10.285714285714286% { transform: rotate(-112deg); } 14.285714285714286%, 24.571428571428573% { transform: rotate(80deg); } 28.571428571428573%, 38.857142857142854% { transform: rotate(-106deg); } 42.857142857142854%, 53.142857142857146% { transform: rotate(-112deg); } 57.142857142857146%, 67.42857142857143% { transform: rotate(-112deg); } 71.42857142857143%, 81.71428571428571% { transform: rotate(80deg); } 85.71428571428571%, 96% { transform: rotate(-106deg); } }
+@keyframes taodang-tay-phai { 100% { transform: rotate(-24deg); } 0%, 10.285714285714286% { transform: rotate(-146deg); } 14.285714285714286%, 24.571428571428573% { transform: rotate(-52deg); } 28.571428571428573%, 38.857142857142854% { transform: rotate(-24deg); } 42.857142857142854%, 53.142857142857146% { transform: rotate(-138deg); } 57.142857142857146%, 67.42857142857143% { transform: rotate(-146deg); } 71.42857142857143%, 81.71428571428571% { transform: rotate(-52deg); } 85.71428571428571%, 96% { transform: rotate(-24deg); } }
+@keyframes taodang-khuyu-phai { 100% { transform: rotate(106deg); } 0%, 10.285714285714286% { transform: rotate(-80deg); } 14.285714285714286%, 24.571428571428573% { transform: rotate(112deg); } 28.571428571428573%, 38.857142857142854% { transform: rotate(106deg); } 42.857142857142854%, 53.142857142857146% { transform: rotate(0deg); } 57.142857142857146%, 67.42857142857143% { transform: rotate(-80deg); } 71.42857142857143%, 81.71428571428571% { transform: rotate(112deg); } 85.71428571428571%, 96% { transform: rotate(106deg); } }
+@keyframes taodang-chan-trai { 100% { transform: rotate(12deg); } 0%, 10.285714285714286% { transform: rotate(0deg); } 14.285714285714286%, 24.571428571428573% { transform: rotate(24deg); } 28.571428571428573%, 38.857142857142854% { transform: rotate(12deg); } 42.857142857142854%, 53.142857142857146% { transform: rotate(0deg); } 57.142857142857146%, 67.42857142857143% { transform: rotate(0deg); } 71.42857142857143%, 81.71428571428571% { transform: rotate(24deg); } 85.71428571428571%, 96% { transform: rotate(12deg); } }
+@keyframes taodang-chan-phai { 100% { transform: rotate(-12deg); } 0%, 10.285714285714286% { transform: rotate(-24deg); } 14.285714285714286%, 24.571428571428573% { transform: rotate(0deg); } 28.571428571428573%, 38.857142857142854% { transform: rotate(-12deg); } 42.857142857142854%, 53.142857142857146% { transform: rotate(-24deg); } 57.142857142857146%, 67.42857142857143% { transform: rotate(-24deg); } 71.42857142857143%, 81.71428571428571% { transform: rotate(0deg); } 85.71428571428571%, 96% { transform: rotate(-12deg); } }
+@keyframes taodang-sao { 0% { transform: scale(0); } 25% { transform: scale(1.1) rotate(20deg); } 60% { transform: scale(0) rotate(60deg); } 100% { transform: scale(0); } }
+
 @keyframes rau-dua { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 </style>
 <defs><linearGradient id="nhay-ao" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d2a35"/><stop offset="1" stop-color="#17151d"/></linearGradient>
@@ -137,8 +320,8 @@
 <g transform="translate(32 40.8) scale(.9)">
 <ellipse class="bong" cx="320" cy="409" rx="120" ry="10" fill="#2a0f0a" opacity=".4"/>
 <g class="nguoi">
-<g class="chan trai"><path d="M258 270H310L306 388H262Z" fill="#f1e8d8"/><path d="M260 384H308Q300 408 254 410H308Z" fill="#17151d"/></g>
-<g class="chan phai"><path d="M330 270H382L378 388H334Z" fill="#f1e8d8"/><path d="M332 384H380Q388 408 386 410H332Z" fill="#17151d"/></g>
+<g class="chan trai"><path d="M258 270H310L306 388H262Z" fill="#f1e8d8"/><path d="M262 384H308V410H252Q250 392 262 384Z" fill="#17151d"/></g>
+<g class="chan phai"><path d="M330 270H382L378 388H334Z" fill="#f1e8d8"/><path d="M332 384H378Q390 392 388 410H332Z" fill="#17151d"/></g>
 <g class="than"><path d="M320 0C262 2 226 20 214 66L186 312Q320 340 454 312L426 66C414 20 378 2 320 0Z" fill="url(#nhay-ao)"/>
 <path d="M300 6L320 50L340 6L332 -4H308Z" fill="#f6efe2"/>
 <path d="M320 50C330 74 372 86 398 154" stroke="#4b4757" stroke-width="4" fill="none"/><circle cx="334" cy="64" r="5" fill="#d8a13c"/><circle cx="362" cy="88" r="5" fill="#d8a13c"/>
@@ -165,6 +348,8 @@
 <g class="tay phai tay-hon"><path d="M382 34Q404 14 426 34L428 128Q404 146 380 128Z" fill="#2d2a35"/>
 <g class="khuyu"><ellipse cx="404" cy="200" rx="17" ry="19" fill="#ecbd92"/><path d="M381 120Q404 98 427 120L435 180Q404 196 373 180Z" fill="#23212a"/><path d="M373 180Q404 196 435 180" stroke="#d8a13c" stroke-width="4" fill="none"/></g></g>
 </g>
+<g class="tim-au"><g class="tim-to" fill="#e8344e" stroke="#ffe3d6" stroke-width="3"><path transform="translate(320 -214) scale(1.8)" d="M0 30C-44 0-40-32-18-32C-6-32 0-22 0-16C0-22 6-32 18-32C40-32 44 0 0 30Z"/></g><g class="tim-nho a" fill="#ff7d92"><path transform="translate(120 -20) scale(0.6)" d="M0 30C-44 0-40-32-18-32C-6-32 0-22 0-16C0-22 6-32 18-32C40-32 44 0 0 30Z"/></g><g class="tim-nho b" fill="#ff7d92"><path transform="translate(520 -60) scale(0.6)" d="M0 30C-44 0-40-32-18-32C-6-32 0-22 0-16C0-22 6-32 18-32C40-32 44 0 0 30Z"/></g><g class="tim-nho c" fill="#ff7d92"><path transform="translate(150 -130) scale(0.6)" d="M0 30C-44 0-40-32-18-32C-6-32 0-22 0-16C0-22 6-32 18-32C40-32 44 0 0 30Z"/></g></g>
+<g class="sao-au"><path class="sao" d="M110 -156Q116.9 -116.9 156 -110Q116.9 -103.1 110 -64Q103.1 -103.1 64 -110Q103.1 -116.9 110 -156Z" fill="#ffd766"/><path class="sao" d="M535 -76Q540.4 -45.4 571 -40Q540.4 -34.6 535 -4Q529.6 -34.6 499 -40Q529.6 -45.4 535 -76Z" fill="#ffd766"/><path class="sao" d="M500 -216Q503.9 -193.9 526 -190Q503.9 -186.1 500 -164Q496.1 -186.1 474 -190Q496.1 -193.9 500 -216Z" fill="#ffd766"/></g>
 </g>
 <path class="tim" style="--luc:2.75;--toi:-6px;--co:2.2;--xoay:-12deg" d="M0 18C-26 0 -24 -22 -10 -22C-3 -22 0 -16 0 -12C0 -16 3 -22 10 -22C24 -22 26 0 0 18Z" fill="#e5304a" stroke="#fff1e6" stroke-width="4"/>
 <path class="tim" style="--luc:2.95;--toi:-44px;--co:1.5;--xoay:14deg" d="M0 18C-26 0 -24 -22 -10 -22C-3 -22 0 -16 0 -12C0 -16 3 -22 10 -22C24 -22 26 0 0 18Z" fill="#ff7a8f" stroke="#fff1e6" stroke-width="4"/>
