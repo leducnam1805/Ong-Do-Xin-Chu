@@ -1212,7 +1212,7 @@
     }
     function previewDance(setting) {
       const dance = pickDance(setting, preview.last);
-      preview.dance(dance || NO_DANCE);
+      preview.dance(dance || NO_DANCE, [{ user: 'Người tặng' }]);
       if (dance) listen(danceSound(dance), BURST_AT);
       else player.pause();
     }

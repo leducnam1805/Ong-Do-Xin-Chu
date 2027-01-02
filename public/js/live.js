@@ -794,17 +794,17 @@ const luckJar = new LuckJar({
     const url = dance ? danceSound(dance) : levelSound(pickSet(giftSounds), JAR_LEVEL);
     return { dance, playing: audio.playCue(url, { level: JAR_LEVEL, music: 0 }) };
   },
-  onBurst: ({ dance }) => {
+  onBurst: ({ dance }, giver) => {
     courtBow();
-    dancer.dance(dance || NO_DANCE);
+    dancer.dance(dance || NO_DANCE, [giver]);
   },
   onDone: () => danceTurns.next()
 });
 const danceTurns = new DanceTurns({
   busy: () => luckJar.running,
-  start: (level) => {
+  start: (level, givers) => {
     const dance = pickDance(giftDances[level], dancer.last);
-    dancer.dance(dance || NO_DANCE);
+    dancer.dance(dance || NO_DANCE, givers);
     // Không có hũ rung trước, nên vào thẳng đoạn nhạc nhảy.
     if (dance && !audio.playCue(danceSound(dance), { level, music: 0, from: BURST_AT })) audio.playDrum(0.7);
   }
@@ -813,9 +813,9 @@ const danceTurns = new DanceTurns({
 function showGift({ key, user, avatar, gift, coins, tier }) {
   showCard(`gift.${key}`, { user, avatar, text: `tặng ông đồ ${gift}`, note: `${coins} xu`, tier, ms: 4000 + tier * 1500 });
   const level = soundCounter.gift(key, coins);
-  if (tier >= 4) return luckJar.add(key, user);
+  if (tier >= 4) return luckJar.add(key, { user, avatar });
   if (level > 0 && giftDances[level] !== NO_DANCE) {
-    if (!danceTurns.add(level)) audio.playDrum(0.6 + tier * 0.1); // ông đồ đang nhảy, quà này đợi lượt sau
+    if (!danceTurns.add(level, [{ user, avatar }])) audio.playDrum(0.6 + tier * 0.1); // ông đồ đang nhảy, quà này đợi lượt sau
   } else if (level > 0 && !playLevel(level)) audio.playDrum(0.6 + tier * 0.1); // file tiếng chưa tải xong
   if (tier === 3) particles.spawnPetalRain();
 }

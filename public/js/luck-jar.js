@@ -25,12 +25,12 @@ export class LuckJar {
   }
 
   /** `key` là mã của lần tặng: một chuỗi quà cập nhật nhiều lần vẫn chỉ nổ một hũ. */
-  add(key, user) {
+  add(key, giver) {
     if (this.seen.has(key)) return;
     this.seen.add(key);
     if (this.seen.size > 200) this.seen.delete(this.seen.values().next().value);
     if (this.waiting.length >= MAX_WAITING) return;
-    this.waiting.push(user);
+    this.waiting.push(giver);
     this.run();
   }
 
@@ -39,7 +39,8 @@ export class LuckJar {
     this.running = true;
     while (this.waiting.length) {
       await pageVisible();
-      this.giver.textContent = this.waiting.shift();
+      const giver = this.waiting.shift();
+      this.giver.textContent = giver.user;
       this.node.className = 'luck-jar shaking';
       const show = this.onShake(); // nhạc dài từ lúc rung tới hết, nên chọn điệu nhảy từ đây
       if (!show.playing) this.audio.playJarShake(SHAKE_MS / 1000);
@@ -47,7 +48,7 @@ export class LuckJar {
       this.node.className = 'luck-jar burst';
       if (!show.playing) this.audio.playJarBurst();
       this.particles.spawnLuckBurst();
-      this.onBurst(show);
+      this.onBurst(show, giver);
       await wait(TITLE_MS);
       this.node.className = 'luck-jar';
       // Hũ kế tiếp đợi hết nhạc và điệu nhảy của hũ này.

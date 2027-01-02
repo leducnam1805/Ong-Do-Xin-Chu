@@ -165,6 +165,16 @@ const DANCE_SOUNDS = {
           76:.75 79:.25 -:.5 81:.5 84:.75 81:.25 79:.5 76:.5  74:.75 74:.25 76:.5 79:.5`, (b, m, d) => { plink(b, m, 0.42); plink(b, m + 12, 0.16); lead(b, m - 12, Math.min(d, 0.4), 0.13); });
     for (let b = 0; b < BEATS; b += 2) [0.25, 1, 1.75].forEach((o, i) => mix(shape(0.09, (t) => Math.sin(2 * Math.PI * [620, 830, 740][i] * t) * Math.exp(-t / 0.02)), at(b + o), { gain: 0.3, pan: 0.5, reverb: 0.2 }));
     for (const b of [3, 7, 11]) stab(b + 0.5, [64, 69, 72], 0.25, 0.13);
+    finish(33); }],
+  lon: [9, -14, () => { // tinh nghịch: còi trượt lúc lộn, hai tiếng chụt lúc hôn gió; dùng cho quà nhỏ nên không có tiếng nổ
+    buildUp(); cymbals(SHAKE, 0.15, 0.4); beatOf();
+    each(1, (b) => bass(b + 0.5, rootAt(b), 0.4));
+    const slide = (beat, from, to) => { const seconds = 2 * B; let ph = 0; mix(shape(seconds, (t) => { const p = t / seconds; ph += 2 * Math.PI * from * (to / from) ** Math.sin(Math.PI * p) * (1 + 0.012 * Math.sin(40 * t)) / RATE; return (Math.sin(ph) + 0.25 * Math.sin(2 * ph)) * Math.min(1, t / 0.03) * Math.min(1, (1 - p) * 8); }), at(beat), { gain: 0.34, reverb: 0.3 }); };
+    const smack = (beat) => { let ph = 0; mix(shape(0.13, (t) => { ph += 2 * Math.PI * (420 + 1500 * (t / 0.13) ** 2) / RATE; return (Math.sin(ph) + 0.5 * noise() * Math.exp(-t / 0.006)) * Math.exp(-t / 0.05); }), at(beat), { gain: 1, reverb: 0.25 }); clip('shimmer-short-sparkle.flac', at(beat) + 0.1, 0.5); };
+    slide(1, 420, 1500); bigDrum(at(3), 0.7); slide(11, 420, 1500); bigDrum(at(13), 0.7);
+    smack(5.5); smack(8);
+    tune(`-:3 76:.5 79:.5 81:.5 84:.5  -:1 88:.5 86:.5 84:.5 81:.5  -:.5 88:.5 86:.25 84:.25 81:.5 79:.5 81:.5 -:3`, (b, m, d) => { plink(b, m, 0.45); plink(b, m + 12, 0.16); lead(b, m - 12, Math.min(d, 0.4), 0.11); });
+    for (const b of [3, 7, 9]) stab(b + 0.5, [60, 64, 69], 0.25, 0.12);
     finish(33); }]
 };
 function addReverb(target, delays) {
