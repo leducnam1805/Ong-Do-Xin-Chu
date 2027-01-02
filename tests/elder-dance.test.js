@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { DANCES, DanceTurns, GIFT_DANCES, pickDance } from '../public/js/elder-dance.js';
+import { ElderBody } from '../public/js/elder-body.js';
+import { MOVES, through } from '../public/js/elder-moves.js';
 import { LEVELS } from '../public/js/gift-sounds.js';
 
 const ids = DANCES.map(({ id }) => id);
@@ -74,8 +74,35 @@ describe('ông đồ nhảy khi nổ hũ', () => {
     }
   });
 
-  it('điệu nào cũng có chuyển động trong file hình', () => {
-    const svg = readFileSync(path.join(import.meta.dir, '../public/assets/ong-do/ong-do-nhay.svg'), 'utf8');
-    for (const id of ids) expect(svg).toContain(`[data-dance="${id}"]`);
+  it('điệu nào cũng có động tác, và chuyển động liền mạch suốt 6 giây', () => {
+    for (const id of ids) {
+      const body = new ElderBody(MOVES[id]);
+      let before = null, farthest = 0;
+      for (let frame = 0; frame <= 360; frame++) {
+        const shape = body.advance(frame / 60).draw();
+        expect(JSON.stringify(shape)).not.toMatch(/NaN|Infinity/);
+        const { at } = body;
+        const now = [...shape.left.at, ...shape.right.at, ...shape.legs.flatMap(({ foot }) => foot.slice(0, 2)), at.X, at.Y];
+        // Quay đầu thì tay chân vốn đi rất nhanh; cú đấm nhanh nhất khoảng 61 mỗi khung hình, hơn nữa là nhảy cóc.
+        if (before && id !== 'quaydau') farthest = Math.max(farthest, ...now.map((x, i) => Math.abs(x - before[i])));
+        before = now;
+      }
+      expect({ id, smooth: farthest < 65 }).toEqual({ id, smooth: true });
+    }
+  });
+
+  it('máy vẽ nhanh hay chậm thì tới cùng lúc vẫn ra cùng một dáng', () => {
+    const fast = new ElderBody(MOVES.lac), slow = new ElderBody(MOVES.lac);
+    for (let i = 1; i <= 180; i++) fast.advance(i / 60);
+    for (let i = 1; i <= 45; i++) slow.advance(i / 15);
+    expect(slow.draw()).toEqual(fast.draw());
+  });
+
+  it('đổi tư thế không đi vọt quá mốc', () => {
+    for (let beat = 0; beat <= 3; beat += 0.05) {
+      const value = through(beat, [[0, 0], [1, 1], [2, 1], [3, 0]]);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
   });
 });
