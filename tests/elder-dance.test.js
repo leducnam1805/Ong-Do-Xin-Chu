@@ -98,6 +98,23 @@ describe('ông đồ nhảy khi nổ hũ', () => {
     expect(slow.draw()).toEqual(fast.draw());
   });
 
+  it('lộn nhào và đấm bốc hướng ra người xem, không đổ sang bên', () => {
+    const roll = new ElderBody(MOVES.lon), punch = new ElderBody(MOVES.damboc);
+    let turned = 0, tilted = 0, back = false, under = false;
+    const fists = new Set();
+    for (let frame = 0; frame <= 360; frame++) {
+      const shape = roll.advance(frame / 60).draw();
+      turned = Math.max(turned, roll.at.pit);
+      tilted = Math.max(tilted, Math.abs(roll.at.rot));
+      back ||= Boolean(shape.ball?.hair); // giữa vòng thì thấy lưng
+      under ||= Boolean(shape.under); // cuối vòng thì hai chân hướng ra màn hình
+      const { left, right } = punch.advance(frame / 60).draw();
+      if (left.fist) fists.add('trái');
+      if (right.fist) fists.add('phải');
+    }
+    expect({ turned: Math.round(turned), tilted, back, under, fists: fists.size }).toEqual({ turned: 360, tilted: 0, back: true, under: true, fists: 2 });
+  });
+
   it('đổi tư thế không đi vọt quá mốc', () => {
     for (let beat = 0; beat <= 3; beat += 0.05) {
       const value = through(beat, [[0, 0], [1, 1], [2, 1], [3, 0]]);

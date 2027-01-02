@@ -65,7 +65,7 @@ export const MOVES = {
       la: 50 + 5 * chest, le: 112, lf: -8, lg: 22, ra: 50 - 5 * chest, re: 112, rf: -8, rg: 22,
       ly: -15 * max(0, s) ** 2, lp: 0.5 * max(0, s), ry: -15 * max(0, -s) ** 2, rp: 0.5 * max(0, -s), lk: 0.8, rk: 0.8 };
   },
-  /** Lộn nhào ra trước, hôn gió hai lần cho người tặng, lộn về bàn. Khớp giờ với tim và ảnh người tặng trong file hình. */
+  /** Lộn nhào ra trước, hôn gió hai lần cho người tặng, lộn ngược về bàn. Khớp giờ với tim và ảnh người tặng trong file hình. */
   lon(b) {
     const go = through(b, [[1, 0], [2.9, 1]]), home = through(b, [[11, 0], [12.9, 1]]), place = go - home;
     const p = (b - 1) / 1.9, r = (b - 11) / 1.9, roll = tuck(p) + tuck(r);
@@ -74,7 +74,7 @@ export const MOVES = {
     const wave = through(b, [[8.8, 0], [9.4, 1], [10.4, 1], [10.9, 0]]), here = through(b, [[2.9, 0], [3.5, 1], [10.5, 1], [11, 0]]);
     const crouch = through(b, [[0, 0], [0.8, 1], [1.2, 0], [2.6, 0], [3, 1], [3.7, 0], [10.3, 0], [10.8, 1], [11.2, 0], [12.6, 0], [13, 1], [13.8, 0]]);
     const mix = (key, rest, thrown, hi) => { const w = (1 - give) * (1 - wave); return rest * (1 - kiss) * w + HAND_TO_MOUTH[key] * kiss * w + thrown * give + hi * wave * (1 - give); };
-    return { X: -111 * place, Y: 101 * place - 185 * (tuck(p) ** 1.25 + tuck(r) ** 1.25), sc: 1 + 0.25 * place, rot: -360 * through(p, [[0, 0], [1, 1]]) - 360 * through(r, [[0, 0], [1, 1]]),
+    return { X: -111 * place, Y: 101 * place - 140 * (tuck(p) ** 1.25 + tuck(r) ** 1.25), sc: 1 + 0.25 * place + 0.12 * (tuck(p) + tuck(r)), pit: 360 * through(p, [[0, 0], [1, 1]]) - 360 * through(r, [[0, 0], [1, 1]]),
       py: 4 + 42 * crouch - 6 * roll, yaw: 24 * here + 10 * give, px: here * (9 * sway(b, 2.4) + 12 * give), ap: 3 * here * sway(b, 2.4), ac: 9 * give - 5 * kiss + 4 * wave * sway(b, 1),
       hr: -8 * kiss + 10 * give + 7 * wave * sway(b, 1, 0.2), hn: 3 * give, tw: 12 * give,
       la: 14 + 60 * crouch * (1 - here) + 36 * here + 18 * roll, le: 12 + 98 * here + 90 * roll, lf: 30 * roll, lg: 10 + 12 * here,
@@ -104,30 +104,30 @@ export const MOVES = {
     return add(pose, { py: 12 + dip(b, 7), la: 3 * sway(b, 1, 0.5), ra: -3 * sway(b, 1, 0.5), lx: 6, rx: 6,
       ly: -16 * max(0, sway(b, 4, 3.1)) ** 3, ry: -16 * max(0, sway(b, 4, 1.1)) ** 3 });
   },
-  /** Trồng chuối: khuỵu lấy đà, lộn lên, tay chống bàn, hai chân đạp xe trên không, rồi lộn xuống. */
+  /** Trồng chuối: khuỵu lấy đà, chúi ra trước chống tay, xoay mặt lại người xem, hai chân đạp xe trên không, rồi đứng dậy. */
   trongchuoi(b) {
-    const rot = through(b, [[0.6, 0], [2.2, 180], [12, 180], [13.5, 360]]), up = through(b, [[0.9, 0], [2, 1], [12.1, 1], [13.1, 0]]);
-    const ready = through(b, [[0, 0], [0.55, 1], [1.1, 0], [12.9, 0], [13.4, 1], [14, 0]]), s = sway(b, 4), air = tuck((b - 0.6) / 1.6) + tuck((b - 12) / 1.5);
+    const rot = through(b, [[0.6, 0], [2.7, 180], [11.4, 180], [13.5, 0]]), up = through(b, [[0.9, 0], [2.5, 1], [11.6, 1], [13.1, 0]]);
+    const ready = through(b, [[0, 0], [0.55, 1], [1.1, 0], [12.9, 0], [13.4, 1], [14, 0]]), s = sway(b, 4), air = tuck((b - 0.6) / 2.1) + tuck((b - 11.4) / 2.1);
     const turn = 2 * PI * b / 2;
-    return { rot: rot + 5 * up * s, X: -8 * up * s, Y: -34 * air * (1 - 0.3 * up), py: 4 + 34 * ready - 8 * up, ap: up * -9 * sway(b, 4, 0.3), ac: up * 5 * s, px: up * 8 * sway(b, 4, 0.3), sh: 30 * up,
+    return { pit: rot, yaw: through(b, [[1.9, 0], [3.6, 180], [10.6, 180], [12.2, 0]]), rot: 5 * up * s, X: -8 * up * s, Y: -34 * air * (1 - 0.3 * up), py: 4 + 34 * ready - 8 * up, ap: up * -9 * sway(b, 4, 0.3), ac: up * 5 * s, px: up * 8 * sway(b, 4, 0.3), sh: 30 * up,
       la: 14 + 30 * ready + 138 * up, ra: 14 + 30 * ready + 138 * up, le: 12 - 24 * up, re: 12 - 24 * up, lg: 10, rg: 10,
       lx: up * (16 + 20 * sin(turn)), ly: up * (-34 - 32 * cos(turn)), lz: up * 30 * sin(turn), lp: 0.8 * up, rx: up * (16 - 20 * sin(turn)), ry: up * (-34 + 32 * cos(turn)), rz: up * -30 * sin(turn), rp: 0.8 * up, lk: 0.7, rk: 0.7 };
   },
   /** Quay đầu: lộn lên chống đầu, xoè chân lấy đà quay tít, chậm dần rồi lộn xuống. */
   quaydau(b) {
-    const rot = through(b, [[0.5, 0], [1.9, 180], [12.2, 180], [13.6, 360]]), up = through(b, [[0.8, 0], [1.9, 1], [12.2, 1], [13.2, 0]]);
+    const rot = through(b, [[0.5, 0], [1.9, 180], [12.2, 180], [13.6, 0]]), up = through(b, [[0.8, 0], [1.9, 1], [12.2, 1], [13.2, 0]]);
     const ready = through(b, [[0, 0], [0.5, 1], [1, 0], [13, 0], [13.5, 1], [14, 0]]), air = tuck((b - 0.5) / 1.4) + tuck((b - 12.2) / 1.4);
     const open = through(b, [[1.5, 0], [2.4, 1], [6, 0.9], [7, 0.45], [8, 0.95], [11.4, 1], [12.3, 0]]), s = sway(b, 2);
-    return { rot: rot + 2.5 * up * sway(b, 1), Y: -30 * air, yaw: through(b, [[1.8, 0], [3.5, 360], [7, 2160], [9, 3240], [11.2, 3960], [12.4, 3960]]), py: 4 + 34 * ready - 6 * up, sh: 16 * up,
+    return { pit: rot, rot: 2.5 * up * sway(b, 1), Y: -30 * air, yaw: through(b, [[1.8, 0], [3.5, 360], [7, 2160], [9, 3240], [11.2, 3960], [13.6, 3960]]), py: 4 + 34 * ready - 6 * up, sh: 16 * up,
       la: 14 + 30 * ready + 100 * up, ra: 14 + 30 * ready + 100 * up, le: 12 - 14 * up, re: 12 - 14 * up,
       lx: 92 * open, rx: 92 * open, ly: -64 * open + 12 * open * s, ry: -64 * open - 12 * open * s, lp: up, rp: up, lk: 1.4, rk: 1.4 };
   },
-  /** Đấm bốc: nhún chân đổi trọng tâm, vai và hông xoay theo cú đấm, tay kia giữ cằm. */
+  /** Đấm bốc: nhún chân, xoay vai đấm thẳng về phía người xem, tay kia giữ cằm. */
   damboc(b) {
     const hit = (start) => through((b - start + 200) % 2, [[0, 0], [0.22, -0.12], [0.45, 1], [0.8, 1], [1.3, 0], [2, 0]]);
     const l = hit(0.02), r = hit(1.02), s = r - l, hop = abs(sin(PI * b));
-    return { ...GUARD, Y: -9 * hop, py: 15 + 7 * (1 - hop), px: 20 * s, ap: -4 * s, ac: 11 * s, tw: 20 * s, yaw: 14 * s, hr: -6 * s, hs: 4 * sway(b, 2, 0.4),
-      la: 34 + 72 * l, le: 150 - 148 * l, lf: 20 - 12 * l, lg: 38 - 28 * l, ra: 34 + 72 * r, re: 150 - 148 * r, rf: 20 - 12 * r, rg: 38 - 28 * r,
+    return { ...GUARD, Y: -9 * hop, py: 15 + 7 * (1 - hop), pit: 5 * (l + r), sc: 1 + 0.07 * (l + r), px: 12 * s, ap: -3 * s, ac: 5 * s, tw: -24 * s, yaw: -6 * s, hr: -4 * s, hy: 22 * s, hs: 4 * sway(b, 2, 0.4),
+      la: 34 - 84 * l, le: 150 - 140 * l, lf: 20 + 54 * l, lg: 38 + 42 * l, ra: 34 - 84 * r, re: 150 - 140 * r, rf: 20 + 54 * r, rg: 38 + 42 * r,
       lx: 20, rx: 20, ly: -10 * max(0, s) * hop, lp: 0.5 * max(0, s), ry: -10 * max(0, -s) * hop, rp: 0.5 * max(0, -s), lk: 0.9, rk: 0.9 };
   },
   /** Thả tim: tay ôm ngực rồi vòng lên đầu, cả người lắc lư, cuối bài gửi tim ra phía trước. */
@@ -137,14 +137,14 @@ export const MOVES = {
       la: 30 + 118 * up + 4 * s, ra: 30 + 118 * up - 4 * s, le: 128 - 194 * up, re: 128 - 194 * up, lf: 14 - 10 * up, rf: 14 - 10 * up, lg: 34 - 24 * up, rg: 34 - 24 * up,
       ly: -14 * max(0, s) ** 2, lp: 0.5 * max(0, s), ry: -14 * max(0, -s) ** 2, rp: 0.5 * max(0, -s) };
   },
-  /** Đá bay: khuỵu lấy đà, bật lên, co gối rồi duỗi chân đá, tiếp đất lún gối. */
+  /** Đá bay: khuỵu lấy đà, bật lên, co gối rồi duỗi chân đá về phía người xem, tiếp đất lún gối. */
   dabay(b) {
     const t = ((b % 4) + 4) % 4, right = t >= 2, u = right ? t - 2 : t;
     const air = max(0, sin(PI * (u - 0.35) / 1.15)) * (u < 1.5 ? 1 : 0), load = through(u, [[0, 0.5], [0.25, 1], [0.5, 0], [1.4, 0], [1.6, 1], [2, 0.5]]);
     const chamber = through(u, [[0.35, 0], [0.62, 1], [0.85, 0]]), kick = through(u, [[0.55, 0], [0.85, 1], [1.05, 1], [1.45, 0]]);
-    const pose = { Y: -104 * air, X: -18 * air, py: 6 + 30 * load, px: 16 * kick, ap: 9 * kick, ac: 16 * kick + 4 * chamber, tw: -12 * kick, hr: -9 * kick,
+    const pose = { Y: -104 * air, py: 6 + 30 * load, px: 10 * kick, ap: 4 * kick, ac: 7 * kick + 3 * chamber, pit: -5 * kick, tw: -12 * kick, hr: -5 * kick,
       la: 30 + 76 * kick + 24 * load, le: 30 - 20 * kick, ra: 30 + 100 * kick + 24 * load, re: 34 - 14 * kick,
-      lx: 30 * chamber + 128 * kick, ly: -74 * chamber - 146 * kick, lz: 24 * chamber, lp: max(chamber, kick), rx: -16 * air, ry: -50 * air, rz: 16 * air, rp: 0.8 * air, lk: 1.2, rk: 0.8 };
+      lx: 10 * chamber - 6 * kick, ly: -80 * chamber - 128 * kick, lz: 50 * chamber + 168 * kick, lp: max(chamber, kick), rx: -16 * air, ry: -50 * air, rz: 16 * air, rp: 0.8 * air, lk: 1.2, rk: 0.8 };
     return right ? mirror(pose) : pose;
   },
   /** Con vịt: ngồi xổm, lạch bạch dồn người từng bên, cánh vẫy gấp đôi nhịp. */

@@ -5,6 +5,7 @@
  *
  * Số đo của tư thế (góc tính bằng độ, dài tính theo hình vẽ, mặt bàn ở y = 408):
  *   X Y rot sc   cả người: dời, xoay quanh bụng, phóng to quanh bàn chân
+ *   pit          lộn tới trước, về phía người xem: 90 là chúc đỉnh đầu ra màn hình, 180 là lộn ngược, thấy lưng
  *   yaw tw       xoay người (dương là quay mặt sang phải màn hình), vai vặn so với hông
  *   px py        hông dời so với bàn chân; py dương là khuỵu gối
  *   ap ac        hông nghiêng, ngực nghiêng
@@ -14,7 +15,7 @@
  *   lk           gối chĩa ra ngoài; sh là nhún vai. Bên phải là ra rf re rg rx ry rz rp rk, số giống nhau thì đối xứng
  */
 export const STAND = {
-  X: 0, Y: 0, rot: 0, sc: 1, yaw: 0, tw: 0, px: 0, py: 4, ap: 0, ac: 0, hr: 0, hs: 0, hn: 0, hy: 0, sh: 0,
+  X: 0, Y: 0, rot: 0, pit: 0, sc: 1, yaw: 0, tw: 0, px: 0, py: 4, ap: 0, ac: 0, hr: 0, hs: 0, hn: 0, hy: 0, sh: 0,
   la: 14, lf: 0, le: 12, lg: 10, ra: 14, rf: 0, re: 12, rg: 10,
   lx: 0, ly: 0, lz: 0, lp: 0, lk: 0.5, rx: 0, ry: 0, rz: 0, rp: 0, rk: 0.5
 };
@@ -27,7 +28,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { const p = clamp(t, 0, 1); return p * p * (3 - 2 * p); };
 
 /** Độ nhanh và độ tắt của lò xo: gốc người đi sát, càng ra ngọn càng trễ và đung đưa. */
-const SPRING = { X: [9, 1], Y: [14, 1], rot: [12, 1], sc: [9, 1], yaw: [9, 0.9] };
+const SPRING = { X: [9, 1], Y: [14, 1], rot: [12, 1], pit: [12, 1], sc: [9, 1], yaw: [9, 0.9] };
 for (const key of ['px', 'py', 'ap', 'tw', 'sh', 'lx', 'ly', 'lz', 'lp', 'lk', 'rx', 'ry', 'rz', 'rp', 'rk']) SPRING[key] = [8, 0.9];
 for (const key of ['ac', 'hs', 'la', 'lf', 'ra', 'rf']) SPRING[key] = [5.5, 0.75];
 for (const key of ['le', 'lg', 're', 'rg', 'hr', 'hn', 'hy']) SPRING[key] = [4.6, 0.62];
@@ -43,6 +44,10 @@ const widthAt = (y) => {
   return lerp(w0, w1, clamp((y - y0) / (y1 - y0), 0, 1));
 };
 const UPPER = 84, FORE = 82, THIGH = 68, SHIN = 68;
+
+const MIDDLE = 119; // giữa người, tâm của cú lộn
+const DEEP = 0.66; // thân dày bằng chừng này bề ngang
+const HEAD = 65;
 
 const n = (x) => Math.round(x * 10) / 10;
 /** Đường cong mềm đi qua mọi điểm (Catmull-Rom). */
@@ -78,6 +83,43 @@ function tube(a, joint, b, widths, droop = 0, bulge = 0.55) {
   const back = smooth([...right].reverse()).replace(/^M/, 'L');
   return { d: `${smooth(left)}Q${n(end[1][0])} ${n(end[1][1])} ${n(right[N][0])} ${n(right[N][1])}${back}Z`, cuff: `M${n(left[N][0])} ${n(left[N][1])}Q${n(end[1][0])} ${n(end[1][1])} ${n(right[N][0])} ${n(right[N][1])}`, dir: last };
 }
+
+/** Đường bao lồi của một đám điểm. */
+function hull(points) {
+  const list = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (source) => {
+    const out = [];
+    for (const p of source) {
+      while (out.length > 1) {
+        const [a, b] = [out.at(-2), out.at(-1)];
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(list), ...half(list.reverse())];
+}
+const ring = ([x, y], rx, ry = rx, count = 14) => Array.from({ length: count }, (_, i) => [x + rx * cos((2 * Math.PI * i) / count), y + ry * sin((2 * Math.PI * i) / count)]);
+const outline = (points) => `M${points.map((p) => `${n(p[0])} ${n(p[1])}`).join('L')}Z`;
+/** Tay hay chân chĩa về phía người xem: các khúc tròn to dần nối nhau. */
+const pointing = (joints, radii) => [0, 1].map((i) => outline(hull([...ring(joints[i], radii[i]), ...ring(joints[i + 1], radii[i + 1])]))).join('');
+const oval = ([x, y], rx, ry) => `M${n(x - rx)} ${n(y)}a${n(rx)} ${n(ry)} 0 1 0 ${n(2 * rx)} 0a${n(rx)} ${n(ry)} 0 1 0 ${n(-2 * rx)} 0Z`;
+/** Khoảng cách từ `from` ra tới mép đa giác theo nhiều hướng, để trộn hai đường bao. */
+const rays = (from, polygon, count = 32) => Array.from({ length: count }, (_, k) => {
+  const dx = cos((2 * Math.PI * k) / count), dy = sin((2 * Math.PI * k) / count);
+  let far = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i], b = polygon[(i + 1) % polygon.length];
+    const ex = b[0] - a[0], ey = b[1] - a[1], across = dx * ey - dy * ex;
+    if (abs(across) < 1e-9) continue;
+    const ax = a[0] - from[0], ay = a[1] - from[1];
+    const t = (ax * ey - ay * ex) / across, u = (ax * dy - ay * dx) / across;
+    if (t > far && u >= 0 && u <= 1) far = t;
+  }
+  return far;
+});
 
 export class ElderBody {
   /** `move(beat)` trả về phần tư thế khác với STAND. */
@@ -139,6 +181,14 @@ export class ElderBody {
     const { at: q, loose } = this;
     const skirt = loose.skirt[0], skirtTip = loose.skirtTip[0];
     const flare = loose.flare[0], lift = loose.lift[0];
+    const pitch = q.pit * RAD, roll = sin(pitch), upright = cos(pitch);
+    const rolling = abs(roll) > 0.12; // đang lộn: thân là một khối tròn nhìn từ trên đầu hay từ dưới chân
+    /** Điểm [x, y, z] sau cú lộn, gần người xem thì to ra; phần tử thứ tư là độ phóng. */
+    const see = ([x, y, z = 0]) => {
+      const dy = y - MIDDLE, near = z * upright - dy * roll;
+      const size = 1 / (1 - clamp(near, -300, 320) / 1000);
+      return [320 + (x - 320) * size, MIDDLE + (dy * upright + z * roll) * size, near, size];
+    };
 
     // Trục thân: từ eo lên cổ uốn dần sang góc ngực, từ eo xuống gấu uốn theo đà áo.
     const levels = [-4, 8, 24, 48, 80, 140, WAIST, 256, HEM];
@@ -165,16 +215,18 @@ export class ElderBody {
     };
     /** Điểm trên mặt áo ở độ cao y, quanh thân một góc `around` (0 là chính giữa phía trước). */
     const cloth = (y, around) => {
-      const turned = around + yawAt(y);
+      const turned = around + yawAt(y) + (upright < 0 ? Math.PI : 0);
       const side = clamp(atan2(sin(turned), cos(turned)), -Math.PI / 2, Math.PI / 2);
-      return rim(y, side);
+      const at = rim(y, side);
+      if (upright < 0) at[0] = 2 * frame(y).p[0] - at[0]; // lộn ngược thì thấy mặt sau, trái phải vẫn giữ
+      return at;
     };
     const rim = (y, side) => {
       const { p, angle } = frame(y);
       const x = sin(side) * span(y), down = y > 250 ? cos(side) * 15 * (y - 250) / 62 : 0;
-      return [p[0] + x * cos(angle) - down * sin(angle), p[1] + x * sin(angle) + down * cos(angle)];
+      return [p[0] + x * cos(angle) - down * sin(angle), p[1] + x * sin(angle) + down * cos(angle), cos(side) * span(y) * DEEP * (upright < 0 ? -1 : 1)];
     };
-    const facing = (y, around) => cos(around + yawAt(y));
+    const facing = (y, around) => cos(around + yawAt(y)) * (upright < 0 ? -1 : 1) * (abs(upright) > 0.2 ? 1 : 0);
     /** Điểm gắn vào thân: lệch `x`, `z` so với trục ở độ cao y. */
     const mount = (y, x, z = 0) => {
       const { p, angle } = frame(y), yaw = yawAt(y);
@@ -204,9 +256,9 @@ export class ElderBody {
       const a = far / 2, h = sqrt(max(0, thigh ** 2 - a * a));
       const knee = hip.map((x, i) => x + along[i] * a + pole[i] * h);
       const shin = foot.map((x, i) => (x - knee[i]) / shinLength);
-      const [tx] = turn(side * 0.62, 0.78);
-      const toe = [lerp(tx, shin[0], point), lerp(0.16, shin[1], point)];
-      return { hip, knee, foot, toe, depth: az, high: clamp(-fy - 30, 0, 100) * clamp(abs(fx) / 60, 0, 1) };
+      const [tx, tz] = turn(side * 0.62, 0.78);
+      const toe = [lerp(tx, shin[0], point), lerp(0.16, shin[1], point), lerp(tz, shin[2], point)];
+      return { hip, knee, foot, toe, depth: az, ahead: fz, high: clamp(-fy - 30, 0, 100) * clamp(abs(fx) / 60, 0, 1) };
     };
     const legs = [leg(-1, q.lx, q.ly, q.lz, q.lp, q.lk), leg(1, q.rx, q.ry, q.rz, q.rp, q.rk)];
 
@@ -228,16 +280,30 @@ export class ElderBody {
       hem.push([lerp(hl[0], hr[0], t) - s * skirtTip * 0.25, lerp(hl[1], hr[1], t) + s * (18 - lift * 0.3) + sin(wave + i * 1.9) * (1 + flare * 0.16 + abs(skirtTip) * 0.1)]);
     }
     const body = [...leftEdge.slice(1), ...hem, ...rightEdge.slice(1).reverse(), frame(-4).p];
+    const seen = body.map(see);
+    const bulk = clamp((abs(roll) - 0.12) / 0.25, 0, 1);
+    let shell = smooth(seen, true);
+    if (bulk > 0.02) {
+      const round = hull([8, 48, 104, 160, 220, HEM].flatMap((y) => {
+        const { p } = frame(y), w = span(y);
+        return Array.from({ length: 14 }, (_, i) => see([p[0] + w * cos(i * Math.PI / 7), p[1], DEEP * w * sin(i * Math.PI / 7)]));
+      }));
+      const core = see([...frame(170).p, 0]);
+      const [a, b] = [rays(core, seen), rays(core, round)];
+      shell = smooth(a.map((far, k) => { const reach = lerp(far || b[k], b[k], ease(bulk)), turn = (2 * Math.PI * k) / a.length; return [core[0] + cos(turn) * reach, core[1] + sin(turn) * reach]; }), true);
+    }
+    const under = see([...frame(HEM).p, 0]), hemWide = span(HEM) * under[3];
     const inside = [hl, ...hem, hr, [lerp(hl[0], hr[0], 0.75), lerp(hl[1], hr[1], 0.75) - 12], [lerp(hl[0], hr[0], 0.25), lerp(hl[1], hr[1], 0.25) - 12]];
     /** Nếp áo đi theo tà khi tà bị hất lên. */
     const drape = (y, around) => {
       const p = cloth(y, around), t = clamp((y - WAIST) / 112, 0, 1), side = sin(around + yawAt(y));
-      return [p[0], p[1] - t * (lift * 0.8 + 0.42 * (side < 0 ? -side * legs[0].high : side * legs[1].high))];
+      return see([p[0], p[1] - t * (lift * 0.8 + 0.42 * (side < 0 ? -side * legs[0].high : side * legs[1].high)), p[2]]);
     };
     const seam = (list) => smooth(list.map(([y, around]) => drape(y, around * RAD)));
     const shown = (y, around) => facing(y, around * RAD) > 0.05;
-    const folds = [[-52, -40], [-20, -14], [38, 47], [68, 60]].map(([top, bottom]) => (shown(200, bottom) ? seam([[96, top], [150, lerp(top, bottom, 0.3)], [210, lerp(top, bottom, 0.7)], [262, bottom], [HEM - 12, bottom + skirtTip * 0.3]]) : '')).join('');
-    const buttons = [[60, 10], [84, 28], [118, 42]].map(([y, a]) => (shown(y, a) ? cloth(y, a * RAD) : null));
+    const pleats = [[-52, -40], [-20, -14], [38, 47], [68, 60]];
+    const folds = [...pleats, ...pleats.map((pleat) => pleat.map((a) => a + 180))].map(([top, bottom]) => (shown(110, top) && shown(250, bottom) ? seam([[96, top], [150, lerp(top, bottom, 0.3)], [210, lerp(top, bottom, 0.7)], [262, bottom], [HEM - 12, bottom + skirtTip * 0.3]]) : '')).join('');
+    const buttons = [[60, 10], [84, 28], [118, 42]].map(([y, a]) => (shown(y, a) ? see(cloth(y, a * RAD)) : null));
     const collarShown = shown(20, 0);
 
     // Tay
@@ -253,17 +319,24 @@ export class ElderBody {
       };
       const elbow = aim(raise, forward, UPPER).map((x, i) => root[i] + x);
       const hand = aim(raise - bend - wrist * 0.25, foreForward, FORE).map((x, i) => elbow[i] + x);
-      const sleeve = tube(root, elbow, hand, [25, 24, 31], 13);
-      const near = 1 + clamp(hand[2], -60, 120) * 0.0016;
-      const tip = atan2(sleeve.dir[1], sleeve.dir[0]) / RAD - 90 - side * wrist * 0.6;
-      const palm = [hand[0] + sleeve.dir[0] * 11, hand[1] + sleeve.dir[1] * 11];
-      const neck = frame(0).p[1];
+      const [r0, r1, r2] = [root, elbow, hand].map(see);
+      const reach = (r2[2] - r0[2]) / (UPPER + FORE); // 1 là đấm thẳng vào màn hình
+      const big = 1 / (1 - clamp(r2[2], -60, 190) / 290);
+      const ahead = forward > 56 && reach > 0.45;
+      const sleeve = tube(r0, r1, r2, [25 * r0[3], 24 * r1[3], 31 * r2[3]], 13 * upright);
+      const tip = (atan2(sleeve.dir[1], sleeve.dir[0]) / RAD - 90 - side * wrist * 0.6);
+      const palm = ahead ? r2 : [r2[0] + sleeve.dir[0] * 11, r2[1] + sleeve.dir[1] * 11];
+      const neck = see([...frame(0).p, 0]);
+      const size = ahead ? big : 1 + clamp(r2[2], -60, 120) * 0.0016;
+      const nearHead = upright > 0 ? r2[1] < neck[1] + 20 : r2[1] > neck[1] - 20;
       return {
-        sleeve: sleeve.d, cuff: sleeve.cuff,
-        hand: `translate(${n(palm[0])} ${n(palm[1])}) rotate(${n(tip)}) scale(${(near * side * -1).toFixed(3)} ${near.toFixed(3)})`,
+        sleeve: ahead ? pointing([r0, r1, r2], [25, 27 * r1[3], 25 * big]) : sleeve.d,
+        cuff: ahead ? oval(r2, 24 * big, 23 * big) : sleeve.cuff,
+        hand: `translate(${n(palm[0])} ${n(palm[1])}) rotate(${n(ahead ? 0 : tip)}) scale(${(size * side * -1).toFixed(3)} ${size.toFixed(3)})`,
+        fist: ahead,
         fan: `translate(${n(palm[0])} ${n(palm[1])}) rotate(${n(tip - side * wrist * 0.5)})`,
-        layer: root[2] < -44 ? 'sau' : hand[2] > 34 && hand[1] < neck + 20 ? 'truoc' : 'giua',
-        at: palm
+        layer: ahead ? 'truoc' : (rolling ? r2[2] < 0 : r0[2] < -44) ? 'sau' : r2[2] > 34 && nearHead ? 'truoc' : 'giua',
+        at: palm.slice(0, 2)
       };
     };
     const left = arm(-1, q.la, q.lf, q.le, q.lg, loose.lw[0]);
@@ -273,7 +346,7 @@ export class ElderBody {
     const neck = frame(-4);
     const headYaw = (q.yaw + q.tw + q.hy) * RAD;
     const tilt = neck.angle / RAD * 0.75 + q.hr;
-    const look = sin(headYaw), front = cos(headYaw);
+    const look = sin(headYaw), front = cos(headYaw) * upright;
     const chin = look * 30;
     const bx = (len, a) => [320 + chin + sin(-a * RAD) * len, 158 + cos(a * RAD) * len];
     const b1 = loose.beard[0], b2 = loose.beardTip[0];
@@ -281,18 +354,40 @@ export class ElderBody {
     const beard = [...along.map(([p, w, a]) => [p[0] - cos(a) * w, p[1] - sin(a) * w]), bx(104, b2), ...along.map(([p, w, a]) => [p[0] + cos(a) * w, p[1] + sin(a) * w]).reverse()];
 
     const high = clamp(-(q.Y + 0) / 160, 0, 0.55);
-    const shoe = ({ foot, toe }) => `M${n(foot[0] - toe[0] * 7)} ${n(foot[1] + 1)}L${n(foot[0] + toe[0] * 27)} ${n(foot[1] + 1 + toe[1] * 20)}`;
+    const throat = see([neck.p[0] + q.hs, neck.p[1] + q.hn, 0]);
+    const up = [sin(tilt * RAD), -cos(tilt * RAD)];
+    const ball = see([neck.p[0] + q.hs + up[0] * 66, neck.p[1] + q.hn + up[1] * 66, 0]);
+    const step = ({ hip, knee, foot, toe, depth, ahead }) => {
+      const [h, k, f] = [hip, knee, foot].map(see);
+      const t = see([foot[0] + toe[0] * 27, foot[1] + 1 + toe[1] * 20, foot[2] + toe[2] * 20]), heel = see([foot[0] - toe[0] * 7, foot[1] + 1, foot[2]]);
+      const reach = (f[2] - h[2]) / (THIGH + SHIN), sole = reach > 0.6 && upright > 0.5, big = 1 / (1 - clamp(f[2], -60, 190) / 420);
+      return {
+        trouser: sole ? pointing([h, k, f], [27, 27 * k[3], 24 * big]) : tube(h, k, f, [27 * h[3], 25 * k[3], 24 * f[3]], 0, 0.3).d,
+        shoe: sole ? '' : `M${n(heel[0])} ${n(heel[1])}L${n(t[0])} ${n(t[1])}`,
+        sole: sole ? oval([f[0], f[1] - 6 * big], 17 * big, 27 * big) : '',
+        depth, front: sole || (rolling && roll < 0) || ahead > 60, foot: f.slice(0, 2)
+      };
+    };
     return {
       whole: `translate(${n(q.X)} ${n(q.Y)}) rotate(${n(q.rot)} 320 119) translate(320 408) scale(${q.sc.toFixed(3)}) translate(-320 -408)`,
       shadow: `translate(${n(320 + q.X + q.px * 0.4)} ${n(409 + max(0, q.Y))}) scale(${((1 - high) * q.sc).toFixed(3)})`,
-      inside: smooth(inside, true), body: smooth(body, true), folds,
-      collar: collarShown ? `M${[[-4, -50], [14, -22], [46, 0], [14, 22], [-4, 50]].map(([y, a]) => cloth(y, a * RAD).map(n).join(' ')).join('L')}Z` : '',
+      inside: rolling ? '' : smooth(inside.map(see), true), under: roll < -0.12 ? oval(under, hemWide, hemWide * DEEP * -roll) : '', body: shell, folds,
+      collar: collarShown ? `M${[[-4, -50], [14, -22], [46, 0], [14, 22], [-4, 50]].map(([y, a]) => see(cloth(y, a * RAD)).slice(0, 2).map(n).join(' ')).join('L')}Z` : '',
       lapel: collarShown ? seam([[46, 0], [76, 22], [104, 38], [150, 52]]) : '',
       buttons, left, right,
-      legs: legs.map((l) => ({ trouser: tube(l.hip, l.knee, l.foot, [27, 25, 24], 0, 0.3).d, shoe: shoe(l), depth: l.depth, foot: l.foot })),
-      head: `translate(${n(neck.p[0] + q.hs)} ${n(neck.p[1] + q.hn)}) rotate(${n(tilt)}) translate(-320 -172)`,
-      face: front > 0 ? `translate(${n(320 + look * 44)} 0) scale(${max(0.25, front ** 0.7).toFixed(3)} 1) translate(-320 0)` : '',
-      ears: [-1, 1].map((side) => ({ x: n(320 + side * 64 * front), near: -side * look > 0.25 })),
+      legs: legs.map(step),
+      head: `translate(${n(throat[0])} ${n(throat[1])}) scale(${throat[3].toFixed(3)} ${(throat[3] * (upright < 0 ? -1 : 1)).toFixed(3)}) rotate(${n(tilt)}) translate(-320 -172)`,
+      headBehind: rolling && roll < 0,
+      // Đầu tròn lúc đang lộn: khăn là chỏm cầu, nhìn từ đỉnh thì thấy trọn, nhìn từ dưới thì bị cằm che.
+      ball: rolling ? {
+        at: `translate(${n(ball[0])} ${n(ball[1])}) scale(${ball[3].toFixed(3)})`, hair: front < 0,
+        cap: `M${-HEAD - 5} 0A${HEAD + 5} ${HEAD + 5} 0 0 ${upright >= 0 ? 1 : 0} ${HEAD + 5} 0Z`,
+        brim: oval([0, -12 * upright], HEAD + 4, (HEAD + 4) * abs(roll)), top: roll > 0,
+        rings: roll > 0 ? [24, 46, 64].map((a) => oval([0, -cos(a * RAD) * HEAD * upright], sin(a * RAD) * HEAD, sin(a * RAD) * HEAD * roll)).join('') : '',
+        face: front > 0.15 ? `translate(0 ${n(roll * 44)}) scale(1 ${n(upright)}) translate(-320 -104)` : ''
+      } : null,
+      face: front > 0 ? `translate(${n(320 + look * 44)} 0) scale(${max(0.25, min(1, front) ** 0.7).toFixed(3)} 1) translate(-320 0)` : '',
+      ears: [-1, 1].map((side) => ({ x: n(320 + side * 64 * cos(headYaw)), near: -side * look > 0.25 })),
       beard: front > -0.2 ? smooth(beard, true) : ''
     };
   }

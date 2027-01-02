@@ -10,6 +10,8 @@
 .ong-do-nhay .quan { fill: #f1e8d8; stroke: #cdbfa6; stroke-width: 2; }
 .ong-do-nhay .giay { fill: none; stroke: #17151d; stroke-width: 21; stroke-linecap: round; }
 
+.ong-do-nhay .de-giay { fill: #2c2833; stroke: #0d0b11; stroke-width: 4; }
+
 /* Múa quạt: hai cánh quạt phe phẩy, tay thì do js/elder-moves.js đưa */
 [data-dance="quat"] .ong-do-nhay .quat { display: inline; }
 .ong-do-nhay .phe { transform-box: view-box; transform-origin: 0 0; }
@@ -56,20 +58,23 @@
 <g class="nguoi">
 <g class="lop-sau"/>
 <path class="long-ao" fill="#0d0b11"/>
-<g class="chan"><path class="quan"/><path class="giay"/></g>
-<g class="chan"><path class="quan"/><path class="giay"/></g>
+<g class="chan-sau"><g class="chan"><path class="quan"/><path class="giay"/><path class="de-giay"/></g>
+<g class="chan"><path class="quan"/><path class="giay"/><path class="de-giay"/></g></g>
 <path class="ao" fill="url(#nhay-ao)"/>
 <path class="nep" stroke="#4b4757" stroke-width="3" opacity=".6" fill="none"/>
 <path class="vat" stroke="#4b4757" stroke-width="4" fill="none"/>
 <path class="co-ao" fill="#f6efe2"/>
 <g fill="#d8a13c"><circle class="nut" r="5"/><circle class="nut" r="5"/><circle class="nut" r="5"/></g>
+<path class="long-duoi" fill="#4d1f1a" stroke="#2d2a35" stroke-width="5"/>
+<g class="chan-truoc"/>
 <g class="lop-giua"><g class="tay trai"><g class="quat"><g class="phe"><g transform="translate(-236 -200)"><path d="M236 200L334 217A100 100 0 0 1 138 217Z" fill="#d3301f" stroke="#ffd766" stroke-width="7" stroke-linejoin="round"/><path d="M236 200L334 217M236 200L323 250M236 200L300 277M236 200L270 294M236 200L236 300M236 200L202 294M236 200L172 277M236 200L149 250M236 200L138 217" stroke="#ffd766" stroke-width="3" opacity=".8"/></g></g></g>
 <g class="ban-tay" fill="#ecbd92" stroke="#c98f63" stroke-width="1.5"><path d="M-13 -12C-17 4 -14 19 -4 22C8 25 15 14 14 -2L12 -12Z"/><path d="M10 -9C19 -6 22 4 17 11C13 13 11 8 11 3Z"/><path d="M-5 21L-4 10M4 21L4 10" fill="none"/></g>
-<path class="ao-tay"/><path class="vien"/></g>
+<path class="ao-tay"/><path class="vien"/><g class="nam-dam" fill="#ecbd92" stroke="#c98f63" stroke-width="1.5"><path d="M-19 -6C-20 -17 -12 -20 0 -20S20 -17 19 -6V9C19 17 11 20 0 20S-19 17 -19 9Z"/><path d="M-10 -18V-2M0 -19V-1M10 -18V-2M-18 -2H18M-16 9C-8 3 4 4 9 9C12 14 2 17 -8 15" fill="none"/></g></g>
 <g class="tay phai"><g class="quat"><g class="phe"><g transform="translate(-236 -200)"><path d="M236 200L334 217A100 100 0 0 1 138 217Z" fill="#d3301f" stroke="#ffd766" stroke-width="7" stroke-linejoin="round"/><path d="M236 200L334 217M236 200L323 250M236 200L300 277M236 200L270 294M236 200L236 300M236 200L202 294M236 200L172 277M236 200L149 250M236 200L138 217" stroke="#ffd766" stroke-width="3" opacity=".8"/></g></g></g>
 <g class="ban-tay" fill="#ecbd92" stroke="#c98f63" stroke-width="1.5"><path d="M-13 -12C-17 4 -14 19 -4 22C8 25 15 14 14 -2L12 -12Z"/><path d="M10 -9C19 -6 22 4 17 11C13 13 11 8 11 3Z"/><path d="M-5 21L-4 10M4 21L4 10" fill="none"/></g>
-<path class="ao-tay"/><path class="vien"/></g></g>
+<path class="ao-tay"/><path class="vien"/><g class="nam-dam" fill="#ecbd92" stroke="#c98f63" stroke-width="1.5"><path d="M-19 -6C-20 -17 -12 -20 0 -20S20 -17 19 -6V9C19 17 11 20 0 20S-19 17 -19 9Z"/><path d="M-10 -18V-2M0 -19V-1M10 -18V-2M-18 -2H18M-16 9C-8 3 4 4 9 9C12 14 2 17 -8 15" fill="none"/></g></g></g>
 <g class="dau">
+<g class="dau-thuong">
 <rect x="296" y="150" width="48" height="40" rx="16" fill="#dba579"/>
 <ellipse class="tai" cy="108" rx="11" ry="17" fill="#dfa97e"/><ellipse class="tai" cy="108" rx="11" ry="17" fill="#dfa97e"/>
 <path d="M258 96C258 52 286 34 320 34S382 52 382 96C382 142 356 172 320 172S258 142 258 96Z" fill="#ecbd92"/>
@@ -84,6 +89,13 @@
 <circle cx="278" cy="130" r="10" fill="#e58c70" opacity=".4"/><circle cx="362" cy="130" r="10" fill="#e58c70" opacity=".4"/>
 <path d="M290 140C304 130 316 134 320 137C324 134 336 130 350 140C340 148 328 146 320 143C312 146 300 148 290 140Z" fill="#f4f1ea"/></g>
 <path class="rau" fill="#f4f1ea" stroke="#d9d2c4" stroke-width="2"/>
+</g>
+<g class="dau-tron" style="display:none"><circle class="da-tron" r="65" fill="#ecbd92"/><path class="chom" fill="#17151d"/><path class="vanh" fill="#17151d"/><path class="vong-khan" fill="none" stroke="#3d3948" stroke-width="5"/><g class="mat-tron"><path d="M276 88Q290 78 306 87M334 87Q350 78 364 88" stroke="#f4f1ea" stroke-width="8" stroke-linecap="round" fill="none"/>
+<g fill="#fff8ea" fill-opacity=".35" stroke="#8a6424" stroke-width="3.5"><circle cx="292" cy="106" r="17"/><circle cx="348" cy="106" r="17"/><path d="M309 104Q320 98 331 104M275 104L262 100M365 104L378 100" fill="none"/></g>
+<path d="M284 108Q292 114 300 108M340 108Q348 114 356 108" stroke="#3a2418" stroke-width="4" stroke-linecap="round" fill="none"/>
+<path d="M319 108Q312 124 322 127" stroke="#c4875a" stroke-width="4" stroke-linecap="round" fill="none"/>
+<circle cx="278" cy="130" r="10" fill="#e58c70" opacity=".4"/><circle cx="362" cy="130" r="10" fill="#e58c70" opacity=".4"/>
+<path d="M290 140C304 130 316 134 320 137C324 134 336 130 350 140C340 148 328 146 320 143C312 146 300 148 290 140Z" fill="#f4f1ea"/></g></g>
 </g>
 <g class="lop-truoc"/>
 </g>
