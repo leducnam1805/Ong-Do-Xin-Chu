@@ -5,6 +5,7 @@ import { DANCES, DanceTurns, GIFT_DANCES, pickDance } from '../public/js/elder-d
 import { LEVELS } from '../public/js/gift-sounds.js';
 
 const ids = DANCES.map(({ id }) => id);
+const shared = ids.filter((id) => id !== 'lon'); // điệu hôn gió không nằm trong phần ngẫu nhiên
 
 describe('ông đồ nhảy khi nổ hũ', () => {
   it('nhảy đúng điệu đã chọn, tắt thì không nhảy', () => {
@@ -14,14 +15,14 @@ describe('ông đồ nhảy khi nổ hũ', () => {
 
   it('ngẫu nhiên thì đủ ba điệu và không lặp điệu vừa nhảy; chưa có cài đặt hay mã lạ cũng vậy', () => {
     for (const setting of ['random', undefined, 'khong_co']) {
-      expect(new Set([0, 0.5, 0.99].map((value) => pickDance(setting, '', () => value)))).toEqual(new Set(ids));
+      expect(new Set([0, 0.5, 0.99].map((value) => pickDance(setting, '', () => value)))).toEqual(new Set(shared));
       for (const last of ids) for (const value of [0, 0.99]) expect(pickDance(setting, last, () => value)).not.toBe(last);
     }
   });
 
   it('quà 1, 10, 20 xu có điệu riêng', () => {
     expect(GIFT_DANCES.map(({ key, level, dance }) => [key, LEVELS[level].coins, dance]))
-      .toEqual([['dance1', 1, 'quat'], ['dance10', 10, 'lac'], ['dance20', 20, 'quay']]);
+      .toEqual([['roseDance', 1, 'lon'], ['dance10', 10, 'lac'], ['dance20', 20, 'quay']]);
   });
 
   it('quà dồn dập: mốc cao đổi ngay, còn lại gộp một lượt, nhường hũ lộc', () => {
@@ -55,6 +56,19 @@ describe('ông đồ nhảy khi nổ hũ', () => {
       turns.next();
       expect(danced.at(-1)).toBe(3);
       turns.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('người tặng trong lúc đang nhảy đều được nhớ cho lượt sau, không trùng tên', () => {
+    jest.useFakeTimers();
+    try {
+      const kissed = [];
+      const turns = new DanceTurns({ start: (level, givers) => kissed.push(givers.map(({ user }) => user)), busy: () => false });
+      for (const user of ['Lan', 'Minh', 'Tú', 'Minh']) turns.add(1, [{ user }]);
+      jest.advanceTimersByTime(20000);
+      expect(kissed).toEqual([['Lan'], ['Minh', 'Tú']]);
     } finally {
       jest.useRealTimers();
     }
