@@ -1,5 +1,5 @@
 /**
- * Dựng tiếng báo tim, quà (public/assets/nhac/qua) và nhạc vinahouse cho ba điệu nhảy lúc nổ hũ
+ * Dựng tiếng báo tim, quà (public/assets/nhac/qua) và nhạc vinahouse cho các điệu ông đồ nhảy
  * (public/assets/nhac/nhay). Giai điệu do dự án tự soạn; bản thu trong scripts/nguon-tieng là CC0,
  * nguồn ghi ở NGUON.md cạnh đó. Cần ffmpeg:
  *   node scripts/build-tieng-qua.mjs
@@ -115,6 +115,8 @@ const SUPER = [0.988, 0.994, 1, 1.006, 1.012];
 const lead = (beat, midi, length, gain = 0.3) => { mix(pump(saw(hz(midi), length * B * 0.94, { cut: 18, close: 0.5, floor: 9, voices: SUPER }), beat, 0.5), at(beat), { gain, reverb: 0.4 }); };
 const stab = (beat, chord, length = 0.35, gain = 0.13) => chord.forEach((m, i) => mix(pump(saw(hz(m), length * B, { cut: 14, close: 0.12, floor: 3, voices: [0.993, 1, 1.007] }), beat, 0.5), at(beat), { gain, pan: (i - 1) * 0.6, reverb: 0.3 }));
 const plink = (beat, midi, gain = 0.3) => mix(shape(0.28, (t) => { const f = 2 * Math.PI * hz(midi) * t; return (Math.sin(f + 2.4 * Math.exp(-t / 0.03) * Math.sin(2 * f)) + 0.4 * Math.sin(2 * f)) * Math.exp(-t / 0.09); }), at(beat), { gain, pan: -0.2, reverb: 0.4 });
+/** Còi trượt từ `from` tới `to` Hz. */
+const glide = (beat, beats, from, to) => { const seconds = beats * B; let ph = 0; mix(shape(seconds, (t) => { const p = t / seconds; ph += 2 * Math.PI * from * (to / from) ** p / RATE; return (Math.sin(ph) + 0.25 * Math.sin(2 * ph)) * Math.min(1, t / 0.03) * Math.min(1, (1 - p) * 8); }), at(beat), { gain: 0.34, reverb: 0.3 }); };
 const fan = (beat, pan, gain = 0.3) => { let low = 0; mix(shape(0.42, (t) => { const p = t / 0.42; low += (0.08 + 0.4 * Math.sin(Math.PI * p)) * (noise() - low); return low * Math.sin(Math.PI * p) ** 2; }), at(beat) - 0.2, { gain, pan, reverb: 0.2 }); };
 /** Đọc giai điệu "cao độ MIDI:độ dài theo phách", '-' là nghỉ. */
 const tune = (text, play) => { let beat = 0; for (const token of text.trim().split(/\s+/)) { const [n, d] = token.split(':'); if (n !== '-') play(beat, Number(n), Number(d)); beat += Number(d); } if (Math.abs(beat - BEATS) > 1e-6) throw new Error(`Giai điệu dài ${beat} phách, phải là ${BEATS}`); };
@@ -175,6 +177,69 @@ const DANCE_SOUNDS = {
     smack(5.5); smack(8);
     tune(`-:3 76:.5 79:.5 81:.5 84:.5  -:1 88:.5 86:.5 84:.5 81:.5  -:.5 88:.5 86:.25 84:.25 81:.5 79:.5 81:.5 -:3`, (b, m, d) => { plink(b, m, 0.45); plink(b, m + 12, 0.16); lead(b, m - 12, Math.min(d, 0.4), 0.11); });
     for (const b of [3, 7, 9]) stab(b + 0.5, [60, 64, 69], 0.25, 0.12);
+    finish(33); }],
+  // Chín điệu lấy tên từ Audition. Nhạc tự soạn, không lấy từ game; tiếng động rơi đúng phách của động tác trong ong-do-nhay.svg.
+  moonwalk: [9, -14, () => { // funk: bass đi bước, búng tay, tiếng giày miết mặt bàn, xoay người ở phách 6 và 13
+    buildUp(); burst(); each(2, (b) => kick(b)); each(2, (b) => { kick(b + 0.75, 0.6); clap(b + 1, 0.45); }); each(0.5, (b) => hat(b, 0.16)); each(1, (b) => hat(b + 0.75, 0.1));
+    for (let b = 0; b < BEATS; b += 2) [[0, 0, 0.3], [0.5, 12, 0.2], [0.75, 10, 0.2], [1.25, 7, 0.2], [1.75, 5, 0.2]].forEach(([o, up, d]) => bass(b + o, rootAt(b) + up, d, 0.5));
+    each(1, (b) => fan(b + 0.3, b < 7 ? 0.5 - b / 7 : b / 7 - 1.5, 0.45)); for (const b of [6, 13]) { fan(b + 0.5, 0, 1); cymbals(at(b), 0.1, 0.3); }
+    tune(`-:.5 72:.25 74:.25 76:.5 79:.5  -:.5 76:.25 74:.25 72:1  -:.5 76:.25 79:.25 81:.5 79:.5  84:.5 81:.5 79:1
+          -:.5 79:.25 81:.25 84:.5 81:.5  -:.5 79:.25 76:.25 74:1  76:.5 79:.5 81:1`, (b, m, d) => { plink(b, m, 0.34); lead(b, m - 12, d * 0.7, 0.13); });
+    for (const b of [1.5, 5.5, 9.5]) stab(b, [60, 64, 69], 0.2, 0.12); finish(33); }],
+  robot: [9, -14, () => { // điện tử: tiếng bíp vuông và tiếng mô tơ, mỗi phách một cú giật
+    buildUp(); burst(); beatOf();
+    const square = (beat, midi, length, gain) => mix(shape(length * B, (t) => { const w = 2 * Math.PI * hz(midi) * t; return Math.sin(w) + Math.sin(3 * w) / 3 + Math.sin(5 * w) / 5; }), at(beat), { gain, pan: 0.2, reverb: 0.15 });
+    each(1, (b) => { let ph = 0; mix(shape(0.1, (t) => { ph += 2 * Math.PI * (b % 2 ? 900 - 5000 * t : 300 + 5000 * t) / RATE; return Math.sign(Math.sin(ph)) * 0.4; }), at(b) - 0.06, { gain: 0.35, pan: b % 2 ? 0.5 : -0.5, reverb: 0.1 }); bass(b + 0.5, rootAt(b), 0.2); bass(b + 0.75, rootAt(b), 0.2, 0.4); });
+    tune(`69:.25 -:.25 69:.25 -:.25 76:.25 -:.25 74:.25 72:.25  69:.25 -:.25 69:.25 -:.25 79:.5 76:.5  72:.25 -:.25 72:.25 -:.25 79:.25 -:.25 76:.25 74:.25  72:.25 -:.25 74:.25 -:.25 76:1
+          69:.25 -:.25 69:.25 -:.25 81:.25 -:.25 79:.25 76:.25  81:.25 79:.25 76:.25 74:.25 72:.5 74:.5  69:.25 81:.25 69:.25 81:.25 81:1`, (b, m, d) => square(b, m, d * 0.9, 0.26));
+    finish(33); }],
+  trongchuoi: [9, -14, () => { // còi trượt lúc lộn lên và lúc đứng dậy, ở giữa là điệu tưng tửng
+    buildUp(); burst(); beatOf(); each(1, (b) => bass(b + 0.5, rootAt(b), 0.35));
+    glide(0, 1.5, 380, 1500); bigDrum(at(1.5), 0.8); glide(12.5, 1.5, 1500, 380);
+    tune(`-:2 81:.25 84:.25 81:.5 79:.5 76:.5  79:.25 81:.25 79:.5 76:.5 74:.5  76:.5 79:.5 81:.5 84:.5  86:.25 84:.25 81:.5 84:.5 81:.5  79:.25 81:.25 84:.5 86:.5 -:.5  -:2`, (b, m, d) => { plink(b, m, 0.45); lead(b, m - 12, Math.min(d, 0.4), 0.13); });
+    each(0.5, (b) => smallDrum(at(b), b >= 2 && b < 12 ? 0.2 : 0)); finish(33); }],
+  quaydau: [9, -13.5, () => { // breakbeat: trống gãy, tiếng miết đĩa, gió xoáy mỗi nửa phách
+    buildUp(); burst();
+    for (let b = 0; b < BEATS; b += 4) { for (const o of [0, 0.5, 2.5, 3.25]) if (b + o < BEATS) kick(b + o); for (const o of [1, 1.75, 2.25, 3]) if (b + o < BEATS) clap(b + o, o % 1 ? 0.2 : 0.5); } each(0.25, (b) => hat(b, 0.14)); each(2, (b) => hat(b + 1.5, 0.26, true));
+    const scratch = (beat) => { let low = 0; mix(shape(0.22, (t) => { const p = t / 0.22; low += (0.1 + 0.5 * Math.abs(Math.sin(3 * Math.PI * p))) * (noise() - low); return low * Math.abs(Math.sin(3 * Math.PI * p)); }), at(beat), { gain: 0.6, pan: 0.3, reverb: 0.1 }); };
+    for (const b of [1.5, 5.5, 7.5, 9.5, 12.5]) scratch(b); for (let b = 2; b < 12; b += 0.5) fan(b + 0.25, b % 1 ? 0.7 : -0.7, 0.45);
+    for (let b = 0; b < BEATS; b += 2) [[0, 0, 0.4], [0.75, 0, 0.2], [1.25, 3, 0.2], [1.5, 5, 0.3]].forEach(([o, up, d]) => bass(b + o, 33 + up, d, 0.55));
+    tune(`-:1.5 81:.25 79:.25  76:.5 -:.5 74:.25 76:.25 79:.5  81:.5 -:.5 84:.25 81:.25 79:.5  76:.5 -:.5 74:.25 76:.25 74:.5  69:.5 -:.5 81:.25 84:.25 86:.5  88:.5 86:.25 84:.25 81:.5 79:.5  81:1 -:1`, (b, m, d) => lead(b, m, d, 0.24)); finish(33); }],
+  damboc: [9, -13.5, () => { // võ đài: chuông mở màn, mỗi phách một cú đấm, kèn thúc
+    buildUp(); burst(); beatOf();
+    const bell = (beat) => mix(shape(0.9, (t) => [1, 2.76, 5.4].reduce((s, k, i) => s + Math.sin(2 * Math.PI * 830 * k * t) / (i + 1), 0) * Math.exp(-t / 0.25)), at(beat), { gain: 0.3, reverb: 0.3 });
+    bell(0); bell(0.5); bell(13);
+    const punch = (beat, pan) => { let ph = 0, low = 0; mix(shape(0.16, (t) => { ph += 2 * Math.PI * (70 + 160 * Math.exp(-t / 0.02)) / RATE; low += 0.35 * (noise() - low); return Math.sin(ph) * Math.exp(-t / 0.05) + 2 * low * Math.exp(-t / 0.018); }), at(beat), { gain: 0.8, pan, reverb: 0.15 }); };
+    each(2, (b) => { punch(b + 0.6, -0.5); punch(b + 1.6, 0.5); }); each(1, (b) => { bass(b + 0.5, 33, 0.22, 0.5); bass(b + 0.75, b % 4 === 3 ? 36 : 33, 0.2, 0.45); });
+    for (let b = 1; b < 13; b += 4) { horn('A4 C5 E5', at(b), 0.16, 0.1); horn('A4 C5 E5', at(b + 0.5), 0.16, 0.1); horn('G4 C5 D5', at(b + 1), 0.35, 0.1); if (b < 9) horn('A4 C5 E5', at(b + 2), 0.5, 0.11); }
+    finish(33); }],
+  thatim: [9, -14, () => { // ngọt: hợp âm trưởng, chuông nhỏ, tim đập hai tiếng, lấp lánh lúc tim hiện
+    buildUp(); burst(); each(1, (b) => kick(b, 0.8)); each(2, (b) => clap(b + 1, 0.35)); each(1, (b) => hat(b + 0.5, 0.2, true));
+    const chords = [[36, 60, 64, 67], [33, 60, 64, 69], [29, 60, 65, 69], [31, 59, 62, 67]];
+    each(2, (b) => { const [root, ...notes] = chords[(b / 2) % 4]; stab(b, notes, 1.6, 0.11); bass(b + 0.5, root, 0.4, 0.45); bass(b + 1.5, root, 0.4, 0.45); });
+    for (let b = 2; b < 13; b += 2) { bigDrum(at(b + 0.5), 0.45); bigDrum(at(b + 0.75), 0.3); } for (const b of [2, 7, 12]) clip('shimmer-medium-sparkle.flac', at(b), 0.4);
+    tune(`-:1 79:.5 81:.5  84:1 83:.5 84:.5  81:1 79:.5 76:.5  79:1.5 -:.5  -:.5 79:.5 84:.5 86:.5  88:1 86:.5 84:.5  84:2`, (b, m, d) => { plink(b, m, 0.4); mix(flute(hz(m), d * B * 0.92), at(b), { gain: 0.2, pan: 0.15, reverb: 0.5 }); lead(b, m - 12, d, 0.09); });
+    finish(36); }],
+  dabay: [9, -13.5, () => { // võ thuật: trống cái, cồng, tiếng vút rồi chạm mỗi cú đá
+    buildUp(); burst(); beatOf(); clip('179-gong.flac', at(0), 0.6, { reverb: 0.4 });
+    for (let b = 0; b < BEATS; b += 2) { fan(b + 0.6, b % 4 ? 0.7 : -0.7, 1.3); bigDrum(at(b + 0.75), 0.9); smallDrum(at(b + 0.75), 0.4); [1.25, 1.5, 1.75].forEach((o) => bigDrum(at(b + o), 0.35)); }
+    each(1, (b) => bass(b + 0.5, rootAt(b), 0.35));
+    tune(`81:.5 84:.25 81:.25 79:.5 76:.5  81:1 -:1  84:.5 86:.25 84:.25 81:.5 79:.5  76:1 -:1  88:.5 86:.25 84:.25 86:.5 81:.5  84:.5 81:.25 79:.25 76:.5 79:.5  81:1 -:1`, (b, m, d) => {
+      mix(pluck(hz(m), Math.max(0.5, d * B + 0.35), { pick: 0.13, harmonics: 24, ring: 3, damping: 0.2, vibrato: 0.004 }), at(b), { gain: 0.6, pan: -0.2, reverb: 0.3 }); lead(b, m - 12, d, 0.15); });
+    finish(33); }],
+  convit: [9, -14, () => { // ngộ nghĩnh: kèn ục ịch hai nốt, tiếng cạp cạp ở phách lẻ
+    buildUp(); burst(); beatOf();
+    const quack = (beat, high = 1) => mix(shape(0.16, (t) => { const p = t / 0.16; const w = 2 * Math.PI * high * (330 * t - 420 * t * t); let s = 0; for (let n = 1; n < 14; n++) s += Math.sin(n * w) * Math.exp(-(((n * 330 * high - 1150) / 520) ** 2)); return s * Math.sin(Math.PI * Math.min(1, p * 1.05)) ** 0.6; }), at(beat), { gain: 0.5, pan: 0.3, reverb: 0.12 });
+    for (let b = 1; b < BEATS; b += 2) { quack(b + 0.5); quack(b + 0.75, 1.15); } quack(13, 0.85);
+    each(1, (b) => bass(b, rootAt(b) + (b % 2 ? 7 : 0), 0.3, 0.5));
+    tune(`72:.5 76:.5 79:.5 -:.5  76:.5 72:.5 -:1  74:.5 76:.5 79:.5 -:.5  81:.5 79:.5 -:1  84:.5 81:.5 79:.5 -:.5  76:.5 79:.5 -:1  74:.25 76:.25 74:.5 72:1`, (b, m, d) => { plink(b, m, 0.45); plink(b, m - 12, 0.3); lead(b, m - 24, Math.min(d, 0.3), 0.16); });
+    finish(36); }],
+  taodang: [9, -14, () => { // sàn diễn: house sang, hai phách một dáng kèm tiếng máy ảnh
+    buildUp(); burst(); beatOf();
+    const shutter = (beat) => { for (const o of [0, 0.07]) mix(highNoise(0.05, 0.01), at(beat) + o, { gain: 0.9, pan: -0.3, reverb: 0.1 }); clip('shimmer-short-sparkle.flac', at(beat) + 0.05, 0.35); };
+    each(2, (b) => { shutter(b + 0.15); stab(b, [57, 60, 64, 67].map((m) => m + [0, -4, 3, -2][Math.floor(b / 4) % 4]), 0.3, 0.13); stab(b + 0.75, [57, 60, 64, 67].map((m) => m + [0, -4, 3, -2][Math.floor(b / 4) % 4]), 0.25, 0.1); });
+    each(1, (b) => { bass(b + 0.5, rootAt(b), 0.3); bass(b + 0.75, rootAt(b) + 12, 0.15, 0.3); });
+    tune(`-:1 88:.5 86:.5  84:1 -:1  -:1 84:.5 86:.5  81:1 -:1  -:1 88:.5 91:.5  88:.5 86:.5 84:.5 81:.5  84:.5 86:.5 81:1`, (b, m, d) => lead(b, m - 12, d, 0.24));
     finish(33); }]
 };
 function addReverb(target, delays) {
