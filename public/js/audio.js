@@ -268,9 +268,9 @@ class InkAudioEngine {
 
   /**
    * Mỗi lúc chỉ một tiếng: mốc thấp hơn thì nhường, bằng hoặc cao hơn thì thay tiếng đang phát.
-   * `music` là phần nhạc nền còn giữ lại trong lúc phát. Trả về false khi file chưa sẵn sàng hoặc đã tắt hiệu ứng.
+   * `music` là phần nhạc nền còn giữ lại trong lúc phát, `from` là phát từ giây thứ mấy. Trả về false khi file chưa sẵn sàng hoặc đã tắt hiệu ứng.
    */
-  playCue(url, { level = 0, music = 0.5 } = {}) {
+  playCue(url, { level = 0, music = 0.5, from = 0 } = {}) {
     const buffer = this.cueFiles.get(url);
     if (!this.sfxEnabled || !buffer) return false;
     const ctx = this.ensureContext();
@@ -292,7 +292,7 @@ class InkAudioEngine {
       this.cue = null;
       this.applyMusicVolume();
     };
-    source.start();
+    source.start(0, from);
     this.applyMusicVolume();
     return true;
   }

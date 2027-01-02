@@ -413,9 +413,10 @@
       </section>
 
       <section class="card">
-        <h2>Ông đồ nhảy khi nổ hũ</h2>
-        <p class="note">Có quà từ 100 xu thì hũ lộc vỡ và ông đồ đứng lên bàn nhảy 6 giây. Đang viết dở thì bút vẫn viết tiếp.</p>
-        <label class="field">Điệu nhảy <select id="jarDance"></select></label>
+        <h2>Ông đồ nhảy khi có quà</h2>
+        <p class="note">Có quà thì ông đồ đứng lên bàn nhảy 6 giây, tính theo tổng xu của một lần tặng. Đang viết dở thì bút vẫn viết tiếp. Quà tới lúc đang nhảy: mốc cao hơn thì đổi điệu ngay, còn lại gộp thành một điệu nhảy sau đó.</p>
+        <div id="giftDances" style="display: contents"></div>
+        <label class="field">Từ 100 bông (100 xu), nổ hũ <select id="jarDance"></select></label>
         <div class="dance-preview" id="dancePreview"></div>
         <button class="btn" id="btnDance">Xem thử ở đây</button>
         <p class="note" id="danceNote" role="status"></p>
@@ -423,7 +424,7 @@
 
       <section class="card">
         <h2>Tiếng tim và quà</h2>
-        <p class="note">Mỗi người thả đủ 50 tim, hoặc tặng quà lên tới mốc 1, 10, 20 xu thì có tiếng riêng. Từ 100 xu là nổ hũ: ông đồ nhảy điệu nào phát nhạc điệu đó, tắt nhảy thì phát tiếng Nổ hũ dưới đây.</p>
+        <p class="note">Mỗi người thả đủ 50 tim, hoặc tặng quà lên tới mốc 1, 10, 20, 100 xu thì có tiếng. Ông đồ nhảy điệu nào phát nhạc điệu đó; mốc nào chọn không nhảy thì phát tiếng của mốc đó dưới đây.</p>
         <label class="field">Bộ tiếng <select id="giftSounds"></select></label>
         <div class="sound-tests" id="soundTests"></div>
         <p class="note" id="soundNote" role="status"></p>
@@ -1196,7 +1197,7 @@
   <script type="module" src="/js/archive.js"></script>
   <script type="module" src="/js/keepsake-gallery.js"></script>
   <script type="module">
-    import { DANCES, ElderDancer, NO_DANCE, RANDOM_DANCE, pickDance } from '/js/elder-dance.js';
+    import { DANCES, ElderDancer, GIFT_DANCES, NO_DANCE, RANDOM_DANCE, pickDance } from '/js/elder-dance.js';
     import { BURST_AT, LEVELS, RANDOM_SET, SOUND_SETS, danceSound, levelSound } from '/js/gift-sounds.js';
 
     const select = document.getElementById('jarDance');
@@ -1227,16 +1228,31 @@
       box.value = value;
       if (box.selectedIndex < 0) box.value = fallback;
     }
-    select.append(
-      new Option('Ngẫu nhiên, mỗi lần một điệu', RANDOM_DANCE),
-      ...DANCES.map(({ id, name }) => new Option(name, id)),
-      new Option('Không nhảy', NO_DANCE)
-    );
-    select.onchange = () => {
-      previewDance(select.value);
-      save('jarDance', select.value, note);
-    };
-    document.getElementById('btnDance').onclick = () => previewDance(select.value === NO_DANCE ? RANDOM_DANCE : select.value);
+    const danceBoxes = [
+      ...GIFT_DANCES.map(({ key, name, dance }) => {
+        const label = document.createElement('label');
+        label.className = 'field';
+        const box = document.createElement('select');
+        label.append(name, box);
+        document.getElementById('giftDances').append(label);
+        return { key, box, fallback: dance };
+      }),
+      { key: 'jarDance', box: select, fallback: RANDOM_DANCE }
+    ];
+    let lastBox = select; // nút xem thử theo mốc vừa chỉnh
+    for (const { key, box } of danceBoxes) {
+      box.append(
+        new Option('Ngẫu nhiên, mỗi lần một điệu', RANDOM_DANCE),
+        ...DANCES.map(({ id, name }) => new Option(name, id)),
+        new Option('Không nhảy', NO_DANCE)
+      );
+      box.onchange = () => {
+        lastBox = box;
+        previewDance(box.value);
+        save(key, box.value, note);
+      };
+    }
+    document.getElementById('btnDance').onclick = () => previewDance(lastBox.value === NO_DANCE ? RANDOM_DANCE : lastBox.value);
 
     const sets = document.getElementById('giftSounds');
     sets.append(new Option('Ngẫu nhiên, mỗi lần một bộ', RANDOM_SET), ...SOUND_SETS.map(({ id, name }) => new Option(name, id)));
@@ -1254,7 +1270,7 @@
       }));
     }
     window.addEventListener('ongdo:settings', ({ detail }) => {
-      show(select, 'jarDance', detail.jarDance, RANDOM_DANCE);
+      for (const { key, box, fallback } of danceBoxes) show(box, key, detail[key] ?? fallback, fallback);
       show(sets, 'giftSounds', detail.giftSounds, RANDOM_SET);
     });
     refreshStatus(); // lần hỏi đầu tiên có thể xong trước khi phần này kịp nghe

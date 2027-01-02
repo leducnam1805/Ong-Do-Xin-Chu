@@ -279,6 +279,9 @@ const DEFAULT_STATE = {
     quizMinutes: 3,             // mấy phút đố chữ một lần, 0 là tắt (lib/quiz.cjs)
     tetOn: true,                // đếm ngược, cảnh và lời chúc theo ngày Tết (lib/tet.cjs)
     followGoal: 10,             // đủ chừng này follow mới thì viết bức bốn chữ tặng cả phòng, 0 là tắt (lib/follow-goal.cjs)
+    dance1: 'quat',             // điệu ông đồ nhảy khi có quà từ 1, 10, 20 xu, cùng các giá trị với jarDance
+    dance10: 'lac',
+    dance20: 'quay',
     jarDance: 'random',         // điệu ông đồ nhảy khi nổ hũ: random, off, hoặc mã trong public/js/elder-dance.js
     giftSounds: 'random',       // bộ tiếng tim và quà: random, a, b (public/js/gift-sounds.js)
     autoSim: false
